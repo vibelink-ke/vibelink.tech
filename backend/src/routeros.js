@@ -344,6 +344,13 @@ export async function ensureServiceUser(conn, { user = SERVICE_USER, password })
  * `address` is the server's tunnel address, not its public one: RADIUS is not
  * exposed to the internet and the reply has to come back down the same tunnel.
  */
+/**
+ * RouterOS names the RADIUS services ppp and hotspot. Callers pass the router's role, which says pppoe or both,
+ * and "pppoe" is refused outright ("invalid value for argument service"), so a PPPoE-only router could never be configured.
+ */
+export const radiusServices = (v) => [...new Set(String(v ?? '').split(',').map((x) => x.trim().toLowerCase())
+  .flatMap((x) => (x === 'both' ? ['ppp', 'hotspot'] : x === 'pppoe' ? ['ppp'] : x ? [x] : [])))].join(',') || 'ppp,hotspot';
+
 export async function applyRadius(conn, { serverIp, secret, coaPort = 3799, services = 'ppp,hotspot' }) {
   // Every entry aimed at our server, not only the ones we commented.
   //
@@ -358,7 +365,7 @@ export async function applyRadius(conn, { serverIp, secret, coaPort = 3799, serv
     .filter((r) => String(r.address) === String(serverIp));
 
   const fields = [
-    `=service=${services}`,
+    `=service=${radiusServices(services)}`,
     `=address=${serverIp}`,
     `=secret=${secret}`,
     '=timeout=3s',

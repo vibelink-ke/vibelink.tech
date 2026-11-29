@@ -468,7 +468,8 @@
       "The onboarding script window is tidier: Copy sits in the top-right corner of the script, and the Download and Waiting buttons are gone.",
       "PPPoE and Hotspot start unticked when onboarding; nothing installs until you tick one. Click the OVPN clients card on Routers to see the tunnel credentials and remove every unused one at once.",
       "Onboarding never leaves the script window: if a router still needs its admin login (an older script), it is asked for right there, then the ports and the install follow in the same window.",
-      "Configure and the hotspot push now run on the server in the background while the page follows their progress, so a slow router no longer ends in a bare 502 error."
+      "Configure and the hotspot push now run on the server in the background while the page follows their progress, so a slow router no longer ends in a bare 502 error.",
+      "Fixed: configuring a PPPoE-only router failed with \"invalid value for argument service\". RADIUS is now set for the right service (ppp, hotspot or both)."
     ]
   }
 ]
