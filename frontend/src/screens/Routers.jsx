@@ -361,7 +361,7 @@ export default function Routers() {
   // A router added from that step with Hotspot ticked: its hotspot is pushed right after Configure succeeds, on the same ports.
   const [chain, setChain] = useState(null);       // { routerId }
   useEffect(() => {
-    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: ovpn?.name ?? '', router: null, ports: null, selected: [], bridge: 'bridge-lan', started: false, countdown: null, error: null } : null);
+    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: ovpn?.name ?? '', router: null, ports: null, selected: [], bridge: 'bridge-lan', started: false, countdown: null, error: null, needLogin: false, login: { username: 'admin', password: '' }, creds: null } : null);
   }, [ovpn?.script]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ask every 4 seconds until it answers. Nothing is sent to the router; the server only opens and closes a connection to its API port.
   const probeHost = ovpn?.nasIp ? String(ovpn.nasIp).split('/')[0] : null;
@@ -1221,7 +1221,7 @@ Revoke anyway?`
 
   // In the same window as the script: add the router (with the billing login its script created), read its ports, then
   // install only what was ticked on the ports chosen. No admin username or password is asked for.
-  const readPorts = async () => {
+  const readPorts = async (creds) => {
     const name = onboard?.name.trim();
     if (!name) return store.toast('Give the router a name');
     if (!onboard.pppoe && !onboard.hotspot) return store.toast('Tick PPPoE, Hotspot, or both');
@@ -1234,20 +1234,19 @@ Revoke anyway?`
         store.setCollection('routers', (rs) => [...rs, created]);
         setOnboard((o) => (o ? { ...o, router: created } : o));
       }
-      const info = await api.routerInterfaces(created.id, {});
+      const info = await api.routerInterfaces(created.id, creds ?? {});
       const lan = info.lan ?? [];
       setOnboard((o) => (o ? {
-        ...o, router: created, ports: lan, error: null, countdown: 10,
+        ...o, router: created, ports: lan, error: null, countdown: 10, needLogin: false, creds: creds ?? null,
         // Every free port except the one the internet comes in on (the server refuses that one too).
         selected: lan.filter((p) => !p.uplink && !p.bridge).map((p) => p.name),
         bridge: (info.bridges ?? [])[0]?.name ?? 'bridge-lan', identity: info.identity, version: info.version,
       } : o));
     } catch (e) {
-      if (created && e.status === 428) {
-        // A script from before this change made no billing login, so this router still needs its admin login once.
-        setOvpn(null);
-        setChain(role === 'pppoe' ? null : { routerId: created.id });
-        setAdminPrompt({ router: created, username: 'admin', password: '' });
+      if (created && (e.status === 428 || creds)) {
+        // No billing login on this router (an older script, or its login line failed): ask for the admin login once,
+        // right here. A wrong one says so and waits rather than retrying.
+        setOnboard((o) => (o ? { ...o, needLogin: true, error: creds ? `The router refused that login: ${e.message}` : null } : o));
       } else {
         const msg = created ? `${created.name}: ${e.message}` : `Could not add the router: ${e.message}`;
         setOnboard((o) => (o ? { ...o, error: `${msg} — trying again…` } : o));
@@ -1281,7 +1280,7 @@ Revoke anyway?`
   const installRouter = () => {
     const r = onboard?.router;
     if (!r) return;
-    const opts = { bridge: onboard.bridge, lanPorts: onboard.selected };
+    const opts = { ...(onboard.creds ?? {}), bridge: onboard.bridge, lanPorts: onboard.selected };
     setOvpn(null);
     setChain(null);
     runAutoconfig(r, opts, { thenHotspot: r.role === 'both' || r.role === 'hotspot' });
@@ -2000,6 +1999,7 @@ Revoke anyway?`
                     wait: onboard.reachable,
                     text: !onboard.reachable ? 'Then it is added and installed automatically'
                       : !(onboard.pppoe || onboard.hotspot) ? 'Tick PPPoE, Hotspot or both to carry on'
+                        : onboard.needLogin ? (onboard.error ?? 'This router has no billing login yet. Enter its admin login once, below.')
                         : onboard.error ? onboard.error
                           : !onboard.ports ? 'Adding the router and reading its ports…'
                             : `Installing on ${onboard.selected.join(', ') || 'no LAN ports'} in ${Math.max(0, onboard.countdown ?? 0)} s. Untick any port that should stay out.`,
@@ -2056,6 +2056,23 @@ Revoke anyway?`
                       <Field label="Router name">
                         <Input value={onboard.name} disabled={!!onboard.router} onChange={(e) => setOnboard((x) => ({ ...x, name: e.target.value }))} placeholder="Kimumu tower" />
                       </Field>
+                    )}
+                    {onboard.needLogin && !onboard.ports && (
+                      <form
+                        onSubmit={(e) => { e.preventDefault(); readPorts({ username: onboard.login.username.trim(), password: onboard.login.password }); }}
+                        style={{ display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr auto', alignItems: 'end' }}
+                      >
+                        <Field label="Router admin username">
+                          <Input autoComplete="off" value={onboard.login.username} onChange={(e) => setOnboard((x) => ({ ...x, login: { ...x.login, username: e.target.value } }))} />
+                        </Field>
+                        <Field label="Router admin password">
+                          <Input type="password" autoComplete="new-password" value={onboard.login.password} onChange={(e) => setOnboard((x) => ({ ...x, login: { ...x.login, password: e.target.value } }))} />
+                        </Field>
+                        <Button type="submit" variant="primary" disabled={busy || !onboard.login.username.trim()}>{busy ? 'Checking…' : 'Continue'}</Button>
+                        <span style={{ gridColumn: '1 / -1', fontSize: 12, color: color.muted }}>
+                          Used once to create billing's own login on the router; it is not stored.
+                        </span>
+                      </form>
                     )}
                     {onboard.ports && (
                       <PortChoices
