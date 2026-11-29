@@ -6492,6 +6492,7 @@ app.post('/api/routers/ovpn-script', requireRole('owner'), wrap(async (req, res)
   // sha256 outright ("syntax error" on the auth= token, not a runtime failure).
   // HMAC-SHA1 is still sound: the SHA1 collision attacks do not carry over to HMAC.
   const authDigest = (process.env.OVPN_AUTH_DIGEST ?? 'sha1').toLowerCase();
+  const svc = isDemo ? null : await serviceLoginFor(req.tenant.id, nasIp);
 
   const script = [
     /**
@@ -6562,11 +6563,13 @@ app.post('/api/routers/ovpn-script', requireRole('owner'), wrap(async (req, res)
     '/ip firewall nat remove [find where comment="ispVpn tunnel egress (vibelink)"]',
     '/ip firewall nat add chain=srcnat out-interface=billing-ovpn action=masquerade '
       + 'comment="ispVpn tunnel egress (managed)"',
+    ...(svc?.lines ?? []),
     ':log info "Billing OVPN client added - waiting for tunnel IP"',
   ].join('\n');
 
   res.json({
     script,
+    serviceToken: svc?.token,
     nasIp,
     username,
     subnet,
@@ -6740,6 +6743,47 @@ function ovpnUsernameFor(host) {
  * admin credentials supplied with this request. Shared by every route that talks
  * to a MikroTik, so they cannot drift apart on which takes precedence.
  */
+/**
+ * billing's own API login, created by the onboarding script itself.
+ *
+ * A new MikroTik used to need its admin username and password typed in once so Configure could make this account.
+ * The script now makes it, with a password minted here; the password travels back to the screen only inside an
+ * encrypted token (bound to this tenant and this tunnel address), which POST /api/routers turns into the router's
+ * stored login. Without APP_SECRET_KEY nothing is added and the old admin prompt still works.
+ */
+async function serviceLoginFor(tenantId, nasIp) {
+  const secrets = await import('./secrets.js');
+  const ros = await import('./routeros.js');
+  if (!secrets.configured()) return null;
+  const password = secrets.randomPassword();
+  const host = String(nasIp).split('/')[0];
+  return {
+    password,
+    lines: [
+      "# billing's own login on this router, so it can be set up without your admin password",
+      `/user remove [find name=${ros.SERVICE_USER}]`,
+      `/user add name=${ros.SERVICE_USER} group=full password=${password} comment="ispBilling login (managed)"`,
+      '/ip service set api disabled=no',
+    ],
+    token: secrets.encrypt(JSON.stringify({ t: String(tenantId), h: host, p: password, at: Date.now() })),
+  };
+}
+
+/** Store the login from serviceLoginFor's token on a router just added at that same address. */
+async function claimServiceLogin(tenantId, routerId, host, token) {
+  if (!token) return false;
+  const secrets = await import('./secrets.js');
+  const ros = await import('./routeros.js');
+  let x = null;
+  try { x = JSON.parse(secrets.decrypt(String(token)) ?? 'null'); } catch { return false; }
+  if (!x?.p || x.t !== String(tenantId) || x.h !== String(host ?? '').split('/')[0]) return false;
+  if (Date.now() - Number(x.at) > 30 * 86400000) return false;
+  await pool.query(
+    'update routers set service_user=$2, service_password_enc=$3, service_created_at=now() where id=$1 and tenant_id=$4',
+    [routerId, ros.SERVICE_USER, secrets.encrypt(x.p), tenantId]);
+  return true;
+}
+
 async function routerLogin(r, body, secrets) {
   const stored = secrets.decrypt(r.service_password_enc);
   if (stored && r.service_user) return { user: r.service_user, password: stored, stored: true };
@@ -9358,6 +9402,7 @@ app.post('/api/routers/wg-peer', requireRole('owner'), wrap(async (req, res) => 
 
   const { peer, privateKey, presharedKey, assignedIp } =
     await wg.createPeer(req.tenant.id, { name, routerId: routerId ?? null });
+  const svc = await serviceLoginFor(req.tenant.id, assignedIp);
 
   // The router is about to be handed a script that dials this peer — the
   // server's own wg0 has to already know about it, or the handshake just
@@ -9371,7 +9416,8 @@ app.post('/api/routers/wg-peer', requireRole('owner'), wrap(async (req, res) => 
     publicKey: peer.public_key,
     // Shown once. The server keeps only the public key; if this is lost the peer
     // must be recreated rather than recovered.
-    script: wg.mikrotikScript({ privateKey, presharedKey, assignedIp, endpoint, serverPublicKey }),
+    script: [wg.mikrotikScript({ privateKey, presharedKey, assignedIp, endpoint, serverPublicKey }), ...(svc ? ['', ...svc.lines] : [])].join('\n'),
+    serviceToken: svc?.token,
     note: 'The private key is shown once and is not stored. Apply it before closing this.',
     sync,
   });
@@ -9434,6 +9480,7 @@ app.post('/api/routers/failover-script', requireRole('owner'), wrap(async (req, 
   const host = String(req.body?.serverHost ?? '').trim() || tunnelHost(req);
   const v6 = false; // a RouterOS 6 router was already refused above
   const authDigest = (process.env.OVPN_AUTH_DIGEST ?? 'sha1').toLowerCase();
+  const svc = await serviceLoginFor(req.tenant.id, nasIp);
 
   const script = [
     wg.mikrotikScript({ privateKey, presharedKey, assignedIp, endpoint, serverPublicKey }),
@@ -9450,6 +9497,7 @@ app.post('/api/routers/failover-script', requireRole('owner'), wrap(async (req, 
     '',
     wg.failoverScript(),
     '',
+    ...(svc ? [...svc.lines, ''] : []),
     ':log info "billing WireGuard/OVPN failover configured"',
   ].join('\n');
 
@@ -9459,6 +9507,7 @@ app.post('/api/routers/failover-script', requireRole('owner'), wrap(async (req, 
     publicKey: peer.public_key,
     ovpnUsername,
     script,
+    serviceToken: svc?.token,
     note: 'The WireGuard private key and OVPN password are shown once and are not stored. '
       + 'Apply the script before closing this.',
     sync,
@@ -9565,6 +9614,15 @@ app.post('/api/routers/:id/reonboard-tunnel', requireRole('owner'), wrap(async (
       '',
       ':log info "billing WireGuard/OVPN failover re-onboarded"',
     ].join('\n');
+  }
+
+  const svc = await serviceLoginFor(req.tenant.id, assignedIp);
+  if (svc) {
+    script = [script, '', ...svc.lines].join('\n');
+    const secrets = await import('./secrets.js');
+    const ros = await import('./routeros.js');
+    await pool.query('update routers set service_user=$2, service_password_enc=$3, service_created_at=now() where id=$1',
+      [r.id, ros.SERVICE_USER, secrets.encrypt(svc.password)]);
   }
 
   res.json({
@@ -10202,7 +10260,7 @@ app.get('/api/routers', async (req, res) => {
 
 /** Confirm the router after the OVPN tunnel is up: nickname, NAS secret, API port (default 8728). */
 app.post('/api/routers', requireRole('owner'), wrap(async (req, res) => {
-  const { name, nasIdentifier, host, secret, apiPort = 8728, role = 'both', wgPeerId } = req.body;
+  const { name, nasIdentifier, host, secret, apiPort = 8728, role = 'both', wgPeerId, serviceToken } = req.body;
 
   // Nobody needs to invent this. It is a shared secret between us and one router,
   // it is never typed by a human now that Configure pushes it, and a chosen one
@@ -10223,6 +10281,8 @@ app.post('/api/routers', requireRole('owner'), wrap(async (req, res) => {
     await pool.query('update wg_peers set router_id=$1 where id=$2 and tenant_id=$3',
       [r.id, wgPeerId, req.tenant.id]);
   }
+  // The billing login its onboarding script created, so Configure needs no admin username or password.
+  await claimServiceLogin(req.tenant.id, r.id, host, serviceToken).catch(() => false);
 
   // Every router shares one physical WAN and cannot route another site's
   // expired-pool range — the operator has to set one aside per router anyway

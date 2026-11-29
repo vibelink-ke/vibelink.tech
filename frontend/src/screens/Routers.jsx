@@ -301,6 +301,40 @@ function WireguardPeers({ store }) {
   );
 }
 
+/** The router's free ports as tick boxes; the port its internet comes in on cannot be ticked. */
+function PortChoices({ ports, selected, bridge, intro, onSelect, onBridge }) {
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      {intro && <span style={{ fontSize: 12.5, color: color.muted }}>{intro}</span>}
+      <Field label="LAN ports for customers">
+        <div style={{ display: 'grid', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+          {ports.length === 0 && (
+            <span style={{ fontSize: 12.5, color: color.muted }}>No free ports — every interface is already in a bridge or in use.</span>
+          )}
+          {ports.map((i) => (
+            <label key={i.name} title={i.uplink ? `Cannot be bridged: ${i.uplink}` : undefined}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, opacity: i.uplink ? 0.55 : 1, cursor: i.uplink ? 'not-allowed' : 'pointer' }}>
+              <input type="checkbox" disabled={!!i.uplink} checked={selected.includes(i.name)}
+                onChange={(e) => onSelect(e.target.checked ? [...selected, i.name] : selected.filter((n) => n !== i.name))} />
+              <span style={{ fontFamily: font.mono }}>{i.name}</span>
+              <span style={{ color: color.muted, fontSize: 12 }}>{i.type}{i.running ? ' · link up' : ' · no link'}{i.bridge ? ` · in ${i.bridge}` : ''}</span>
+              {i.uplink && <span style={{ color: color.rust, fontSize: 12, fontWeight: 600 }}>· your internet — cannot be bridged</span>}
+            </label>
+          ))}
+        </div>
+      </Field>
+      {selected.length > 0 && (
+        <Field label="Bridge name">
+          <Input value={bridge} onChange={(e) => onBridge(e.target.value)} />
+        </Field>
+      )}
+      <span style={{ fontSize: 12, color: color.rust }}>
+        Do not tick the port your internet comes in on. Ports already in another bridge are skipped rather than moved.
+      </span>
+    </div>
+  );
+}
+
 function formatBytes(n) {
   const v = Number(n) || 0;
   if (v < 1024) return `${v} B`;
@@ -327,7 +361,7 @@ export default function Routers() {
   // A router added from that step with Hotspot ticked: its hotspot is pushed right after Configure succeeds, on the same ports.
   const [chain, setChain] = useState(null);       // { routerId }
   useEffect(() => {
-    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: '' } : null);
+    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: '', router: null, ports: null, selected: [], bridge: 'bridge-lan' } : null);
   }, [ovpn?.script]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ask every 4 seconds until it answers. Nothing is sent to the router; the server only opens and closes a connection to its API port.
   const probeHost = ovpn?.nasIp ? String(ovpn.nasIp).split('/')[0] : null;
@@ -925,7 +959,7 @@ export default function Routers() {
    * Configure keeps the interactive prompt, since typing the admin password
    * once is the whole point of that button.
    */
-  const runAutoconfig = async (r, opts, { interactive = true } = {}) => {
+  const runAutoconfig = async (r, opts, { interactive = true, thenHotspot = false } = {}) => {
     setConfiguring(r.id);
     // The port picker has served its purpose the moment Apply is pressed, and
     // leaving it up stacks two dialogs: a dead form on top, the live progress
@@ -940,7 +974,7 @@ export default function Routers() {
       const res = await api.autoconfigRouter(r.id, opts ?? {});
       setAdminPrompt(null);
       setResult({ router: r, state: 'ok', applied: res.applied ?? [], version: res.version, opts });
-      if (chain?.routerId === r.id) { setChain(null); runHotspot(r, opts); }
+      if (thenHotspot || chain?.routerId === r.id) { setChain(null); runHotspot(r, opts); }
       store.setCollection('routers', (rs) =>
         rs.map((x) => (x.id === r.id
           ? { ...x, autoconfig_last_ok: true, autoconfig_last_at: new Date().toISOString(), ros_version: res.version }
@@ -1189,24 +1223,47 @@ Revoke anyway?`
     }
   };
 
-  const installRouter = async () => {
+  // In the same window as the script: add the router (with the billing login its script created), read its ports, then
+  // install only what was ticked on the ports chosen. No admin username or password is asked for.
+  const readPorts = async () => {
     const name = onboard?.name.trim();
     if (!name) return store.toast('Give the router a nickname');
     if (!onboard.pppoe && !onboard.hotspot) return store.toast('Tick PPPoE, Hotspot, or both');
     const role = onboard.pppoe && onboard.hotspot ? 'both' : onboard.pppoe ? 'pppoe' : 'hotspot';
     setBusy(true);
+    let created = onboard.router;
     try {
-      const created = await api.createRouter({ name, host: probeHost, apiPort: Number(probePort) || 8728, role, wgPeerId: ovpn?.wgPeerId });
-      store.setCollection('routers', (rs) => [...rs, created]);
-      setOvpn(null);
-      setChain(role === 'pppoe' ? null : { routerId: created.id });
-      store.toast(`${created.name} added. Choose its LAN ports to install ${role === 'both' ? 'PPPoE and Hotspot' : role === 'pppoe' ? 'PPPoE' : 'the Hotspot'}`);
-      openConfigure(created);
+      if (!created) {
+        created = await api.createRouter({ name, host: probeHost, apiPort: Number(probePort) || 8728, role, wgPeerId: ovpn?.wgPeerId, serviceToken: ovpn?.serviceToken });
+        store.setCollection('routers', (rs) => [...rs, created]);
+        setOnboard((o) => (o ? { ...o, router: created } : o));
+      }
+      const info = await api.routerInterfaces(created.id, {});
+      setOnboard((o) => (o ? {
+        ...o, router: created, ports: info.lan ?? [], selected: [],
+        bridge: (info.bridges ?? [])[0]?.name ?? 'bridge-lan', identity: info.identity, version: info.version,
+      } : o));
     } catch (e) {
-      store.toast(`Could not add the router: ${e.message}`);
+      if (created && e.status === 428) {
+        // A script from before this change made no billing login, so this router still needs its admin login once.
+        setOvpn(null);
+        setChain(role === 'pppoe' ? null : { routerId: created.id });
+        setAdminPrompt({ router: created, username: 'admin', password: '' });
+      } else {
+        store.toast(created ? `${created.name}: ${e.message}` : `Could not add the router: ${e.message}`);
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  const installRouter = () => {
+    const r = onboard?.router;
+    if (!r) return;
+    const opts = { bridge: onboard.bridge, lanPorts: onboard.selected };
+    setOvpn(null);
+    setChain(null);
+    runAutoconfig(r, opts, { thenHotspot: r.role === 'both' || r.role === 'hotspot' });
   };
 
   const confirmRouter = async () => {
@@ -1220,6 +1277,7 @@ Revoke anyway?`
         secret: form.secret,
         apiPort: Number(form.apiPort) || 8728,
         role: form.role,
+        serviceToken: ovpn?.serviceToken,
         // Set once the router this peer was minted for actually exists —
         // wg_peers had no router row to point at until this exact moment,
         // which is why a WireGuard-onboarded router showed "Unassigned" in
@@ -1838,11 +1896,12 @@ Revoke anyway?`
               <Button onClick={downloadScript}>Download .rsc</Button>
               <Button
                 variant="primary"
-                disabled={!onboard?.reachable || !(onboard?.pppoe || onboard?.hotspot) || !onboard?.name.trim() || busy}
-                onClick={installRouter}
-                title={!onboard?.reachable ? 'Waiting for the MikroTik to connect' : undefined}
+                disabled={!onboard?.reachable || !(onboard?.pppoe || onboard?.hotspot) || !onboard?.name.trim() || busy
+                  || !!(onboard?.ports && onboard.ports.some((p) => !p.uplink) && onboard.selected.length === 0)}
+                onClick={onboard?.ports ? installRouter : readPorts}
+                title={!onboard?.reachable ? 'Waiting for the MikroTik to connect' : onboard?.ports && onboard.selected.length === 0 ? 'Tick at least one LAN port' : undefined}
               >
-                {busy ? 'Adding…' : !onboard?.reachable ? 'Waiting for MikroTik…' : 'Install'}
+                {busy ? (onboard?.router ? 'Reading ports…' : 'Adding…') : !onboard?.reachable ? 'Waiting for MikroTik…' : onboard?.ports ? 'Install' : 'Next: choose ports'}
               </Button>
             </>
           )
@@ -1904,6 +1963,10 @@ Revoke anyway?`
                       ? `MikroTik connected at ${probeHost}${onboard.ms != null ? ` (answered in ${onboard.ms} ms)` : ''}`
                       : `Waiting for MikroTik to connect on ${probeHost}… checking every few seconds`,
                   },
+                  ...(ovpn.existingRouter ? [] : [{
+                    ok: false,
+                    text: onboard.ports ? 'Tick the LAN ports, then press Install' : 'Choose PPPoE, Hotspot or both, then the LAN ports',
+                  }]),
                 ].map((st, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
                     <span
@@ -1935,7 +1998,7 @@ Revoke anyway?`
                             background: onboard[o.key] ? '#e7f5ef' : color.cardBg,
                           }}
                         >
-                          <input type="checkbox" checked={onboard[o.key]} onChange={(e) => setOnboard((x) => ({ ...x, [o.key]: e.target.checked }))} style={{ marginTop: 2 }} />
+                          <input type="checkbox" checked={onboard[o.key]} disabled={!!onboard.router} onChange={(e) => setOnboard((x) => ({ ...x, [o.key]: e.target.checked }))} style={{ marginTop: 2 }} />
                           <span>
                             <span style={{ fontWeight: 600, fontSize: 13.5 }}>{o.label}</span>
                             <span style={{ display: 'block', fontSize: 12, color: color.muted }}>{o.hint}</span>
@@ -1950,8 +2013,21 @@ Revoke anyway?`
                             : 'Tick one, or both.'}
                     </span>
                     <Field label="Nickname">
-                      <Input value={onboard.name} onChange={(e) => setOnboard((x) => ({ ...x, name: e.target.value }))} placeholder="Kimumu tower" />
+                      <Input value={onboard.name} disabled={!!onboard.router} onChange={(e) => setOnboard((x) => ({ ...x, name: e.target.value }))} placeholder="Kimumu tower" />
                     </Field>
+                    {onboard.ports && (
+                      <PortChoices
+                        ports={onboard.ports}
+                        selected={onboard.selected}
+                        bridge={onboard.bridge}
+                        intro={`${onboard.identity ? `${onboard.identity} · ` : ''}RouterOS ${onboard.version ?? '?'}. Tick the ports customers plug into: they are bridged, and ${
+                          onboard.router?.role === 'hotspot' ? 'the hotspot is built on that bridge.'
+                            : onboard.router?.role === 'both' ? 'the PPPoE server and then the hotspot are built on that bridge.'
+                              : 'a PPPoE server is built on that bridge.'}`}
+                        onSelect={(selected) => setOnboard((x) => ({ ...x, selected }))}
+                        onBridge={(bridge) => setOnboard((x) => ({ ...x, bridge }))}
+                      />
+                    )}
                   </div>
                 )}
                 {!onboard.reachable && !ovpn.existingRouter && (
