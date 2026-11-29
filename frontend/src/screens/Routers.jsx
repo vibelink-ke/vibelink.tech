@@ -361,7 +361,7 @@ export default function Routers() {
   // A router added from that step with Hotspot ticked: its hotspot is pushed right after Configure succeeds, on the same ports.
   const [chain, setChain] = useState(null);       // { routerId }
   useEffect(() => {
-    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: '', router: null, ports: null, selected: [], bridge: 'bridge-lan' } : null);
+    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: ovpn?.name ?? '', router: null, ports: null, selected: [], bridge: 'bridge-lan' } : null);
   }, [ovpn?.script]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ask every 4 seconds until it answers. Nothing is sent to the router; the server only opens and closes a connection to its API port.
   const probeHost = ovpn?.nasIp ? String(ovpn.nasIp).split('/')[0] : null;
@@ -534,6 +534,7 @@ export default function Routers() {
         kind: 'wireguard',
         script: res.script,
         username: name.trim(),
+        name: name.trim(),
         nasIp: res.assignedIp,
         defaultApiPort: 8728,
         // Carried through to confirmRouter so the router row it creates can
@@ -541,6 +542,7 @@ export default function Routers() {
         // (the operator has to paste the script and bring the tunnel up
         // first), so nothing could set wg_peers.router_id until now.
         wgPeerId: res.peerId,
+        serviceToken: res.serviceToken,
         sync: res.sync,
       });
       setDial((d) => ({ ...d, open: false }));
@@ -568,9 +570,11 @@ export default function Routers() {
         kind: 'failover',
         script: res.script,
         username: res.ovpnUsername,
+        name: name.trim(),
         nasIp: res.assignedIp,
         defaultApiPort: 8728,
         wgPeerId: res.peerId,
+        serviceToken: res.serviceToken,
         sync: res.sync,
       });
       setDial((d) => ({ ...d, open: false }));
@@ -1227,7 +1231,7 @@ Revoke anyway?`
   // install only what was ticked on the ports chosen. No admin username or password is asked for.
   const readPorts = async () => {
     const name = onboard?.name.trim();
-    if (!name) return store.toast('Give the router a nickname');
+    if (!name) return store.toast('Give the router a name');
     if (!onboard.pppoe && !onboard.hotspot) return store.toast('Tick PPPoE, Hotspot, or both');
     const role = onboard.pppoe && onboard.hotspot ? 'both' : onboard.pppoe ? 'pppoe' : 'hotspot';
     setBusy(true);
@@ -2012,9 +2016,14 @@ Revoke anyway?`
                           : onboard.hotspot ? 'Hotspot only: RADIUS, the hotspot, its login page and walled garden. No PPPoE server.'
                             : 'Tick one, or both.'}
                     </span>
-                    <Field label="Nickname">
-                      <Input value={onboard.name} disabled={!!onboard.router} onChange={(e) => setOnboard((x) => ({ ...x, name: e.target.value }))} placeholder="Kimumu tower" />
-                    </Field>
+                    {/* Asked here only when it was not already typed before the script was made. */}
+                    {ovpn.name ? (
+                      <span style={{ fontSize: 13 }}>Router name <strong>{ovpn.name}</strong></span>
+                    ) : (
+                      <Field label="Router name">
+                        <Input value={onboard.name} disabled={!!onboard.router} onChange={(e) => setOnboard((x) => ({ ...x, name: e.target.value }))} placeholder="Kimumu tower" />
+                      </Field>
+                    )}
                     {onboard.ports && (
                       <PortChoices
                         ports={onboard.ports}
@@ -2033,7 +2042,7 @@ Revoke anyway?`
                 {!onboard.reachable && !ovpn.existingRouter && (
                   <button
                     type="button"
-                    onClick={() => setForm({ ...blankRouter(), host: ovpn.nasIp, apiPort: String(ovpn.defaultApiPort ?? 8728) })}
+                    onClick={() => setForm({ ...blankRouter(), name: ovpn.name ?? '', host: ovpn.nasIp, apiPort: String(ovpn.defaultApiPort ?? 8728) })}
                     style={{ justifySelf: 'start', border: 0, background: 'none', padding: 0, color: color.muted, fontSize: 12, textDecoration: 'underline', cursor: 'pointer' }}
                   >
                     The tunnel is up but this never turns green? Add the router anyway
