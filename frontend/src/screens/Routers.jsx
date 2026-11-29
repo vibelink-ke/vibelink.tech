@@ -361,7 +361,7 @@ export default function Routers() {
   // A router added from that step with Hotspot ticked: its hotspot is pushed right after Configure succeeds, on the same ports.
   const [chain, setChain] = useState(null);       // { routerId }
   useEffect(() => {
-    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: true, hotspot: true, name: ovpn?.name ?? '', router: null, ports: null, selected: [], bridge: 'bridge-lan', started: false, countdown: null, error: null } : null);
+    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: ovpn?.name ?? '', router: null, ports: null, selected: [], bridge: 'bridge-lan', started: false, countdown: null, error: null } : null);
   }, [ovpn?.script]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ask every 4 seconds until it answers. Nothing is sent to the router; the server only opens and closes a connection to its API port.
   const probeHost = ovpn?.nasIp ? String(ovpn.nasIp).split('/')[0] : null;
@@ -1258,6 +1258,26 @@ Revoke anyway?`
     }
   };
 
+  // Credentials no router uses and nothing is connected on: left by scripts that were never pasted, or by routers since removed.
+  const unusedTunnels = (store.ovpnClients ?? []).filter((c) => !c.connectedNow
+    && !routers.some((r) => String(r.host).split('/')[0] === String(c.assigned_ip).split('/')[0]));
+  const revokeUnused = async () => {
+    const list = unusedTunnels;
+    if (!list.length) return;
+    if (!window.confirm(`Remove ${list.length} unused OVPN credential${list.length === 1 ? '' : 's'}?\n\n${list.map((c) => `${c.username} (${String(c.assigned_ip).split('/')[0]})`).join('\n')}\n\nNo router uses them and none is connected now. Their addresses are freed.`)) return;
+    let done = 0;
+    for (const c of list) {
+      try {
+        await api.revokeOvpnClient(c.id);
+        done += 1;
+        store.setCollection('ovpnClients', (cs) => cs.filter((x) => x.id !== c.id));
+      } catch (e) {
+        store.toast(`${c.username}: ${e.message}`);
+      }
+    }
+    store.toast(`Removed ${done} unused credential${done === 1 ? '' : 's'}`);
+  };
+
   const installRouter = () => {
     const r = onboard?.router;
     if (!r) return;
@@ -1341,11 +1361,21 @@ Revoke anyway?`
         <Stat label="Routers" value={routers.length} hint="across all sites" />
         <Stat label="Up" value={up} tone={color.green} hint="responding to ping" />
         <Stat label="Down" value={down} tone={down ? color.rust : undefined} hint="watchdog runs every minute" />
-        <Stat label="OVPN clients" value={(store.ovpnClients ?? []).length} hint="tunnels issued" />
+        <div role="button" tabIndex={0} title="See and remove OVPN credentials" style={{ cursor: 'pointer' }}
+          onClick={() => setShowCredentials((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter') setShowCredentials((v) => !v); }}>
+          <Stat label="OVPN clients" value={(store.ovpnClients ?? []).length}
+            hint={unusedTunnels.length ? `${unusedTunnels.length} unused · click to remove` : 'tunnels issued · click to manage'}
+            tone={unusedTunnels.length ? color.rust : undefined} />
+        </div>
       </Grid>
 
       {showCredentials && (store.ovpnClients ?? []).length > 0 && (
-        <Card title="Tunnel credentials">
+        <Card
+          title="Tunnel credentials"
+          actions={unusedTunnels.length > 0 && (
+            <Button variant="primary" onClick={revokeUnused}>Remove {unusedTunnels.length} unused</Button>
+          )}
+        >
           <Table
             rowKey={(c) => c.id}
             empty="None issued"
