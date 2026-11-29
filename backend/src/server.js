@@ -16907,4 +16907,10 @@ import('./wireguard.js').then((wg) => wg.syncServer())
 
 startJobs();
 import('./winbox-proxy.js').then((m) => m.startWinboxProxy()).catch((e) => console.error('winbox-proxy:', e.message));
-app.listen(process.env.PORT ?? 8080, () => console.log('billing api up'));
+// Caddy keeps idle upstream connections for 2 minutes; Node closed them after 5 seconds, so a POST (Configure, a push)
+// sometimes went down a connection Node had just closed and Caddy, which never retries a POST, answered a bare 502.
+// Node now keeps them longer than Caddy does. A push over a slow tunnel can also run past Node's 5-minute request cap.
+const httpServer = app.listen(process.env.PORT ?? 8080, () => console.log('billing api up'));
+httpServer.keepAliveTimeout = 130000;
+httpServer.headersTimeout = 131000;
+httpServer.requestTimeout = 15 * 60000;
