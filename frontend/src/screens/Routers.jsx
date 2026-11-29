@@ -648,16 +648,6 @@ export default function Routers() {
     }
   };
 
-  const downloadScript = () => {
-    const blob = new Blob([ovpn.script], { type: 'text/plain' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${ovpn.username.replace(/[^\w.-]+/g, '-')}.rsc`;
-    a.click();
-    setOnboard((o) => (o ? { ...o, copied: true } : o));
-    URL.revokeObjectURL(a.href);
-  };
-
   // There is no Test CoA button any more. CoA is an optimisation — without it a
   // new speed applies at the subscriber's next reconnect rather than instantly —
   // and Configure switches it on anyway, so a button that mostly reported
@@ -1910,14 +1900,10 @@ Revoke anyway?`
         footer={
           ovpn?.existingRouter ? (
             <>
-              <Button onClick={copyScript}>Copy</Button>
-              <Button onClick={downloadScript}>Download .rsc</Button>
               <Button variant={onboard?.reachable ? 'primary' : undefined} onClick={() => setOvpn(null)}>{onboard?.reachable ? 'Done' : 'Close'}</Button>
             </>
           ) : (
             <>
-              <Button onClick={copyScript}>Copy</Button>
-              <Button onClick={downloadScript}>Download .rsc</Button>
               <Button onClick={() => setOvpn(null)}>Close</Button>
             </>
           )
@@ -2067,12 +2053,24 @@ Revoke anyway?`
                 )}
               </div>
             )}
-            <Textarea
-              readOnly
-              value={ovpn.script}
-              rows={7}
-              style={{ fontFamily: font.mono, fontSize: 12, background: '#12211d', color: '#eaf3ef', borderColor: '#12211d' }}
-            />
+            <div style={{ position: 'relative' }}>
+              <Textarea
+                readOnly
+                value={ovpn.script}
+                rows={7}
+                style={{ fontFamily: font.mono, fontSize: 12, background: '#12211d', color: '#eaf3ef', borderColor: '#12211d', paddingRight: 84 }}
+              />
+              <button
+                type="button"
+                onClick={copyScript}
+                style={{
+                  position: 'absolute', top: 8, right: 22, padding: '4px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                  borderRadius: radius.sm, border: '1px solid #3d5a51', background: onboard?.copied ? color.green : '#24423a', color: '#fff',
+                }}
+              >
+                {onboard?.copied ? 'Copied ✓' : 'Copy'}
+              </button>
+            </div>
             <span style={{ fontSize: 12, color: color.muted }}>
               {ovpn.existingRouter ? (
                 <>
