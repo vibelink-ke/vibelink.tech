@@ -463,7 +463,8 @@
     "date": "2026-11-29",
     "title": "Router onboarding in one window",
     "items": [
-      "Adding a MikroTik no longer asks for its admin username and password: the onboarding script creates billing's own login. Once the router connects, tick PPPoE, Hotspot or both, pick the LAN ports in the same window and press Install."
+      "Adding a MikroTik no longer asks for its admin username and password: the onboarding script creates billing's own login. Once the router connects, tick PPPoE, Hotspot or both, pick the LAN ports in the same window and press Install.",
+      "Onboarding is now automatic: type the router's name once, paste the script, and when the MikroTik connects it is added and PPPoE and/or Hotspot installed on every LAN port except the internet one, after a 10-second countdown in which you can untick a port."
     ]
   }
 ]

@@ -361,7 +361,7 @@ export default function Routers() {
   // A router added from that step with Hotspot ticked: its hotspot is pushed right after Configure succeeds, on the same ports.
   const [chain, setChain] = useState(null);       // { routerId }
   useEffect(() => {
-    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: false, hotspot: false, name: ovpn?.name ?? '', router: null, ports: null, selected: [], bridge: 'bridge-lan' } : null);
+    setOnboard(ovpn ? { copied: false, reachable: false, ms: null, pppoe: true, hotspot: true, name: ovpn?.name ?? '', router: null, ports: null, selected: [], bridge: 'bridge-lan', started: false, countdown: null, error: null } : null);
   }, [ovpn?.script]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ask every 4 seconds until it answers. Nothing is sent to the router; the server only opens and closes a connection to its API port.
   const probeHost = ovpn?.nasIp ? String(ovpn.nasIp).split('/')[0] : null;
@@ -497,10 +497,12 @@ export default function Routers() {
   const mintScript = async () => {
     if (!dial.serverHost.trim())
       return store.toast('Enter the address this router should dial');
+    const name = window.prompt('Name this router');
+    if (!name?.trim()) return;
     setBusy(true);
     try {
       const res = await api.ovpnScript(dial);
-      setOvpn(res);
+      setOvpn({ ...res, name: name.trim() });
       setDial((d) => ({ ...d, open: false }));
     } catch (e) {
       store.toast(`Could not mint the OVPN script: ${e.message}`);
@@ -1243,8 +1245,11 @@ Revoke anyway?`
         setOnboard((o) => (o ? { ...o, router: created } : o));
       }
       const info = await api.routerInterfaces(created.id, {});
+      const lan = info.lan ?? [];
       setOnboard((o) => (o ? {
-        ...o, router: created, ports: info.lan ?? [], selected: [],
+        ...o, router: created, ports: lan, error: null, countdown: 10,
+        // Every free port except the one the internet comes in on (the server refuses that one too).
+        selected: lan.filter((p) => !p.uplink && !p.bridge).map((p) => p.name),
         bridge: (info.bridges ?? [])[0]?.name ?? 'bridge-lan', identity: info.identity, version: info.version,
       } : o));
     } catch (e) {
@@ -1254,7 +1259,9 @@ Revoke anyway?`
         setChain(role === 'pppoe' ? null : { routerId: created.id });
         setAdminPrompt({ router: created, username: 'admin', password: '' });
       } else {
-        store.toast(created ? `${created.name}: ${e.message}` : `Could not add the router: ${e.message}`);
+        const msg = created ? `${created.name}: ${e.message}` : `Could not add the router: ${e.message}`;
+        setOnboard((o) => (o ? { ...o, error: `${msg} — trying again…` } : o));
+        setTimeout(() => setOnboard((o) => (o ? { ...o, started: false } : o)), 5000);
       }
     } finally {
       setBusy(false);
@@ -1269,6 +1276,19 @@ Revoke anyway?`
     setChain(null);
     runAutoconfig(r, opts, { thenHotspot: r.role === 'both' || r.role === 'hotspot' });
   };
+
+  // Automatic: the moment the MikroTik answers, add it and read its ports; then install when the countdown runs out.
+  useEffect(() => {
+    if (!onboard?.reachable || onboard.started || ovpn?.existingRouter || !onboard.name.trim() || !(onboard.pppoe || onboard.hotspot)) return;
+    setOnboard((o) => (o ? { ...o, started: true } : o));
+    readPorts();
+  }, [onboard?.reachable, onboard?.started, onboard?.pppoe, onboard?.hotspot, onboard?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (onboard?.countdown == null) return undefined;
+    if (onboard.countdown <= 0) { installRouter(); return undefined; }
+    const id = setTimeout(() => setOnboard((o) => (o && o.countdown != null ? { ...o, countdown: o.countdown - 1 } : o)), 1000);
+    return () => clearTimeout(id);
+  }, [onboard?.countdown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirmRouter = async () => {
     if (!form.name.trim() || !form.host.trim())
@@ -1898,15 +1918,7 @@ Revoke anyway?`
             <>
               <Button onClick={copyScript}>Copy</Button>
               <Button onClick={downloadScript}>Download .rsc</Button>
-              <Button
-                variant="primary"
-                disabled={!onboard?.reachable || !(onboard?.pppoe || onboard?.hotspot) || !onboard?.name.trim() || busy
-                  || !!(onboard?.ports && onboard.ports.some((p) => !p.uplink) && onboard.selected.length === 0)}
-                onClick={onboard?.ports ? installRouter : readPorts}
-                title={!onboard?.reachable ? 'Waiting for the MikroTik to connect' : onboard?.ports && onboard.selected.length === 0 ? 'Tick at least one LAN port' : undefined}
-              >
-                {busy ? (onboard?.router ? 'Reading ports…' : 'Adding…') : !onboard?.reachable ? 'Waiting for MikroTik…' : onboard?.ports ? 'Install' : 'Next: choose ports'}
-              </Button>
+              <Button onClick={() => setOvpn(null)}>Close</Button>
             </>
           )
         }
@@ -1969,7 +1981,12 @@ Revoke anyway?`
                   },
                   ...(ovpn.existingRouter ? [] : [{
                     ok: false,
-                    text: onboard.ports ? 'Tick the LAN ports, then press Install' : 'Choose PPPoE, Hotspot or both, then the LAN ports',
+                    wait: onboard.reachable,
+                    text: !onboard.reachable ? 'Then it is added and installed automatically'
+                      : !(onboard.pppoe || onboard.hotspot) ? 'Tick PPPoE, Hotspot or both to carry on'
+                        : onboard.error ? onboard.error
+                          : !onboard.ports ? 'Adding the router and reading its ports…'
+                            : `Installing on ${onboard.selected.join(', ') || 'no LAN ports'} in ${Math.max(0, onboard.countdown ?? 0)} s. Untick any port that should stay out.`,
                   }]),
                 ].map((st, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
@@ -1986,7 +2003,7 @@ Revoke anyway?`
                     <span style={{ color: st.ok ? color.ink : color.inkSoft ?? color.ink, fontWeight: st.wait ? 600 : 400 }}>{st.text}</span>
                   </div>
                 ))}
-                {onboard.reachable && !ovpn.existingRouter && (
+                {!ovpn.existingRouter && (
                   <div style={{ display: 'grid', gap: 10, marginTop: 4, paddingTop: 10, borderTop: `1px solid ${color.line}` }}>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>What should be installed on this router?</div>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -2002,7 +2019,7 @@ Revoke anyway?`
                             background: onboard[o.key] ? '#e7f5ef' : color.cardBg,
                           }}
                         >
-                          <input type="checkbox" checked={onboard[o.key]} disabled={!!onboard.router} onChange={(e) => setOnboard((x) => ({ ...x, [o.key]: e.target.checked }))} style={{ marginTop: 2 }} />
+                          <input type="checkbox" checked={onboard[o.key]} disabled={onboard.started} onChange={(e) => setOnboard((x) => ({ ...x, [o.key]: e.target.checked }))} style={{ marginTop: 2 }} />
                           <span>
                             <span style={{ fontWeight: 600, fontSize: 13.5 }}>{o.label}</span>
                             <span style={{ display: 'block', fontSize: 12, color: color.muted }}>{o.hint}</span>
@@ -2011,7 +2028,7 @@ Revoke anyway?`
                       ))}
                     </div>
                     <span style={{ fontSize: 12, color: color.muted }}>
-                      {onboard.pppoe && onboard.hotspot ? 'Both: the PPPoE server and the hotspot are installed, on the ports you pick next.'
+                      {onboard.pppoe && onboard.hotspot ? 'Both: the PPPoE server and the hotspot are installed on the LAN ports.'
                         : onboard.pppoe ? 'PPPoE only: RADIUS, the PPPoE server and its address pool. No hotspot.'
                           : onboard.hotspot ? 'Hotspot only: RADIUS, the hotspot, its login page and walled garden. No PPPoE server.'
                             : 'Tick one, or both.'}
@@ -2029,12 +2046,12 @@ Revoke anyway?`
                         ports={onboard.ports}
                         selected={onboard.selected}
                         bridge={onboard.bridge}
-                        intro={`${onboard.identity ? `${onboard.identity} · ` : ''}RouterOS ${onboard.version ?? '?'}. Tick the ports customers plug into: they are bridged, and ${
+                        intro={`${onboard.identity ? `${onboard.identity} · ` : ''}RouterOS ${onboard.version ?? '?'}. The ticked ports are bridged for customers, and ${
                           onboard.router?.role === 'hotspot' ? 'the hotspot is built on that bridge.'
                             : onboard.router?.role === 'both' ? 'the PPPoE server and then the hotspot are built on that bridge.'
                               : 'a PPPoE server is built on that bridge.'}`}
-                        onSelect={(selected) => setOnboard((x) => ({ ...x, selected }))}
-                        onBridge={(bridge) => setOnboard((x) => ({ ...x, bridge }))}
+                        onSelect={(selected) => setOnboard((x) => ({ ...x, selected, countdown: 10 }))}
+                        onBridge={(bridge) => setOnboard((x) => ({ ...x, bridge, countdown: 10 }))}
                       />
                     )}
                   </div>
