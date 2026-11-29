@@ -7352,7 +7352,7 @@ async function runHotspotPush(tenantId, routerId, opts = {}) {
   }
 }
 
-app.post('/api/routers/:id/hotspot', requirePermission('routers.configure'), wrap(async (req, res) => {
+app.post('/api/routers/:id/hotspot', requirePermission('routers.configure'), asBackgroundJob, wrap(async (req, res) => {
   const result = await runHotspotPush(req.tenant.id, req.params.id, req.body);
   if (!result.ok) return res.status(result.status ?? 502).json({
     error: result.error, applied: result.applied, needsAdmin: result.needsAdmin,
@@ -8315,7 +8315,39 @@ app.post('/api/routers/:id/interfaces', requirePermission('routers.configure'), 
  * Reachable only because the API container shares the tunnel namespace — the
  * router's address here is its tunnel address, never a public one.
  */
-app.post('/api/routers/:id/autoconfig', requirePermission('routers.configure'), wrap(async (req, res) => {
+/**
+ * A router push run in the background (?background=1): answered "started" at once, then whatever the handler replies is
+ * kept for GET /api/router-jobs/:id. A push over a tunnel takes a minute or more, and a request held open that long
+ * through Cloudflare and Caddy came back as a bare 502 even when the push itself went fine.
+ */
+const routerJobs = new Map();
+function asBackgroundJob(req, res, next) {
+  if (req.query.background !== '1') return next();
+  for (const [k, j] of routerJobs) if (Date.now() - j.at > 3600000) routerJobs.delete(k);
+  const id = crypto.randomUUID();
+  const job = { tenantId: String(req.tenant?.id ?? ''), done: false, status: 200, body: null, at: Date.now() };
+  routerJobs.set(id, job);
+  res.status(202).json({ job: id });
+  // The real reply has gone. From here on the handler's answer is recorded instead of sent.
+  const record = (body) => { if (!job.done) { job.body = body ?? null; job.done = true; } return res; };
+  Object.defineProperty(res, 'headersSent', { configurable: true, get: () => job.done });
+  res.status = (code) => { job.status = code; return res; };
+  res.json = record;
+  res.send = record;
+  res.end = () => record(null);
+  res.set = () => res;
+  res.setHeader = () => res;
+  res.header = () => res;
+  res.type = () => res;
+  next();
+}
+app.get('/api/router-jobs/:id', (req, res) => {
+  const job = routerJobs.get(req.params.id);
+  if (!job || job.tenantId !== String(req.tenant?.id ?? '')) return res.status(404).json({ error: 'That push is no longer known to the server (it may have restarted). Send it again.' });
+  res.json({ done: job.done, status: job.status, body: job.body });
+});
+
+app.post('/api/routers/:id/autoconfig', requirePermission('routers.configure'), asBackgroundJob, wrap(async (req, res) => {
   const ros = await import('./routeros.js');
   const secrets = await import('./secrets.js');
   const { SERVER_IP } = await import('./tunnel.js');

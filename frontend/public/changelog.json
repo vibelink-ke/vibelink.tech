@@ -467,7 +467,8 @@
       "Onboarding is now automatic: type the router's name once, paste the script, and when the MikroTik connects it is added and PPPoE and/or Hotspot installed on every LAN port except the internet one, after a 10-second countdown in which you can untick a port.",
       "The onboarding script window is tidier: Copy sits in the top-right corner of the script, and the Download and Waiting buttons are gone.",
       "PPPoE and Hotspot start unticked when onboarding; nothing installs until you tick one. Click the OVPN clients card on Routers to see the tunnel credentials and remove every unused one at once.",
-      "Onboarding never leaves the script window: if a router still needs its admin login (an older script), it is asked for right there, then the ports and the install follow in the same window."
+      "Onboarding never leaves the script window: if a router still needs its admin login (an older script), it is asked for right there, then the ports and the install follow in the same window.",
+      "Configure and the hotspot push now run on the server in the background while the page follows their progress, so a slow router no longer ends in a bare 502 error."
     ]
   }
 ]

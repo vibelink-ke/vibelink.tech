@@ -40,6 +40,31 @@ const safeJson = (t) => {
   }
 };
 
+/**
+ * A router push: the server answers "started" at once and does the work in the background; this waits for the outcome,
+ * checking every 2 seconds, so no proxy has to hold a minute-long request open. Errors come back exactly as before.
+ */
+async function background(path, body) {
+  const started = await request('POST', `${path}?background=1`, body);
+  if (!started?.job) return started; // an older server that answered directly
+  const until = Date.now() + 20 * 60000;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let job;
+    try {
+      job = await request('GET', `/api/router-jobs/${started.job}`);
+    } catch (e) {
+      if (e.status === 404 || Date.now() > until) throw e;
+      continue; // a blip while checking: keep waiting
+    }
+    if (job.done) {
+      if (job.status >= 400) throw new ApiError(job.status, job.body, path);
+      return job.body;
+    }
+    if (Date.now() > until) throw new ApiError(504, { error: 'The router push is still running after 20 minutes.' }, path);
+  }
+}
+
 const get = (p) => request('GET', p);
 const post = (p, b) => request('POST', p, b);
 const put = (p, b) => request('PUT', p, b);
@@ -507,13 +532,13 @@ export const api = {
   updateRouter: (id, r) => put(`/api/routers/${id}`, r),
   updateRouterLocation: (id, ll) => patch(`/api/routers/${id}/location`, ll),
   detectRouterUpstream: (id) => post(`/api/routers/${id}/detect-upstream`, {}),
-  autoconfigRouter: (id, opts = {}) => post(`/api/routers/${id}/autoconfig`, opts),
+  autoconfigRouter: (id, opts = {}) => background(`/api/routers/${id}/autoconfig`, opts),
   routerInterfaces: (id, creds = {}) => post(`/api/routers/${id}/interfaces`, creds),
   radiusCheck: (id) => post(`/api/routers/${id}/radius-check`, {}),
   hotspotCheck: (id) => post(`/api/routers/${id}/hotspot-check`, {}),
   routerCleanupPreview: (id) => post(`/api/routers/${id}/cleanup-preview`, {}),
   routerCleanupApply: (id, keys) => post(`/api/routers/${id}/cleanup-apply`, { keys }),
-  pushHotspot: (id, opts = {}) => post(`/api/routers/${id}/hotspot`, opts),
+  pushHotspot: (id, opts = {}) => background(`/api/routers/${id}/hotspot`, opts),
   routerTunnels: () => get('/api/routers/tunnels'),
   probeRouter: (host, port) => get(`/api/routers/probe?host=${encodeURIComponent(host)}&port=${encodeURIComponent(port)}`),
   routerTraffic: (id) => post(`/api/routers/${id}/traffic`, {}),
