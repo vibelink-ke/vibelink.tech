@@ -471,5 +471,12 @@
       "Configure and the hotspot push now run on the server in the background while the page follows their progress, so a slow router no longer ends in a bare 502 error.",
       "Fixed: configuring a PPPoE-only router failed with \"invalid value for argument service\". RADIUS is now set for the right service (ppp, hotspot or both)."
     ]
+  },
+  {
+    "date": "2026-12-07",
+    "title": "Editable website",
+    "items": [
+      "The vibelink.tech home page is refreshed (announcement bar, New this season, phone menu) and every word on it can now be edited from the admin console: vibelink.tech/admin → Website, with a live preview and Save and publish."
+    ]
   }
 ]

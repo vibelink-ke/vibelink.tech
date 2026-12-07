@@ -437,6 +437,9 @@ export const api = {
   returnInventoryItem: (id, note) => post(`/api/inventory/${id}/return`, { note }),
   replaceInventoryItem: (id, body) => post(`/api/inventory/${id}/replace`, body),
   inventoryMovements: (id) => get(`/api/inventory/${id}/movements`),
+  // The public page on the root domain, edited from the admin console's Website tab.
+  platformSite: () => get('/api/platform/site'),
+  savePlatformSite: (content) => put('/api/platform/site', { content }),
   platformUpdates: () => get('/api/platform/updates'),
   createPlatformUpdate: (u) => post('/api/platform/updates', u),
   deletePlatformUpdate: (id) => del(`/api/platform/updates/${id}`),

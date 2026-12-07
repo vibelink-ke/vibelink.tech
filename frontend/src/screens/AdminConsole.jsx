@@ -11,6 +11,7 @@ const SaasRevenue = lazy(() => import('./SaasRevenue'));
 const PlatformHistory = lazy(() => import('./PlatformHistory'));
 const Gateways = lazy(() => import('./settings/Gateways'));
 const WebClients = lazy(() => import('./WebClients'));
+const SiteEditor = lazy(() => import('./SiteEditor'));
 
 /**
  * The platform owner's console, at <root domain>/admin.
@@ -27,6 +28,7 @@ const TABS = [
   { to: '/admin/revenue', label: 'SaaS revenue', view: SaasRevenue },
   { to: '/admin/history', label: 'Payout & pay-in history', view: PlatformHistory },
   { to: '/admin/web-clients', label: 'Website clients', view: WebClients },
+  { to: '/admin/website', label: 'Website', view: SiteEditor },
   { to: '/admin/gateways', label: 'Payment gateways', view: Gateways, props: { platform: true },
     note: 'The platform\'s own paybill: it takes the fees ISPs pay the platform and the payments of ISPs who collect through it. It is kept here and appears in no ISP\'s own settings.' },
 ];

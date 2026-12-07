@@ -1,88 +1,79 @@
 import React, { useEffect, useState } from 'react';
+import { SITE_DEFAULTS, mergeSite, safeHref } from '../site/siteContent';
 
 /**
  * The public page of the platform, shown on the root domain only (an ISP registers here, then works on their own
- * subdomain). Laid out in the manner of wifipay.co.ke: a bright blue hero, white cards, a feature grid, pricing with a
- * toggle, a country list and a closing call to action. Everything it states is true of Vibelink; there are no user counts
- * or testimonials because we have none to quote.
+ * subdomain). Every word on it comes from site content: the defaults in site/siteContent.js, overlaid with whatever
+ * the platform owner last saved in the admin console's Website tab. Given `content`, it renders that instead and
+ * fetches nothing, which is how the editor shows a live preview.
  */
-
-const PHONE = '0112 009 226';
-const PHONE_LINK = 'tel:+254112009226';
-const WHATSAPP = 'https://wa.me/254112009226';
-const SALES_EMAIL = 'sales@vibelink.co.ke';
 
 const B = { sky: '#0ea5e9', deep: '#0369a1', teal: '#0e7490', ink: '#0f172a', slate: '#475569', line: '#e2e8f0', mist: '#f1f5f9' };
 
-const FEATURES = [
-  ['Automated billing', ['Invoices and renewals raised on their own', 'Reminders by SMS before a line expires', 'Part payments, top-ups and wallet credit']],
-  ['Hotspot and PPPoE', ['Routers set up for you over a tunnel', 'Speed changes and cut-offs applied at once', 'Fair-use caps that apply themselves']],
-  ['Customer portal', ['Customers see their balance and invoices', 'Pay with M-Pesa from the same page', 'Tickets and live chat on your own address']],
-  ['Money that matches', ['M-Pesa matched to the right account', 'Unmatched payments put in front of you', 'We can collect for you if you have no paybill']],
-  ['Your team', ['A login for each cashier and technician', 'A field app with jobs, photos and shifts', 'A calendar to book installations and repairs']],
-  ['Reports', ['Collections by day, site and channel', 'Who is online and who owes', 'Payroll, expenses and commissions']],
-];
+const kes = (n) => 'KES ' + Math.round(Number(n) || 0).toLocaleString('en-KE');
 
-const COUNTRIES = [
-  ['Kenya', 'KES', 'M-Pesa paybill and till, STK push, KopoKopo, bank STK push'],
-  ['Uganda', 'UGX', 'MTN and Airtel mobile money through Flutterwave or Yo! Payments'],
-  ['Tanzania', 'TZS', 'M-Pesa, Tigo Pesa, Airtel Money and Halopesa through AzamPay or Flutterwave'],
-  ['Rwanda', 'RWF', 'Mobile money through Flutterwave'],
-  ['Ghana', 'GHS', 'MTN, Vodafone and AirtelTigo mobile money through Flutterwave or Paystack'],
-  ['Nigeria', 'NGN', 'Card, bank transfer and USSD through Paystack'],
-  ['Zambia', 'ZMW', 'Mobile money through Flutterwave'],
-  ['South Africa', 'ZAR', 'Card and bank payments through Paystack'],
-];
-
-const FAQ = [
-  ['Do I need a public IP address for my routers?',
-   'No. The router connects out to us over a tunnel, so there is no port forwarding and nothing to open on your side. You paste one line into a MikroTik and it dials in.'],
-  ['Which routers does it work with?', 'MikroTik. We set up RADIUS, PPPoE, hotspot, DHCP and the firewall rules for you.'],
-  ['Can customers pay a way you do not support?',
-   'Yes. Cash, a till with no API or a bank deposit can be recorded by hand against the customer and goes through the same matching as an automatic payment.'],
-  ['Whose customers are they?', 'Yours. Their details and payments sit in your own account on your own address. We do not contact them.'],
-  ['What does it cost to start?',
-   'Nothing up front. Register and use it free until the 5th of the month after you sign up, then you are billed each month as shown above. No card is needed.'],
-  ['Is there somebody to ring if it goes wrong?', 'Yes. We run an ISP ourselves and use this every day. Call or WhatsApp ' + PHONE + '.'],
-];
-
-/** What the platform charges in each billing mode, worked out for a given ISP. */
-function platformFee({ pppoe, avgFee, hotspot }) {
-  const usage = Math.round(hotspot * 0.035 + pppoe * 20);
+/** What the platform charges in each billing mode, worked out for a given ISP from the rates on the page. */
+function platformFee({ pppoe, avgFee, hotspot }, pricing) {
+  const usage = Math.round(hotspot * (Number(pricing.hotspotPercent) || 0) / 100 + pppoe * (Number(pricing.pppoeRate) || 0));
   const takings = pppoe * avgFee + hotspot;
-  const tier = takings < 10000 ? 1000 : takings <= 20000 ? 2000 : 3000;
-  return { usage, tier, takings };
+  const tiers = [...(pricing.tiers ?? [])].sort((a, b) => (a.upTo ?? Infinity) - (b.upTo ?? Infinity));
+  const band = tiers.find((t) => t.upTo == null || takings <= Number(t.upTo)) ?? tiers[tiers.length - 1];
+  return { usage, tier: Number(band?.price) || 0, takings };
 }
 
-const STEPS = [
-  ['Register', 'Pick a name and a subdomain. It takes a minute.'],
-  ['Add a router', 'Paste one line into your MikroTik. It connects on its own.'],
-  ['Add customers', 'Or import the PPPoE accounts already on the router.'],
-  ['Get paid', 'Connect M-Pesa and let the matching run.'],
-];
-
-export default function Landing({ onRegister }) {
+export default function Landing({ onRegister, content }) {
+  const [saved, setSaved] = useState(null);
+  const [ready, setReady] = useState(!!content);
   const [mode, setMode] = useState('usage');
+  const [menu, setMenu] = useState(false);
   const [calc, setCalc] = useState({ pppoe: '120', avgFee: '2000', hotspot: '30000' });
-  const num = (v) => Math.max(0, Number(v) || 0);
-  const fee = platformFee({ pppoe: num(calc.pppoe), avgFee: num(calc.avgFee), hotspot: num(calc.hotspot) });
-  const cheaper = fee.usage <= fee.tier ? 'usage' : 'tier';
-  const best = Math.min(fee.usage, fee.tier);
-  const kes = (n) => 'KES ' + Math.round(n).toLocaleString('en-KE');
+
+  // The saved edit, if any. Shown on defaults after a short wait so a slow answer never leaves the page blank.
+  useEffect(() => {
+    if (content) return undefined;
+    let live = true;
+    const t = setTimeout(() => live && setReady(true), 1200);
+    fetch('/api/public/site').then((r) => (r.ok ? r.json() : null)).then((j) => { if (live) { setSaved(j?.content ?? null); setReady(true); } })
+      .catch(() => live && setReady(true));
+    return () => { live = false; clearTimeout(t); };
+  }, [content]);
 
   // Set here rather than in index.html: that file is also served to every tenant's sign-in page.
   useEffect(() => {
+    if (content) return undefined;
     const link = document.createElement('link');
     link.rel = 'canonical';
     link.href = `https://${window.location.hostname.replace(/^www\./, '')}/`;
     document.head.appendChild(link);
     return () => link.remove();
-  }, []);
+  }, [content]);
+
+  const S = content ? mergeSite(content) : mergeSite(saved ?? SITE_DEFAULTS);
+  const show = S.show ?? {};
+  const c = S.contact;
+  const phoneDigits = String(c.phone || '').replace(/\D/g, '');
+  const phoneLink = `tel:${phoneDigits.startsWith('0') ? `+254${phoneDigits.slice(1)}` : `+${phoneDigits}`}`;
+  const whatsapp = `https://wa.me/${String(c.whatsapp || '').replace(/\D/g, '')}`;
+  const demoUrl = S.screens.demo?.address ? `https://${String(S.screens.demo.address).replace(/^https?:\/\//, '')}` : null;
+  const register = () => (onRegister ? onRegister() : null);
+
+  const num = (v) => Math.max(0, Number(v) || 0);
+  const fee = platformFee({ pppoe: num(calc.pppoe), avgFee: num(calc.avgFee), hotspot: num(calc.hotspot) }, S.pricing);
+  const cheaper = fee.usage <= fee.tier ? 'usage' : 'tier';
+  const best = Math.min(fee.usage, fee.tier);
+
+  if (!ready) return <div style={{ minHeight: '100vh', background: '#fff' }} />;
 
   const wrap = { maxWidth: 1200, margin: '0 auto', padding: '0 24px' };
-  const heading = { fontSize: 34, fontWeight: 800, margin: '0 0 10px', letterSpacing: '-.02em', color: B.ink };
+  const heading = { fontSize: 34, fontWeight: 800, margin: '0 0 10px', letterSpacing: '-.02em', color: B.ink, textAlign: 'center' };
+  const lead = { color: B.slate, textAlign: 'center', maxWidth: 680, margin: '0 auto 34px' };
   const btn = { border: 0, borderRadius: 10, padding: '14px 26px', fontSize: 16, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'none', display: 'inline-block' };
+  const ghost = { ...btn, background: 'transparent', color: '#fff', border: '2px solid rgba(255,255,255,.8)' };
   const card = { background: '#fff', border: `1px solid ${B.line}`, borderRadius: 16, padding: 24, boxShadow: '0 6px 20px -12px rgba(15,23,42,.18)' };
+  const navLinks = [
+    show.whatsNew && ['#new', 'What\'s new'], show.pricing && ['#pricing', 'Pricing'],
+    show.countries && ['#countries', 'Countries'], show.faq && ['#faq', 'Questions'],
+  ].filter(Boolean);
 
   return (
     <div style={{ minHeight: '100vh', background: '#fff', color: B.ink, fontFamily: "'Inter', system-ui, sans-serif", fontSize: 16, lineHeight: 1.6 }}>
@@ -90,15 +81,26 @@ export default function Landing({ onRegister }) {
         .vl-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
         .vl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
         .vl-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
+        .vl-burger { display: none; }
+        section[id] { scroll-margin-top: 76px; }
+        .vl-card-lift { transition: transform .15s ease, box-shadow .15s ease; }
+        .vl-card-lift:hover { transform: translateY(-3px); box-shadow: 0 16px 30px -18px rgba(15,23,42,.35); }
         @media (max-width: 880px) {
           .vl-grid3, .vl-grid2, .vl-grid4 { grid-template-columns: minmax(0, 1fr); }
           .vl-h1 { font-size: 36px !important; }
           .vl-hide { display: none !important; }
+          .vl-burger { display: inline-flex; }
         }
       `}</style>
 
+      {show.announcement && S.announcement?.show !== false && S.announcement?.text && (
+        <a href={safeHref(S.announcement.link)} style={{ display: 'block', background: B.ink, color: '#e0f2fe', textAlign: 'center', padding: '9px 16px', fontSize: 14.5, fontWeight: 600, textDecoration: 'none' }}>
+          {S.announcement.text} <span aria-hidden="true" style={{ color: B.sky }}>→</span>
+        </a>
+      )}
+
       {/* top bar */}
-      <header style={{ position: 'sticky', top: 0, zIndex: 20, background: '#fff', borderBottom: `1px solid ${B.line}` }}>
+      <header style={{ position: 'sticky', top: 0, zIndex: 20, background: 'rgba(255,255,255,.96)', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${B.line}` }}>
         <div style={{ ...wrap, height: 66, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 24, fontWeight: 800, color: B.deep }}>
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={B.sky} strokeWidth="2.4" strokeLinecap="round">
@@ -106,56 +108,61 @@ export default function Landing({ onRegister }) {
             </svg>
             Vibelink
           </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
-            <a className="vl-hide" href="#pricing" style={{ color: B.slate, textDecoration: 'none', fontWeight: 600 }}>Pricing</a>
-            <a className="vl-hide" href="#countries" style={{ color: B.slate, textDecoration: 'none', fontWeight: 600 }}>Countries</a>
-            <a className="vl-hide" href="#faq" style={{ color: B.slate, textDecoration: 'none', fontWeight: 600 }}>Questions</a>
-            <button type="button" onClick={onRegister} style={{ ...btn, background: B.deep, color: '#fff', padding: '10px 20px', fontSize: 15 }}>Register free</button>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            {navLinks.map(([href, label]) => (
+              <a key={href} className="vl-hide" href={href} style={{ color: B.slate, textDecoration: 'none', fontWeight: 600 }}>{label}</a>
+            ))}
+            <button type="button" onClick={register} style={{ ...btn, background: B.deep, color: '#fff', padding: '10px 16px', fontSize: 15, whiteSpace: 'nowrap' }}>{S.hero.primaryCta}</button>
+            {navLinks.length > 0 && (
+              <button type="button" className="vl-burger" aria-label="Menu" onClick={() => setMenu((m) => !m)}
+                      style={{ border: `1px solid ${B.line}`, background: '#fff', borderRadius: 8, width: 40, height: 40, alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: 18 }}>☰</button>
+            )}
           </span>
         </div>
+        {menu && (
+          <nav style={{ borderTop: `1px solid ${B.line}`, padding: '8px 24px 14px', display: 'grid', gap: 6 }}>
+            {navLinks.map(([href, label]) => (
+              <a key={href} href={href} onClick={() => setMenu(false)} style={{ color: B.ink, textDecoration: 'none', fontWeight: 600, padding: '6px 0' }}>{label}</a>
+            ))}
+          </nav>
+        )}
       </header>
 
       {/* hero */}
-      <section style={{ background: `linear-gradient(135deg, ${B.sky} 0%, ${B.teal} 100%)`, color: '#fff' }}>
+      <section style={{ background: `radial-gradient(1200px 500px at 15% -10%, rgba(255,255,255,.25), transparent), linear-gradient(135deg, ${B.sky} 0%, ${B.teal} 100%)`, color: '#fff' }}>
         <div style={{ ...wrap, padding: '84px 24px 72px', textAlign: 'center' }}>
-          <h1 className="vl-h1" style={{ fontSize: 56, lineHeight: 1.08, fontWeight: 800, margin: '0 auto 18px', maxWidth: 820, letterSpacing: '-.03em' }}>
-            Run your ISP from one screen, and get paid on time
-          </h1>
-          <p style={{ fontSize: 20, maxWidth: 700, margin: '0 auto 30px', opacity: .95 }}>
-            Billing for hotspot and PPPoE internet providers: invoices, M-Pesa and mobile-money matching, router control
-            and a portal your customers can pay from.
-          </p>
+          <h1 className="vl-h1" style={{ fontSize: 56, lineHeight: 1.08, fontWeight: 800, margin: '0 auto 18px', maxWidth: 840, letterSpacing: '-.03em' }}>{S.hero.title}</h1>
+          <p style={{ fontSize: 20, maxWidth: 700, margin: '0 auto 30px', opacity: .95 }}>{S.hero.subtitle}</p>
           <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button type="button" onClick={onRegister} style={{ ...btn, background: '#fff', color: B.deep }}>Register free</button>
-            <a href="https://demo.vibelink.tech" target="_blank" rel="noreferrer" style={{ ...btn, background: 'transparent', color: '#fff', border: '2px solid rgba(255,255,255,.8)' }}>Try the demo</a>
+            <button type="button" onClick={register} style={{ ...btn, background: '#fff', color: B.deep }}>{S.hero.primaryCta}</button>
+            {demoUrl && S.hero.secondaryCta && <a href={demoUrl} target="_blank" rel="noreferrer" style={ghost}>{S.hero.secondaryCta}</a>}
           </div>
-          <p style={{ marginTop: 18, fontSize: 15, opacity: .9 }}>No card needed. Free until the 5th of the month after you register.</p>
+          {S.hero.note && <p style={{ marginTop: 18, fontSize: 15, opacity: .9 }}>{S.hero.note}</p>}
 
-          {/* the facts, in place of invented numbers */}
-          <div className="vl-grid4" style={{ marginTop: 48, textAlign: 'left' }}>
-            {[['MikroTik', 'RADIUS, PPPoE and hotspot pushed for you'], ['5 ways to take M-Pesa', 'paybill, till, STK, KopoKopo, bank'], ['8 countries', 'Kenya and seven more, in their own currency'], ['Built by an ISP', 'in Kabarnet, Baringo, and used there daily']].map(([t, s]) => (
-              <div key={t} style={{ background: 'rgba(255,255,255,.14)', border: '1px solid rgba(255,255,255,.28)', borderRadius: 14, padding: '16px 18px' }}>
-                <div style={{ fontSize: 20, fontWeight: 800 }}>{t}</div>
-                <div style={{ fontSize: 14.5, opacity: .92 }}>{s}</div>
-              </div>
-            ))}
-          </div>
+          {(S.hero.facts ?? []).length > 0 && (
+            <div className="vl-grid4" style={{ marginTop: 48, textAlign: 'left' }}>
+              {S.hero.facts.map((f, i) => (
+                <div key={i} style={{ background: 'rgba(255,255,255,.14)', border: '1px solid rgba(255,255,255,.28)', borderRadius: 14, padding: '16px 18px' }}>
+                  <div style={{ fontSize: 20, fontWeight: 800 }}>{f.title}</div>
+                  <div style={{ fontSize: 14.5, opacity: .92 }}>{f.text}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
       {/* features */}
       <section style={{ ...wrap, padding: '72px 24px 40px' }}>
-        <h2 style={{ ...heading, textAlign: 'center' }}>Everything an ISP needs to run and grow</h2>
-        <p style={{ color: B.slate, textAlign: 'center', maxWidth: 640, margin: '0 auto 40px' }}>
-          From the invoice to the router, in one place.
-        </p>
+        <h2 style={heading}>{S.features.title}</h2>
+        {S.features.subtitle && <p style={lead}>{S.features.subtitle}</p>}
         <div className="vl-grid3">
-          {FEATURES.map(([title, bullets]) => (
-            <div key={title} style={card}>
-              <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 10 }}>{title}</div>
+          {(S.features.items ?? []).map((f, i) => (
+            <div key={i} className="vl-card-lift" style={card}>
+              <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 10 }}>{f.title}</div>
               <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
-                {bullets.map((b) => (
-                  <li key={b} style={{ display: 'flex', gap: 9, color: B.slate, fontSize: 15 }}>
+                {(f.bullets ?? []).filter(Boolean).map((b, j) => (
+                  <li key={j} style={{ display: 'flex', gap: 9, color: B.slate, fontSize: 15 }}>
                     <span style={{ color: B.sky, fontWeight: 800 }}>✓</span>{b}
                   </li>
                 ))}
@@ -165,158 +172,176 @@ export default function Landing({ onRegister }) {
         </div>
       </section>
 
-      {/* screens */}
-      <section style={{ background: B.mist, padding: '60px 0' }}>
-        <div style={wrap}>
-          <h2 style={{ ...heading, textAlign: 'center' }}>See the real screens</h2>
-          <p style={{ color: B.slate, textAlign: 'center', margin: '0 0 28px' }}>Made-up customers, the real app. Or open the live demo and click around.</p>
-          <div className="vl-grid2">
-            {[['/screens/dashboard.png', 'Dashboard'], ['/screens/clients.png', 'Clients']].map(([src, title]) => (
-              <figure key={src} style={{ margin: 0 }}>
-                <img src={src} alt={`${title} screen`} loading="lazy" width="1440" height="900"
-                     style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 14, border: `1px solid ${B.line}`, boxShadow: '0 14px 30px -18px rgba(15,23,42,.35)' }} />
-                <figcaption style={{ marginTop: 8, color: B.slate, fontSize: 15, textAlign: 'center' }}>{title}</figcaption>
-              </figure>
+      {/* what's new */}
+      {show.whatsNew && (S.whatsNew.items ?? []).length > 0 && (
+        <section id="new" style={{ ...wrap, padding: '40px 24px 56px' }}>
+          <h2 style={heading}>{S.whatsNew.title}</h2>
+          {S.whatsNew.subtitle && <p style={lead}>{S.whatsNew.subtitle}</p>}
+          <div className="vl-grid3">
+            {S.whatsNew.items.map((n, i) => (
+              <div key={i} className="vl-card-lift" style={{ ...card, borderTop: `4px solid ${B.sky}` }}>
+                <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '.08em', color: B.sky, textTransform: 'uppercase', marginBottom: 6 }}>New</div>
+                <div style={{ fontSize: 18.5, fontWeight: 800, marginBottom: 6 }}>{n.title}</div>
+                <div style={{ color: B.slate, fontSize: 15 }}>{n.text}</div>
+              </div>
             ))}
           </div>
-          <div style={{ ...card, marginTop: 28, display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 18 }}>Live demo ISP</div>
-              <div style={{ color: B.slate, fontSize: 15 }}>Full of made-up routers and customers. Resets every hour, so click anything.</div>
+        </section>
+      )}
+
+      {/* screens */}
+      {show.screens && (
+        <section style={{ background: B.mist, padding: '60px 0' }}>
+          <div style={wrap}>
+            <h2 style={heading}>{S.screens.title}</h2>
+            {S.screens.subtitle && <p style={{ ...lead, marginBottom: 28 }}>{S.screens.subtitle}</p>}
+            <div className="vl-grid2">
+              {(S.screens.images ?? []).filter((im) => im.src).map((im, i) => (
+                <figure key={i} style={{ margin: 0 }}>
+                  <img src={safeHref(im.src)} alt={`${im.caption || 'App'} screen`} loading="lazy" width="1440" height="900"
+                       style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 14, border: `1px solid ${B.line}`, boxShadow: '0 14px 30px -18px rgba(15,23,42,.35)' }} />
+                  {im.caption && <figcaption style={{ marginTop: 8, color: B.slate, fontSize: 15, textAlign: 'center' }}>{im.caption}</figcaption>}
+                </figure>
+              ))}
             </div>
-            <div style={{ fontSize: 15 }}>
-              <div><b>Address:</b> <a href="https://demo.vibelink.tech" target="_blank" rel="noreferrer" style={{ color: B.deep }}>demo.vibelink.tech</a></div>
-              <div><b>Email:</b> demo@vibelink.tech · <b>Password:</b> demo@123</div>
-            </div>
+            {S.screens.demo?.show && demoUrl && (
+              <div style={{ ...card, marginTop: 28, display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 18 }}>Live demo ISP</div>
+                  <div style={{ color: B.slate, fontSize: 15 }}>Full of made-up routers and customers. Resets every hour, so click anything.</div>
+                </div>
+                <div style={{ fontSize: 15 }}>
+                  <div><b>Address:</b> <a href={demoUrl} target="_blank" rel="noreferrer" style={{ color: B.deep }}>{S.screens.demo.address}</a></div>
+                  {(S.screens.demo.email || S.screens.demo.password) && (
+                    <div><b>Email:</b> {S.screens.demo.email} · <b>Password:</b> {S.screens.demo.password}</div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* pricing */}
-      <section id="pricing" style={{ ...wrap, padding: '72px 24px 30px' }}>
-        <h2 style={{ ...heading, textAlign: 'center' }}>Simple, transparent pricing</h2>
-        <p style={{ color: B.slate, textAlign: 'center', maxWidth: 640, margin: '0 auto 24px' }}>
-          Pick how you are billed, and ask us to change it any time. Nothing is charged until the 5th of the month after you register.
-        </p>
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 28 }}>
-          {[['usage', 'Pay by use'], ['tier', 'Flat tier']].map(([k, label]) => (
-            <button key={k} type="button" onClick={() => setMode(k)}
-                    style={{ ...btn, padding: '10px 22px', fontSize: 15, borderRadius: 999, background: mode === k ? B.deep : B.mist, color: mode === k ? '#fff' : B.slate }}>
-              {label}
-            </button>
-          ))}
-        </div>
-        {mode === 'usage' ? (
-          <div className="vl-grid3">
-            {[['KES 20', 'per active PPPoE customer, each month', 'Only customers active that month count. A suspended customer does not.'],
-              ['3.5%', 'of your hotspot sales', 'Taken from the vouchers you sell that month. Nothing in a month with no sales.'],
-              ['KES 0', 'to set up', 'No setup fee, no contract, no card. Leave whenever you like.']].map(([big, title, text]) => (
-              <div key={big} style={{ ...card, textAlign: 'center' }}>
-                <div style={{ fontSize: 42, fontWeight: 800, color: B.deep }}>{big}</div>
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>{title}</div>
-                <div style={{ color: B.slate, fontSize: 15 }}>{text}</div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="vl-grid3">
-            {[['KES 1,000', 'Under KES 10,000 collected a month'], ['KES 2,000', 'KES 10,000 to 20,000 collected a month'], ['KES 3,000', 'Over KES 20,000 collected a month']].map(([price, when]) => (
-              <div key={price} style={{ ...card, textAlign: 'center' }}>
-                <div style={{ fontSize: 42, fontWeight: 800, color: B.deep }}>{price}</div>
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>a month</div>
-                <div style={{ color: B.slate, fontSize: 15 }}>{when}, hotspot and PPPoE together. It stops at KES 3,000 however much you grow.</div>
-              </div>
-            ))}
-          </div>
-        )}
-        <p style={{ color: B.slate, fontSize: 14.5, textAlign: 'center', marginTop: 14 }}>
-          Standard rates. If your business fits neither, ask us for a flat monthly fee.
-        </p>
-
-        <div style={{ ...card, marginTop: 34, padding: '28px 30px' }}>
-          <h3 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 4px' }}>Work out what it would cost you</h3>
-          <p style={{ margin: '0 0 18px', color: B.slate }}>Type in your own numbers. Nothing is saved.</p>
-          <div className="vl-grid3" style={{ marginBottom: 20 }}>
-            {[['pppoe', 'Active PPPoE customers'], ['avgFee', 'Average monthly fee (KES)'], ['hotspot', 'Hotspot sales a month (KES)']].map(([k, label]) => (
-              <label key={k} style={{ display: 'grid', gap: 5, fontSize: 14.5, fontWeight: 700 }}>
+      {show.pricing && (
+        <section id="pricing" style={{ ...wrap, padding: '72px 24px 30px' }}>
+          <h2 style={heading}>{S.pricing.title}</h2>
+          {S.pricing.subtitle && <p style={{ ...lead, marginBottom: 24 }}>{S.pricing.subtitle}</p>}
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 28 }}>
+            {[['usage', 'Pay by use'], ['tier', 'Flat tier']].map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setMode(k)}
+                      style={{ ...btn, padding: '10px 22px', fontSize: 15, borderRadius: 999, background: mode === k ? B.deep : B.mist, color: mode === k ? '#fff' : B.slate }}>
                 {label}
-                <input type="number" min="0" value={calc[k]} onChange={(e) => setCalc((c) => ({ ...c, [k]: e.target.value }))}
-                       style={{ font: 'inherit', fontWeight: 500, padding: '11px 13px', border: `1.5px solid ${B.line}`, borderRadius: 10 }} />
-              </label>
+              </button>
             ))}
           </div>
-          <div className="vl-grid2">
-            {[['usage', 'Pay by use', fee.usage], ['tier', 'Flat tier', fee.tier]].map(([k, label, amount]) => (
-              <div key={k} style={{ padding: '14px 18px', borderRadius: 12, background: cheaper === k ? '#e0f2fe' : B.mist, border: cheaper === k ? `2px solid ${B.sky}` : '2px solid transparent' }}>
-                <div style={{ fontSize: 14, color: B.slate }}>{label}{cheaper === k ? ' · the lower of the two' : ''}</div>
-                <div style={{ fontSize: 30, fontWeight: 800 }}>{kes(amount)} <span style={{ fontSize: 15, fontWeight: 500, color: B.slate }}>a month</span></div>
-              </div>
-            ))}
+          <div className="vl-grid3">
+            {mode === 'usage'
+              ? (S.pricing.usageCards ?? []).map((u, i) => (
+                <div key={i} style={{ ...card, textAlign: 'center' }}>
+                  <div style={{ fontSize: 42, fontWeight: 800, color: B.deep }}>{u.big}</div>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>{u.title}</div>
+                  <div style={{ color: B.slate, fontSize: 15 }}>{u.text}</div>
+                </div>
+              ))
+              : (S.pricing.tiers ?? []).map((t, i) => (
+                <div key={i} style={{ ...card, textAlign: 'center' }}>
+                  <div style={{ fontSize: 42, fontWeight: 800, color: B.deep }}>{kes(t.price)}</div>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>a month</div>
+                  <div style={{ color: B.slate, fontSize: 15 }}>{t.when}</div>
+                </div>
+              ))}
           </div>
-          <p style={{ margin: '14px 0 0', color: B.slate, fontSize: 15 }}>
-            On about {kes(fee.takings)} collected a month, that is roughly {fee.takings ? (best / fee.takings * 100).toFixed(1) : '0'}% of what you take in.
-          </p>
-        </div>
-      </section>
+          {S.pricing.footnote && <p style={{ color: B.slate, fontSize: 14.5, textAlign: 'center', marginTop: 14 }}>{S.pricing.footnote}</p>}
+
+          <div style={{ ...card, marginTop: 34, padding: '28px 30px' }}>
+            <h3 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 4px' }}>Work out what it would cost you</h3>
+            <p style={{ margin: '0 0 18px', color: B.slate }}>Type in your own numbers. Nothing is saved.</p>
+            <div className="vl-grid3" style={{ marginBottom: 20 }}>
+              {[['pppoe', 'Active PPPoE customers'], ['avgFee', 'Average monthly fee (KES)'], ['hotspot', 'Hotspot sales a month (KES)']].map(([k, label]) => (
+                <label key={k} style={{ display: 'grid', gap: 5, fontSize: 14.5, fontWeight: 700 }}>
+                  {label}
+                  <input type="number" min="0" value={calc[k]} onChange={(e) => setCalc((x) => ({ ...x, [k]: e.target.value }))}
+                         style={{ font: 'inherit', fontWeight: 500, padding: '11px 13px', border: `1.5px solid ${B.line}`, borderRadius: 10 }} />
+                </label>
+              ))}
+            </div>
+            <div className="vl-grid2">
+              {[['usage', 'Pay by use', fee.usage], ['tier', 'Flat tier', fee.tier]].map(([k, label, amount]) => (
+                <div key={k} style={{ padding: '14px 18px', borderRadius: 12, background: cheaper === k ? '#e0f2fe' : B.mist, border: cheaper === k ? `2px solid ${B.sky}` : '2px solid transparent' }}>
+                  <div style={{ fontSize: 14, color: B.slate }}>{label}{cheaper === k ? ' · the lower of the two' : ''}</div>
+                  <div style={{ fontSize: 30, fontWeight: 800 }}>{kes(amount)} <span style={{ fontSize: 15, fontWeight: 500, color: B.slate }}>a month</span></div>
+                </div>
+              ))}
+            </div>
+            <p style={{ margin: '14px 0 0', color: B.slate, fontSize: 15 }}>
+              On about {kes(fee.takings)} collected a month, that is roughly {fee.takings ? (best / fee.takings * 100).toFixed(1) : '0'}% of what you take in.
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* countries */}
-      <section id="countries" style={{ background: B.mist, padding: '64px 0', marginTop: 40 }}>
-        <div style={wrap}>
-          <h2 style={{ ...heading, textAlign: 'center' }}>Built for Africa, one country at a time</h2>
-          <p style={{ color: B.slate, textAlign: 'center', maxWidth: 680, margin: '0 auto 30px' }}>
-            Each ISP picks its country, so phone numbers, prices and payment methods follow it. Kenya has been running for a long time;
-            the others are newer, so tell us when you register and we will help you switch on and test your payments.
-          </p>
-          <div className="vl-grid2">
-            {COUNTRIES.map(([name, currency, how]) => (
-              <div key={name} style={{ ...card, padding: '16px 20px' }}>
-                <div style={{ fontWeight: 800 }}>{name} <span style={{ color: B.slate, fontWeight: 600, fontSize: 14 }}>· {currency}</span></div>
-                <div style={{ color: B.slate, fontSize: 15 }}>{how}</div>
+      {show.countries && (
+        <section id="countries" style={{ background: B.mist, padding: '64px 0', marginTop: 40 }}>
+          <div style={wrap}>
+            <h2 style={heading}>{S.countries.title}</h2>
+            {S.countries.subtitle && <p style={{ ...lead, marginBottom: 30 }}>{S.countries.subtitle}</p>}
+            <div className="vl-grid2">
+              {(S.countries.items ?? []).map((k, i) => (
+                <div key={i} style={{ ...card, padding: '16px 20px' }}>
+                  <div style={{ fontWeight: 800 }}>{k.name} <span style={{ color: B.slate, fontWeight: 600, fontSize: 14 }}>· {k.currency}</span></div>
+                  <div style={{ color: B.slate, fontSize: 15 }}>{k.how}</div>
+                </div>
+              ))}
+            </div>
+            <p style={{ textAlign: 'center', marginTop: 24 }}>
+              Somewhere else in Africa? <a href={safeHref(`mailto:${c.email}?subject=Vibelink%20in%20my%20country`)} style={{ color: B.deep, fontWeight: 700 }}>Tell us the country</a>.
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* getting started */}
+      {show.steps && (
+        <section style={{ ...wrap, padding: '64px 24px' }}>
+          <h2 style={{ ...heading, marginBottom: 32 }}>{S.steps.title}</h2>
+          <div className="vl-grid4">
+            {(S.steps.items ?? []).map((st, i) => (
+              <div key={i} style={{ ...card, textAlign: 'center' }}>
+                <div style={{ width: 44, height: 44, borderRadius: '50%', background: B.sky, color: '#fff', fontWeight: 800, fontSize: 20, display: 'grid', placeItems: 'center', margin: '0 auto 10px' }}>{i + 1}</div>
+                <div style={{ fontWeight: 800, fontSize: 18 }}>{st.title}</div>
+                <div style={{ color: B.slate, fontSize: 15 }}>{st.text}</div>
               </div>
             ))}
           </div>
-          <p style={{ textAlign: 'center', marginTop: 24 }}>
-            Somewhere else in Africa? <a href={`mailto:${SALES_EMAIL}?subject=Vibelink%20in%20my%20country`} style={{ color: B.deep, fontWeight: 700 }}>Tell us the country</a>.
-          </p>
-        </div>
-      </section>
-
-      {/* getting started */}
-      <section style={{ ...wrap, padding: '64px 24px' }}>
-        <h2 style={{ ...heading, textAlign: 'center', marginBottom: 32 }}>Getting started takes four steps</h2>
-        <div className="vl-grid4">
-          {STEPS.map(([title, text], i) => (
-            <div key={title} style={{ ...card, textAlign: 'center' }}>
-              <div style={{ width: 44, height: 44, borderRadius: '50%', background: B.sky, color: '#fff', fontWeight: 800, fontSize: 20, display: 'grid', placeItems: 'center', margin: '0 auto 10px' }}>{i + 1}</div>
-              <div style={{ fontWeight: 800, fontSize: 18 }}>{title}</div>
-              <div style={{ color: B.slate, fontSize: 15 }}>{text}</div>
-            </div>
-          ))}
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* faq */}
-      <section id="faq" style={{ ...wrap, padding: '0 24px 64px' }}>
-        <h2 style={{ ...heading, textAlign: 'center', marginBottom: 24 }}>Questions people ask first</h2>
-        <div style={{ maxWidth: 800, margin: '0 auto', display: 'grid', gap: 10 }}>
-          {FAQ.map(([q, a]) => (
-            <details key={q} style={{ ...card, padding: '14px 20px' }}>
-              <summary style={{ fontWeight: 700, cursor: 'pointer', fontSize: 17 }}>{q}</summary>
-              <p style={{ margin: '8px 0 0', color: B.slate }}>{a}</p>
-            </details>
-          ))}
-        </div>
-      </section>
+      {show.faq && (
+        <section id="faq" style={{ ...wrap, padding: '0 24px 64px' }}>
+          <h2 style={{ ...heading, marginBottom: 24 }}>{S.faq.title}</h2>
+          <div style={{ maxWidth: 800, margin: '0 auto', display: 'grid', gap: 10 }}>
+            {(S.faq.items ?? []).map((f, i) => (
+              <details key={i} style={{ ...card, padding: '14px 20px' }}>
+                <summary style={{ fontWeight: 700, cursor: 'pointer', fontSize: 17 }}>{f.q}</summary>
+                <p style={{ margin: '8px 0 0', color: B.slate }}>{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* closing */}
       <section style={{ background: `linear-gradient(135deg, ${B.teal} 0%, ${B.sky} 100%)`, color: '#fff', textAlign: 'center' }}>
         <div style={{ ...wrap, padding: '64px 24px' }}>
-          <h2 style={{ fontSize: 38, fontWeight: 800, margin: '0 0 10px', letterSpacing: '-.02em' }}>Ready to run your ISP properly?</h2>
-          <p style={{ fontSize: 18, opacity: .95, margin: '0 0 26px' }}>Register in a minute, add a router, and start getting paid. Or talk to us first.</p>
+          <h2 style={{ fontSize: 38, fontWeight: 800, margin: '0 0 10px', letterSpacing: '-.02em' }}>{S.closing.title}</h2>
+          {S.closing.subtitle && <p style={{ fontSize: 18, opacity: .95, margin: '0 0 26px' }}>{S.closing.subtitle}</p>}
           <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button type="button" onClick={onRegister} style={{ ...btn, background: '#fff', color: B.deep }}>Register free</button>
-            <a href={PHONE_LINK} style={{ ...btn, background: 'transparent', color: '#fff', border: '2px solid rgba(255,255,255,.8)' }}>Call {PHONE}</a>
-            <a href={WHATSAPP} target="_blank" rel="noreferrer" style={{ ...btn, background: 'transparent', color: '#fff', border: '2px solid rgba(255,255,255,.8)' }}>WhatsApp</a>
+            <button type="button" onClick={register} style={{ ...btn, background: '#fff', color: B.deep }}>{S.hero.primaryCta}</button>
+            {c.phone && <a href={phoneLink} style={ghost}>Call {c.phone}</a>}
+            {c.whatsapp && <a href={whatsapp} target="_blank" rel="noreferrer" style={ghost}>WhatsApp</a>}
           </div>
         </div>
       </section>
@@ -324,13 +349,13 @@ export default function Landing({ onRegister }) {
       <footer style={{ background: B.ink, color: '#cbd5e1' }}>
         <div style={{ ...wrap, padding: '24px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, fontSize: 14 }}>
           <span>
-            © {new Date().getFullYear()} Vibelink Telecommunications Ltd ·{' '}
+            © {new Date().getFullYear()} {c.company} ·{' '}
             <a href="#cookies" style={{ color: 'inherit' }}
                onClick={(e) => { e.preventDefault(); window.dispatchEvent(new Event('vibelink:cookie-settings')); }}>
               Cookie settings
             </a>
           </span>
-          <span>Kabarnet, Baringo County, Kenya · <a href={`mailto:${SALES_EMAIL}`} style={{ color: 'inherit' }}>{SALES_EMAIL}</a></span>
+          <span>{c.location}{c.email ? <> · <a href={safeHref(`mailto:${c.email}`)} style={{ color: 'inherit' }}>{c.email}</a></> : null}</span>
         </div>
       </footer>
     </div>

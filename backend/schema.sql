@@ -3925,3 +3925,12 @@ alter table speed_tests add column if not exists browser_down_mbps numeric(10,2)
 alter table speed_tests add column if not exists browser_up_mbps numeric(10,2);
 alter table speed_tests add column if not exists cap_up_kbps int;
 alter table speed_tests add column if not exists server text;
+
+-- The public page on the root domain, as last saved from the admin console (Website tab). One row; the page merges it
+-- over its built-in wording, so no row means the built-in wording.
+create table if not exists platform_site (
+  id int primary key default 1 check (id = 1),
+  content jsonb not null,
+  updated_at timestamptz not null default now(),
+  updated_by text
+);

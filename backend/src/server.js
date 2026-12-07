@@ -1113,6 +1113,15 @@ app.post('/api/public/web-client/:key/pay', stkLimiter, wrap(async (req, res) =>
  * pass through, and a suspended tenant's own staff still deserve to see
  * their own company name on the screen they need to log in from.
  */
+/**
+ * What the public page on the root domain says, as last saved from the admin console (Website tab). null means
+ * nothing has been saved and the page shows its built-in wording; so does a database without the table yet.
+ */
+app.get('/api/public/site', wrap(async (_req, res) => {
+  const row = await pool.query('select content, updated_at from platform_site where id = 1').then((r) => r.rows[0]).catch(() => null);
+  res.json({ content: row?.content ?? null, updatedAt: row?.updated_at ?? null });
+}));
+
 app.get('/api/public/brand', wrap(async (req, res) => {
   const tenant = await tenantByHost(req.hostname)
     ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
@@ -12191,6 +12200,24 @@ app.post('/api/payments/org-balance/refresh', requirePermission('payments.view')
  * The platform's own paybill balance, for the platform console only: the same read as an ISP's, but of the paybill
  * kept under Payment gateways in /admin, not of anything the platform owner's own ISP portal has.
  */
+// The public page's content, for the platform owner to edit. Stored whole; the page merges it over its defaults.
+app.get('/api/platform/site', superAdminOnly, wrap(async (_req, res) => {
+  const { rows: [row] } = await pool.query('select content, updated_at, updated_by from platform_site where id = 1');
+  res.json({ content: row?.content ?? null, updatedAt: row?.updated_at ?? null, updatedBy: row?.updated_by ?? null });
+}));
+app.put('/api/platform/site', superAdminOnly, wrap(async (req, res) => {
+  const content = req.body?.content;
+  if (!content || typeof content !== 'object' || Array.isArray(content)) return res.status(400).json({ error: 'Nothing to save.' });
+  const text = JSON.stringify(content);
+  if (text.length > 200000) return res.status(413).json({ error: 'That is too much text for the page (over 200 KB).' });
+  const by = req.session?.name ?? req.session?.email ?? null;
+  const { rows: [row] } = await pool.query(
+    `insert into platform_site (id, content, updated_at, updated_by) values (1, $1, now(), $2)
+     on conflict (id) do update set content = excluded.content, updated_at = now(), updated_by = excluded.updated_by
+     returning updated_at, updated_by`, [text, by]);
+  res.json({ ok: true, updatedAt: row.updated_at, updatedBy: row.updated_by });
+}));
+
 app.get('/api/platform/org-balance', superAdminOnly, wrap(async (req, res) => {
   let cfg = null;
   try { cfg = (await platformCollectConfig(req.tenant.id, 'daraja')) ?? (await config(req.tenant.id, 'daraja')); } catch { cfg = null; }
