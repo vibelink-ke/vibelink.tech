@@ -21,6 +21,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Two apps from one project: the main Vibelink app, and Vibelink Sales (opens /sales; blue icon; its own Play listing).
+    // Each has its own package name and version. Build with: npm run bundle (Vibelink) or npm run bundle:sales.
+    flavorDimensions = ["app"]
+    productFlavors {
+        vibelink {
+            dimension "app"
+            applicationId "tech.vibelink.app"
+            versionCode 2
+            versionName "1.1"
+        }
+        sales {
+            dimension "app"
+            applicationId "tech.vibelink.sales"
+            versionCode 1
+            versionName "1.0"
+        }
+    }
     signingConfigs {
         release {
             if (keystoreFile.exists()) {

@@ -55,7 +55,10 @@
     <button type="submit">Continue</button>
   </form>
 </main>
+<script src="flavor.js"></script>
 <script>
+  var APP = window.VL_APP || { path: '/' };
+  if (APP.title) { document.title = APP.title; }
   // The sites this app may open: the same list as server.allowNavigation in capacitor.config.json.
   var ROOTS = ['vibelink.tech', 'vibelink.co.ke'];
   var KEY = 'vl_site';
@@ -77,7 +80,7 @@
     }
     return null;
   }
-  function openSite(host) { window.location.replace('https://' + host + '/'); }
+  function openSite(host) { window.location.replace('https://' + host + (APP.path || '/')); }
   function showPick() {
     $('opening').hidden = true; $('pick').hidden = false;
     var saved = store.get();
@@ -87,6 +90,8 @@
     $('name').focus();
   }
 
+  if (APP.title) { document.querySelector('#pick h1').textContent = APP.title; }
+  if (APP.intro) { document.querySelector('#pick p').textContent = APP.intro; }
   var saved = hostOf(store.get());
   var timer = null;
   if (saved && location.hash !== '#change') {

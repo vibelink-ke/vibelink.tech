@@ -487,7 +487,8 @@
       "New ISPs choose their country when registering (pre-filled from where they are), which sets their currency, timezone, phone format and licence rates.",
       "Licence & billing shows amounts in your own currency. Outside Kenya you pay by mobile money or card (Flutterwave or Paystack) instead of M-Pesa; if neither is set up for your country, email us to pay by bank transfer.",
       "Licence prices are set for every country we serve (Uganda, Tanzania, Rwanda, Ghana, Nigeria, Zambia, South Africa, Malawi, Ethiopia, Cameroon, Côte d'Ivoire, Senegal), in each one's own currency.",
-      "New Sales app for your sales team, at /sales (opens by itself for Sales logins; install it on the phone): their month and target, commission earned, follow-ups due, their leads with call / WhatsApp / directions, a new lead with a coverage check on the doorstep, door-to-door logging, and the team leaderboard. Owners set each rep's monthly target from the Team tab. Two new permissions: Use the sales team app, and See every rep's results and set targets."
+      "New Sales app for your sales team, at /sales (opens by itself for Sales logins; install it on the phone): their month and target, commission earned, follow-ups due, their leads with call / WhatsApp / directions, a new lead with a coverage check on the doorstep, door-to-door logging, and the team leaderboard. Owners set each rep's monthly target from the Team tab. Two new permissions: Use the sales team app, and See every rep's results and set targets.",
+      "Sales app: new Installs tab. Reps follow each customer they won for 14 days: whether the install job is booked, the technician and date, when it is installed, the customer's account and service, and when the first payment (their commission) comes in. Their follow-up notes reach the office on the install job."
     ]
   }
 ]

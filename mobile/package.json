@@ -6,8 +6,11 @@
   "scripts": {
     "sync": "cap sync",
     "icons": "node scripts/icon.mjs && capacitor-assets generate --android --ios",
-    "apk": "cap sync android && cd android && gradlew.bat assembleDebug",
-    "bundle": "cap sync android && cd android && gradlew.bat bundleRelease"
+    "apk": "cap sync android && cd android && gradlew.bat assembleVibelinkDebug",
+    "bundle": "cap sync android && cd android && gradlew.bat bundleVibelinkRelease",
+    "apk:sales": "cap sync android && cd android && gradlew.bat assembleSalesDebug",
+    "bundle:sales": "cap sync android && cd android && gradlew.bat bundleSalesRelease",
+    "icons:sales": "node scripts/sales-icons.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",

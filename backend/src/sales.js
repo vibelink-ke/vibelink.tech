@@ -195,6 +195,66 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
     res.json({ ok: true });
   }));
 
+  // ── installation follow-up ────────────────────────────────────────────────
+  /**
+   * A rep's won customers, for VIEW_DAYS from the day the lead was won: how the installation is going (the install
+   * job raised from the lead, its technician and booked time) and, once the office has made the account, the customer's
+   * service state and whether the first payment (which earns the rep's commission) has come in. After that window the
+   * customer is the office's: it is no longer listed, and its notes route refuses it.
+   */
+  const VIEW_DAYS = 14;
+  const WON_SINCE = `coalesce(l.won_at, l.last_activity_at, l.created_at)`;
+
+  app.get('/api/sales/installs', use, wrap(async (req, res) => {
+    const refs = await myReferrers(req);
+    const { rows } = await pool.query(
+      `select l.id, l.name, l.phone, l.address, l.lat, l.lng, ${WON_SINCE} as won_at,
+              greatest(0, ${VIEW_DAYS} - floor(extract(epoch from now() - ${WON_SINCE}) / 86400))::int as days_left,
+              p.title as plan_wanted,
+              (select json_build_object('number', t.number, 'status', t.status, 'scheduled_at', t.scheduled_at, 'resolved_at', t.resolved_at,
+                       'technician', st.name, 'created_at', t.created_at,
+                       'notes', (select json_agg(json_build_object('body', n.body, 'at', n.at, 'author', n.author) order by n.at desc)
+                                   from (select * from ticket_notes n where n.ticket_id = t.id order by n.at desc limit 5) n))
+                 from tickets t left join staff st on st.id = t.assigned_to
+                where t.tenant_id = l.tenant_id and t.lead_id = l.id and t.kind = 'install'
+                order by t.created_at desc limit 1) as job,
+              (select json_build_object('account_code', s.account_code, 'name', s.name, 'phone', s.phone, 'status', s.status,
+                       'plan', sp.title, 'expires_at', s.expires_at, 'created_at', s.created_at,
+                       'online', exists (select 1 from radacct a where a.username = s.pppoe_user and a.acctstoptime is null
+                                          and coalesce(a.acctupdatetime, a.acctstarttime) > now() - interval '15 minutes'),
+                       'first_paid_at', (select min(pay.received_at) from payments pay
+                                          where pay.tenant_id = s.tenant_id and pay.subscriber_id = s.id and pay.status = 'applied'))
+                 from subscribers s left join plans sp on sp.id = s.plan_id
+                where s.id = l.subscriber_id and s.tenant_id = l.tenant_id) as customer,
+              (select json_agg(json_build_object('body', n.body, 'at', n.at, 'author', n.author) order by n.at desc)
+                 from (select * from lead_notes n where n.lead_id = l.id order by n.at desc limit 5) n) as notes
+         from leads l left join plans p on p.id = l.interested_plan_id
+        where l.tenant_id = $1 and ${MINE} and l.status = 'won'
+          and ${WON_SINCE} > now() - interval '${VIEW_DAYS} days'
+        order by ${WON_SINCE} desc limit 200`, [req.tenant.id, me(req), refs]);
+    res.json({ days: VIEW_DAYS, rows });
+  }));
+
+  /** A follow-up note on one of my installs: kept on the lead, and put on the install job so the office sees it. */
+  app.post('/api/sales/installs/:id/note', use, wrap(async (req, res) => {
+    const body = String(req.body?.note ?? '').trim().slice(0, 2000);
+    if (!body) return res.status(400).json({ error: 'Write the note first.' });
+    const refs = await myReferrers(req);
+    const { rows: [l] } = await pool.query(
+      `select l.id from leads l where l.tenant_id=$1 and l.id=$4 and ${MINE} and l.status = 'won'
+          and ${WON_SINCE} > now() - interval '${VIEW_DAYS} days'`, [req.tenant.id, me(req), refs, req.params.id]);
+    if (!l) return res.status(404).json({ error: `That customer is not one of your installs from the last ${VIEW_DAYS} days.` });
+    const author = `${req.session.name} (sales)`;
+    await pool.query('insert into lead_notes (tenant_id, lead_id, author, body) values ($1,$2,$3,$4)', [req.tenant.id, l.id, author, body]);
+    const { rows: [t] } = await pool.query(
+      "select id from tickets where tenant_id=$1 and lead_id=$2 and kind='install' order by created_at desc limit 1", [req.tenant.id, l.id]);
+    if (t) {
+      await pool.query('insert into ticket_notes (tenant_id, ticket_id, author, body, internal) values ($1,$2,$3,$4,true)', [req.tenant.id, t.id, author, body]);
+      await pool.query('update tickets set updated_at = now() where id=$1', [t.id]).catch(() => {});
+    }
+    res.json({ ok: true, onJob: !!t });
+  }));
+
   // ── door to door ──────────────────────────────────────────────────────────
   app.post('/api/sales/visits', use, wrap(async (req, res) => {
     const b = req.body ?? {};

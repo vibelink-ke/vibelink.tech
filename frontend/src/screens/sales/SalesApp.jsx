@@ -372,6 +372,103 @@ function Doors({ reloadMe }) {
   );
 }
 
+// ── Installs ────────────────────────────────────────────────────────────────
+/** Where an install stands, in one line, from the install job and the customer's account. */
+function installStep(r) {
+  const j = r.job; const c = r.customer;
+  if (c?.first_paid_at) return ['Paid — commission earned', 'green'];
+  if (c && c.status === 'active') return [c.online ? 'Connected and online' : 'Account active', 'green'];
+  if (j?.status === 'resolved') return ['Installed', 'green'];
+  if (j?.status === 'in_progress') return ['Technician on site', 'blue'];
+  if (j?.scheduled_at) return [`Booked for ${day(j.scheduled_at)}`, 'amber'];
+  if (j) return ['Waiting to be booked', 'amber'];
+  return ['Office has not raised the job yet', 'red'];
+}
+
+function Installs() {
+  const store = useStore();
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api.salesInstalls().then(setData).catch((e) => store.toast(e.message)), [store]);
+  useEffect(() => { load(); }, [load]);
+  const send = async (id) => {
+    setBusy(true);
+    try {
+      const r = await api.salesInstallNote(id, { note });
+      setNote('');
+      await load();
+      store.toast(r.onJob ? 'Note added — the office sees it on the install job' : 'Note added');
+    } catch (e) { store.toast(e.message); } finally { setBusy(false); }
+  };
+  const rows = data?.rows ?? [];
+  return (
+    <div style={page}>
+      <div style={{ fontSize: 19, fontWeight: 800 }}>Installs</div>
+      <div style={{ fontSize: 13.5, color: color.muted }}>
+        Customers you won in the last {data?.days ?? 14} days: follow their installation and their first payment. After {data?.days ?? 14} days they move to the office.
+      </div>
+      {!data && <div style={{ color: color.muted }}>Loading…</div>}
+      {data && rows.length === 0 && <div style={{ ...panel, fontSize: 13.5, color: color.muted }}>No won customers in the last {data.days} days. Mark a lead Won and it shows here.</div>}
+      {rows.map((r) => {
+        const [step, tone] = installStep(r);
+        const j = r.job; const c = r.customer;
+        const isOpen = open === r.id;
+        return (
+          <div key={r.id} style={panel}>
+            <div role="button" tabIndex={0} onClick={() => { setOpen(isOpen ? null : r.id); setNote(''); }} style={{ display: 'flex', gap: 10, alignItems: 'start', cursor: 'pointer' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700 }}>{c?.name ?? r.name}</div>
+                <div style={{ fontSize: 12.5, color: color.muted }}>
+                  Won {day(r.won_at)} · {r.days_left} day{r.days_left === 1 ? '' : 's'} left to follow
+                </div>
+              </div>
+              <Chip tone={tone}>{step}</Chip>
+            </div>
+            {isOpen && (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <Btn href={telOf(c?.phone ?? r.phone)}>Call</Btn>
+                  <Btn tone="quiet" href={waOf(c?.phone ?? r.phone)}>WhatsApp</Btn>
+                </div>
+                <div style={{ fontSize: 13.5, display: 'grid', gap: 4 }}>
+                  <b>Installation</b>
+                  {j ? (
+                    <>
+                      <span>Job {j.number} · {j.status === 'resolved' ? 'done' : j.status === 'in_progress' ? 'in progress' : 'open'}</span>
+                      <span>Technician: {j.technician ?? 'not assigned yet'}</span>
+                      {j.scheduled_at && <span>Booked: {new Date(j.scheduled_at).toLocaleString('en-KE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}
+                      {j.resolved_at && <span>Installed: {day(j.resolved_at)}</span>}
+                    </>
+                  ) : <span style={{ color: color.rust }}>No install job yet. Add a note below and the office will be reminded on the lead.</span>}
+                </div>
+                <div style={{ fontSize: 13.5, display: 'grid', gap: 4 }}>
+                  <b>Customer</b>
+                  {c ? (
+                    <>
+                      <span>Account {c.account_code ?? '—'}{c.plan ? ` · ${c.plan}` : r.plan_wanted ? ` · wants ${r.plan_wanted}` : ''}</span>
+                      <span>Service: {c.status === 'active' ? 'on' : c.status ?? '—'}{c.online ? ' · online now' : ''}{c.expires_at ? ` · until ${day(c.expires_at)}` : ''}</span>
+                      <span>{c.first_paid_at ? `First payment received ${day(c.first_paid_at)}` : 'No payment yet'}</span>
+                    </>
+                  ) : <span style={{ color: color.muted }}>The office has not made the account yet.{r.plan_wanted ? ` They want ${r.plan_wanted}.` : ''}</span>}
+                </div>
+                <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Follow-up note (the office sees it on the install job)" style={{ ...inputStyle, resize: 'vertical' }} />
+                {note.trim() && <Btn busy={busy} onClick={() => send(r.id)}>Add note</Btn>}
+                {[...(j?.notes ?? []), ...(r.notes ?? [])].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6).map((n, i) => (
+                  <div key={i} style={{ fontSize: 13, borderTop: `1px solid ${color.line}`, paddingTop: 6 }}>
+                    {n.body}<div style={{ fontSize: 11.5, color: color.muted }}>{n.author ? `${n.author} · ` : ''}{timeAgo(n.at)}</div>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── Team ────────────────────────────────────────────────────────────────────
 function Team({ me }) {
   const store = useStore();
@@ -473,6 +570,7 @@ export default function SalesApp() {
         <Route path="/sales/leads/:id" element={<LeadDetail leads={leads} plans={plans} reload={reload} />} />
         <Route path="/sales/new" element={<NewLead reload={reload} />} />
         <Route path="/sales/doors" element={<Doors reloadMe={loadMe} />} />
+        <Route path="/sales/installs" element={<Installs />} />
         <Route path="/sales/team" element={<Team me={me} />} />
         <Route path="*" element={<Navigate to="/sales" replace />} />
       </Routes>
@@ -484,6 +582,7 @@ export default function SalesApp() {
         </NavLink>
         <NavLink to="/sales/new" style={tab}>{icon(<><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></>)}New</NavLink>
         <NavLink to="/sales/doors" style={tab}>{icon(<><path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17" /><path d="M3 21h18" /><circle cx="15" cy="12" r=".8" fill="currentColor" /></>)}Doors</NavLink>
+        <NavLink to="/sales/installs" style={tab}>{icon(<><path d="M3 21h18" /><path d="M5 21V10l7-5 7 5v11" /><path d="M9 21v-6h6v6" /></>)}Installs</NavLink>
         <NavLink to="/sales/team" style={tab}>{icon(<><path d="M8 21h8M12 17v4" /><path d="M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3" /></>)}Team</NavLink>
       </nav>
       <Toast />

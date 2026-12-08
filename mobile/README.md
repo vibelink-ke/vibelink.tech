@@ -34,6 +34,20 @@ somewhere safe: without them you cannot publish an update to the same app.
 
 For each new store release raise `versionCode` (and `versionName`) in `android/app/build.gradle`.
 
+## Vibelink Sales (a second Play Store app)
+
+The same project also builds **Vibelink Sales** (`tech.vibelink.sales`): the sales team app. It is the same shell, opening
+the company's `/sales` page instead of its home page, with a blue icon and its own name and Play listing. The two are Gradle
+product flavours, `vibelink` and `sales`; the sales flavour's own files live in `android/app/src/sales/` (its name, its icons, and
+`assets/public/flavor.js`, which replaces `www/flavor.js` and sets the page it opens).
+
+    npm run apk:sales       # test APK: android/app/build/outputs/apk/sales/debug/app-sales-debug.apk
+    npm run bundle:sales    # Play bundle: android/app/build/outputs/bundle/salesRelease/app-sales-release.aab
+    npm run icons:sales     # redraws its icons and the store icon / feature graphic (release/sales-store/)
+
+It is signed with the same upload key. Raise the `sales` flavour's `versionCode` in `android/app/build.gradle` for each release;
+the main app's version now sits in the `vibelink` flavour there too.
+
 ## Build for iPhone (needs a Mac)
 
     npm install
