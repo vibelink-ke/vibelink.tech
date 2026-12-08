@@ -3934,3 +3934,19 @@ create table if not exists platform_site (
   updated_at timestamptz not null default now(),
   updated_by text
 );
+
+-- Licence prices per country, in that country's own currency (admin console → Licence pricing; see country-prices.js).
+-- A country with no row is charged Kenya's figures read in its own currency, and the console shows it as not set.
+create table if not exists platform_country_prices (
+  country        char(2) primary key,
+  currency       char(3) not null,
+  pppoe_rate     numeric(12,2) not null,
+  hotspot_pct    numeric(5,2) not null,
+  tier1_up_to    numeric(14,2) not null,
+  tier1_fee      numeric(12,2) not null,
+  tier2_up_to    numeric(14,2) not null,
+  tier2_fee      numeric(12,2) not null,
+  tier3_fee      numeric(12,2) not null,
+  activation_fee numeric(12,2) not null,
+  updated_at     timestamptz not null default now()
+);

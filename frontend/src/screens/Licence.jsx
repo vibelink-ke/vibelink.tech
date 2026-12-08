@@ -75,9 +75,11 @@ export default function Licence() {
   const send = async () => {
     setState({ kind: 'sending' });
     try {
-      const { checkoutId } = await api.billingPay({ phone, amount: amount === '' ? undefined : Number(amount) });
-      setState({ kind: 'waiting' });
-      for (let i = 0; i < 24 && !cancelled.current; i++) {
+      const { checkoutId, redirectUrl, note } = await api.billingPay({ phone, amount: amount === '' ? undefined : Number(amount) });
+      // Paystack and some Flutterwave methods finish on their own page: open it, and keep checking here meanwhile.
+      if (redirectUrl) window.open(redirectUrl, '_blank', 'noopener');
+      setState({ kind: 'waiting', note: note ?? null, redirectUrl: redirectUrl ?? null });
+      for (let i = 0; i < 60 && !cancelled.current; i++) {
         await new Promise((r) => setTimeout(r, 3000));
         const r = await api.billingPayStatus(checkoutId).catch(() => null);
         if (r?.status === 'success') {
@@ -127,6 +129,9 @@ export default function Licence() {
     );
   }
   const busy = state.kind === 'sending' || state.kind === 'waiting';
+  // The ISP's own currency, and how it pays: M-Pesa in Kenya, the platform's Flutterwave or Paystack elsewhere.
+  const cur = data.currency ?? 'KES';
+  const mpesa = (data.payWith ?? 'mpesa') === 'mpesa';
 
   return (
     <Screen
@@ -166,37 +171,51 @@ export default function Licence() {
       </Card>
 
       <Grid min={200} gap={14}>
-        <Stat label={data.trialEnded ? 'Activation fee' : 'Due now'} value={`KES ${kes(data.amountDue)}`} tone={data.amountDue > 0 ? color.rust : undefined} />
-        <Stat label="Credit on account" value={`KES ${kes(data.credit)}`} hint={data.prepaidMonths > 0 ? `${data.prepaidMonths} month${data.prepaidMonths === 1 ? '' : 's'} already added to your licence` : data.credit > 0 ? 'settles your next statement' : undefined} />
+        <Stat label={data.trialEnded ? 'Activation fee' : 'Due now'} value={`${cur} ${kes(data.amountDue)}`} tone={data.amountDue > 0 ? color.rust : undefined} />
+        <Stat label="Credit on account" value={`${cur} ${kes(data.credit)}`} hint={data.prepaidMonths > 0 ? `${data.prepaidMonths} month${data.prepaidMonths === 1 ? '' : 's'} already added to your licence` : data.credit > 0 ? 'settles your next statement' : undefined} />
         <Stat label="Your reference" value={data.billingRef ?? '—'} />
       </Grid>
 
       {canPay && !data.trial && (
         <Grid min={320} gap={14}>
-          <Card title="Pay with an M-Pesa prompt" subtitle="We send a prompt to your phone — approve it with your PIN. Your licence updates as soon as it is paid.">
+          <Card
+            title={mpesa ? 'Pay with an M-Pesa prompt' : 'Pay with mobile money or card'}
+            subtitle={mpesa
+              ? 'We send a prompt to your phone — approve it with your PIN. Your licence updates as soon as it is paid.'
+              : `Paid in ${cur}. We send a prompt to your phone, or open a secure payment page for card and bank. Your licence updates as soon as it is paid.`}
+          >
             {data.canPrompt ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <Field label="M-Pesa number">
-                  <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="07xx xxx xxx" autoComplete="tel" disabled={busy} />
+                <Field label={mpesa ? 'M-Pesa number' : `Mobile number${data.countryName ? ` (${data.countryName})` : ''}`}>
+                  <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={mpesa ? '07xx xxx xxx' : 'Your mobile money number'} autoComplete="tel" disabled={busy} />
                 </Field>
-                <Field label="Amount (KES)" hint={data.trialEnded ? 'The activation fee' : data.amountDue > 0 ? 'What is due now — change it to pay part, or ahead' : data.amountSuggested > 0 ? 'Nothing is invoiced yet — this is what this month stands at so far. Change it to pay more or less' : 'Nothing is due — enter an amount to pay ahead'}>
+                <Field label={`Amount (${cur})`} hint={data.trialEnded ? 'The activation fee' : data.amountDue > 0 ? 'What is due now — change it to pay part, or ahead' : data.amountSuggested > 0 ? 'Nothing is invoiced yet — this is what this month stands at so far. Change it to pay more or less' : 'Nothing is due — enter an amount to pay ahead'}>
                   <Input type="number" min="10" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} />
                 </Field>
                 <div>
                   <Button variant="primary" onClick={send} disabled={busy || !phone}>
-                    {state.kind === 'sending' ? 'Sending…' : state.kind === 'waiting' ? 'Check your phone…' : 'Send M-Pesa prompt'}
+                    {state.kind === 'sending' ? 'Sending…' : state.kind === 'waiting' ? (mpesa ? 'Check your phone…' : 'Waiting for payment…') : mpesa ? 'Send M-Pesa prompt' : 'Pay now'}
                   </Button>
                 </div>
-                {state.kind === 'waiting' && <span style={{ fontSize: 13, color: color.muted }}>Waiting for you to approve it on your phone…</span>}
+                {state.kind === 'waiting' && (
+                  <span style={{ fontSize: 13, color: color.muted }}>
+                    {state.note ?? 'Waiting for you to approve it on your phone…'}
+                    {state.redirectUrl && <> · <a href={state.redirectUrl} target="_blank" rel="noreferrer" style={{ color: color.green, fontWeight: 600 }}>Open the payment page</a></>}
+                  </span>
+                )}
                 {state.kind === 'done' && <span style={{ fontSize: 13, color: GAIN, fontWeight: 600 }}>Payment received.</span>}
                 {state.kind === 'failed' && <span style={{ fontSize: 13, color: color.rust }}>{state.message}</span>}
               </div>
             ) : (
-              <Empty>M-Pesa prompts are not switched on yet. Pay to the paybill instead, or contact support.</Empty>
+              <Empty>
+                {mpesa
+                  ? 'M-Pesa prompts are not switched on yet. Pay to the paybill instead, or contact support.'
+                  : <>Online payment is not switched on for {data.countryName ?? 'your country'} yet. <a href={`mailto:${SALES_EMAIL}?subject=Licence payment (${data.billingRef ?? ''})`} style={{ color: color.green }}>Email us</a> to pay by bank transfer, quoting your reference {data.billingRef ?? ''}.</>}
+              </Empty>
             )}
           </Card>
 
-          <Card title="Pay to our paybill" subtitle="From any phone, at any time. Use your reference as the account number so it credits you automatically.">
+          {mpesa && <Card title="Pay to our paybill" subtitle="From any phone, at any time. Use your reference as the account number so it credits you automatically.">
             {data.paybill ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <CopyBox label="Paybill number" value={String(data.paybill)} />
@@ -208,7 +227,7 @@ export default function Licence() {
             ) : (
               <Empty>Our paybill is not set up yet — contact support to renew.</Empty>
             )}
-          </Card>
+          </Card>}
         </Grid>
       )}
 
@@ -229,14 +248,14 @@ export default function Licence() {
           rows={data.statements}
           columns={[
             { key: 'month', label: 'Month', render: (s) => <span style={{ fontWeight: 600 }}>{monthLabel(s.month)}</span> },
-            { key: 'hs', label: 'Hotspot sales', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>KES {kes(s.hotspot_revenue)}</span> },
-            { key: 'hf', label: `Hotspot fee`, align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>KES {kes(s.hotspot_fee)} <span style={{ color: color.muted }}>({Number(s.hotspot_pct)}%)</span></span> },
+            { key: 'hs', label: 'Hotspot sales', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{cur} {kes(s.hotspot_revenue)}</span> },
+            { key: 'hf', label: `Hotspot fee`, align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{cur} {kes(s.hotspot_fee)} <span style={{ color: color.muted }}>({Number(s.hotspot_pct)}%)</span></span> },
             { key: 'act', label: 'Active PPPoE', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{s.pppoe_active}</span> },
-            { key: 'pf', label: 'PPPoE fee', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>KES {kes(s.pppoe_fee)} <span style={{ color: color.muted }}>(@{Number(s.pppoe_rate)})</span></span> },
+            { key: 'pf', label: 'PPPoE fee', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{cur} {kes(s.pppoe_fee)} <span style={{ color: color.muted }}>(@{Number(s.pppoe_rate)})</span></span> },
             ...(data.statements.some((s) => Number(s.flat_fee) > 0)
-              ? [{ key: 'flat', label: 'Flat fee', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{Number(s.flat_fee) > 0 ? `KES ${kes(s.flat_fee)}` : '—'}</span> }]
+              ? [{ key: 'flat', label: 'Flat fee', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{Number(s.flat_fee) > 0 ? `${cur} ${kes(s.flat_fee)}` : '—'}</span> }]
               : []),
-            { key: 'total', label: 'Total', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13, fontWeight: 700 }}>KES {kes(s.total)}</span> },
+            { key: 'total', label: 'Total', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13, fontWeight: 700 }}>{cur} {kes(s.total)}</span> },
             {
               key: 'due', label: 'Pay by',
               render: (s) => {

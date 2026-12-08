@@ -438,6 +438,9 @@ export const api = {
   replaceInventoryItem: (id, body) => post(`/api/inventory/${id}/replace`, body),
   inventoryMovements: (id) => get(`/api/inventory/${id}/movements`),
   // The public page on the root domain, edited from the admin console's Website tab.
+  countryPrices: () => get('/api/platform/country-prices'),
+  saveCountryPrice: (country, body) => put(`/api/platform/country-prices/${country}`, body),
+  recordTenantPayment: (body) => post('/api/platform/tenant-payments', body),
   platformSite: () => get('/api/platform/site'),
   savePlatformSite: (content) => put('/api/platform/site', { content }),
   platformUpdates: () => get('/api/platform/updates'),

@@ -1,4 +1,5 @@
 import { pool, config, platformCollectConfig } from './db.js';
+import { activationFeeFor, tierParam, pricesFor, platformLicenceGateway } from './country-prices.js';
 
 /**
  * What tenants are charged each month for using the platform — one of two
@@ -93,7 +94,8 @@ export const ACTIVATION_DAYS = 30;
  * statement to pay: their own flat monthly fee if they have one, else the
  * activation fee.
  */
-export const reinstateFee = (flat) => (Number(flat) > 0 ? Number(flat) : ACTIVATION_FEE);
+// `activation` is the tenant's own country's activation fee (country-prices.js); Kenya's when not given.
+export const reinstateFee = (flat, activation = ACTIVATION_FEE) => (Number(flat) > 0 ? Number(flat) : Number(activation));
 
 /**
  * The date an activation runs to: the end of the month after next, in Nairobi.
@@ -157,13 +159,18 @@ const FIGURES = `
      select count(*)::int as active from subscribers s
       where s.tenant_id = t.id and s.service = 'pppoe' and s.status = 'active') p
    cross join lateral (
-     select case when rev.total < 10000 then 1000 when rev.total <= 20000 then 2000 else 3000 end as fee) tier
+     -- The tenant's own country's bands, in its own currency ($3: country-prices.js tierParam), Kenya's when unset.
+     select coalesce($3::jsonb -> trim(t.country), $3::jsonb -> 'KE') as cp) cpx
+   cross join lateral (
+     select case when rev.total < (cpx.cp->>'t1')::numeric then (cpx.cp->>'f1')::numeric
+                 when rev.total <= (cpx.cp->>'t2')::numeric then (cpx.cp->>'f2')::numeric
+                 else (cpx.cp->>'f3')::numeric end as fee) tier
    where ${BILLABLE}`;
 
 /** Every billable tenant's figures for a month, worked out now. */
 export async function liveCharges(key) {
   const w = monthWindow(key);
-  const { rows } = await pool.query(`${FIGURES} order by t.name`, [w.start, w.end]);
+  const { rows } = await pool.query(`${FIGURES} order by t.name`, [w.start, w.end, await tierParam()]);
   return rows;
 }
 
@@ -197,12 +204,12 @@ export async function snapshotCharges(key) {
   const { rows } = await pool.query(
     `insert into tenant_charges (tenant_id, month, hotspot_revenue, hotspot_pct, hotspot_fee,
                                  pppoe_active, pppoe_rate, pppoe_fee, flat_fee, total)
-     select f.tenant_id, $3::date, f.hotspot_revenue, f.hotspot_pct, f.hotspot_fee,
+     select f.tenant_id, $4::date, f.hotspot_revenue, f.hotspot_pct, f.hotspot_fee,
             f.pppoe_active, f.pppoe_rate, f.pppoe_fee, f.flat_fee, f.total
        from (${FIGURES}) f
      on conflict (tenant_id, month) do nothing
      returning id`,
-    [w.start, w.end, w.month]);
+    [w.start, w.end, await tierParam(), w.month]);
   return rows.length;
 }
 
@@ -231,7 +238,7 @@ async function monthlyFee(c, tenantId, flat) {
   if (Number(flat) > 0) return Number(flat);
   const { rows: [last] } = await c.query(
     'select total from tenant_charges where tenant_id = $1 and total > 0 order by month desc limit 1', [tenantId]);
-  return Number(last?.total) > 0 ? Number(last.total) : ACTIVATION_FEE;
+  return Number(last?.total) > 0 ? Number(last.total) : activationFeeFor(tenantId, c);
 }
 
 /**
@@ -312,8 +319,9 @@ async function allocateCredit(c, tenantId) {
             (licence_ends is not null and licence_ends < current_date) as lapsed,
             (select count(*) from tenant_charges where tenant_id = $1 and status in ('open', 'invoiced')) as open_count
        from tenants where id = $1`, [tenantId]);
+  const act = await activationFeeFor(tenantId, c);
   if (s?.converted_at && s.status !== 'suspended' && Number(s.open_count) === 0
-      && (s.lapsed || s.status === 'readonly') && Number(s.billing_credit) + 0.005 >= reinstateFee(s.flat_monthly_fee)) {
+      && (s.lapsed || s.status === 'readonly') && Number(s.billing_credit) + 0.005 >= reinstateFee(s.flat_monthly_fee, act)) {
     await c.query(
       `update tenants
           set billing_credit = billing_credit - $2,
@@ -322,8 +330,8 @@ async function allocateCredit(c, tenantId) {
               -- statements are already being drawn and each one they pay adds a month. Only a
               -- first activation needs the longer cover.
               licence_ends = (greatest(coalesce(licence_ends, current_date), current_date) + interval '1 month')::date
-        where id = $1`, [tenantId, reinstateFee(s.flat_monthly_fee)]);
-    credit = Number(s.billing_credit) - reinstateFee(s.flat_monthly_fee);
+        where id = $1`, [tenantId, reinstateFee(s.flat_monthly_fee, act)]);
+    credit = Number(s.billing_credit) - reinstateFee(s.flat_monthly_fee, act);
   }
   return { paid, credit: Math.max(0, credit) };
 }
@@ -340,7 +348,8 @@ async function allocateCredit(c, tenantId) {
 async function activateIfPaid(c, tenantId) {
   const { rows: [t] } = await c.query('select billing_credit, converted_at from tenants where id = $1 for update', [tenantId]);
   if (!t || t.converted_at) return false;
-  if (Number(t.billing_credit) + 0.005 < ACTIVATION_FEE) return false;
+  const fee = await activationFeeFor(tenantId, c);
+  if (Number(t.billing_credit) + 0.005 < fee) return false;
   await c.query(
     `update tenants
         set billing_credit = billing_credit - $2,
@@ -354,7 +363,7 @@ async function activateIfPaid(c, tenantId) {
             licence_ends = (greatest(coalesce(licence_ends, current_date), current_date)
               + greatest($3::int, (date_trunc('month', current_date) + interval '3 months' - interval '1 day')::date - current_date)
                 * interval '1 day')::date
-      where id = $1`, [tenantId, ACTIVATION_FEE, ACTIVATION_DAYS]);
+      where id = $1`, [tenantId, fee, ACTIVATION_DAYS]);
   return true;
 }
 
@@ -414,7 +423,7 @@ export async function settleAllFromCredit() {
 /** Everything the Licence & billing page shows for one tenant. */
 export async function billingSummary(tenantId) {
   const { rows: [t] } = await pool.query(
-    `select name, status, licence_ends, billing_ref, billing_credit, prepaid_months, converted_at, flat_monthly_fee,
+    `select name, status, licence_ends, billing_ref, billing_credit, prepaid_months, converted_at, flat_monthly_fee, country,
             (licence_ends - current_date) as days_left,
             (licence_ends is not null and licence_ends < current_date) as licence_lapsed
        from tenants where id = $1`, [tenantId]);
@@ -427,6 +436,13 @@ export async function billingSummary(tenantId) {
     .reduce((n, s) => n + Number(s.total), 0);
   const credit = Number(t?.billing_credit ?? 0);
   const paybill = await platformPaybill();
+  // The tenant's own country: its currency and activation fee, and how it pays (M-Pesa in Kenya, the platform's
+  // Flutterwave or Paystack elsewhere, or by hand when neither is set up for that country).
+  const country = String(t?.country ?? 'KE').trim().toUpperCase();
+  const price = await pricesFor(country);
+  const act = price.activation;
+  const gateway = country === 'KE' ? null : await platformLicenceGateway(country);
+  const payWith = country === 'KE' ? (paybill ? 'mpesa' : null) : gateway?.provider ?? null;
   const lapsed = ['active', 'trial'].includes(t?.status) && !!t?.licence_lapsed;
   const readOnly = t?.status === 'readonly' || lapsed;
   const trialEnded = readOnly && !t?.converted_at;
@@ -455,7 +471,7 @@ export async function billingSummary(tenantId) {
     // invoiced, so there is nothing to pay — they are activated by the platform.
     trialEnded,
     // After the trial, activating costs a set amount; nothing has been invoiced.
-    activation: trialEnded || reinstate ? { fee: reinstate ? reinstateFee(t.flat_monthly_fee) : ACTIVATION_FEE, days: ACTIVATION_DAYS, until: activationUntil() } : null,
+    activation: trialEnded || reinstate ? { fee: reinstate ? reinstateFee(t.flat_monthly_fee, act) : act, days: ACTIVATION_DAYS, until: activationUntil() } : null,
     // Money collected for them is held, not paid out, until the licence is renewed.
     payoutsPaused: ['readonly', 'suspended'].includes(t?.status) || !!t?.licence_lapsed,
     licenceEnds: t?.licence_ends ?? null,
@@ -464,10 +480,14 @@ export async function billingSummary(tenantId) {
     credit,
     prepaidMonths: Number(t?.prepaid_months ?? 0),
     amountSuggested: suggested,
-    amountDue: trialEnded || reinstate ? Math.max(0, (reinstate ? reinstateFee(t.flat_monthly_fee) : ACTIVATION_FEE) - credit) : Math.max(0, owed - credit),
+    amountDue: trialEnded || reinstate ? Math.max(0, (reinstate ? reinstateFee(t.flat_monthly_fee, act) : act) - credit) : Math.max(0, owed - credit),
     statements: statements.slice(0, 12).map((s) => ({ ...s, due_at: statementDueAt(s.month) })),
     dueDay: STATEMENT_DUE_DAY, dueHour: STATEMENT_DUE_HOUR,
-    paybill,
-    canPrompt: !!paybill,
+    paybill: country === 'KE' ? paybill : null,
+    canPrompt: payWith != null,
+    country,
+    countryName: price.name,
+    currency: price.currency,
+    payWith,
   };
 }

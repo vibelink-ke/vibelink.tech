@@ -607,7 +607,7 @@ export default function Gateways({ platform = false }) {
         </Card>
       )}
 
-      {(platform ? ['daraja'] : [METHOD_ORDER.includes(method) ? method : 'daraja']).map((provider) => [provider, CHANNELS[provider]]).map(([provider, ch]) => {
+      {(platform ? ['daraja', 'flutterwave', 'paystack'] : [METHOD_ORDER.includes(method) ? method : 'daraja']).map((provider) => [provider, CHANNELS[provider]]).map(([provider, ch]) => {
         const rows = gateways.filter((g) => g.provider === provider);
         const grouped = !platform;
         return (
@@ -778,7 +778,10 @@ export default function Gateways({ platform = false }) {
               </>
             )}
 
-            <Field label={destCodeLabel(form)} span={2}>
+            <Field
+              label={platform && ['flutterwave', 'paystack'].includes(form.provider) ? 'Country it takes licence payments for (UG, TZ, NG…) or ALL' : destCodeLabel(form)}
+              span={2}
+            >
               <Input
                 value={form.shortcode}
                 onChange={(e) => setForm((s) => ({ ...s, shortcode: e.target.value }))}

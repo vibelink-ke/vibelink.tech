@@ -228,15 +228,16 @@ export async function testCredentials(provider, gwId, creds) {
  * it, and record the attempt in stk_requests (the same table every other gateway uses, so the status polling, the
  * hotspot voucher and the PPPoE renewal all work unchanged).
  */
-export async function africaStk(tenantId, gw, { phone, amount, accountRef, description, email, name, purpose, forTenantId }) {
+export async function africaStk(tenantId, gw, { phone, amount, accountRef, description, email, name, purpose, forTenantId, country: forCountry, currency: forCurrency }) {
   const adapter = ADAPTERS[gw.provider];
   if (!adapter) throw new Error(`Unknown payment provider ${gw.provider}`);
   const creds = { ...(gw.credentials ?? {}) };
-  const country = await tenantCountry(tenantId);
+  // A licence payment runs on the platform's gateway but is charged in the paying ISP's own country and currency.
+  const country = forCountry ?? await tenantCountry(tenantId);
   const { rows: [t] } = await pool.query('select currency, subdomain from tenants where id=$1', [tenantId]);
   // A tenant outside Kenya who never changed the currency still on the default KES is charged in their country's own.
-  let currency = String(t?.currency ?? 'KES').trim();
-  if (country !== 'KE' && currency === 'KES') currency = COUNTRIES[country]?.currency ?? currency;
+  let currency = String(forCurrency ?? t?.currency ?? 'KES').trim();
+  if (!forCurrency && country !== 'KE' && currency === 'KES') currency = COUNTRIES[country]?.currency ?? currency;
   // Whole units only for currencies without cents; the amount recorded is the amount charged.
   const ZERO_DECIMAL = new Set(['UGX', 'TZS', 'RWF', 'XAF', 'XOF']);
   const charged = ZERO_DECIMAL.has(currency) ? Math.round(Number(amount)) : Math.round(Number(amount) * 100) / 100;
@@ -260,6 +261,21 @@ export async function africaStk(tenantId, gw, { phone, amount, accountRef, descr
      values ($1,$2,$3,$4,$5,$6)`,
     [tenantId, gw.provider, ref, msisdn, charged, { ...(purpose ?? {}), gateway_id: gw.id, provider_ref: out.providerRef ?? null, country, currency }]);
   return { checkoutId: ref, redirectUrl: out.redirectUrl ?? null, note: out.note ?? null };
+}
+
+/**
+ * Ask the provider about a payment still waiting, and settle it if it has gone through. Used when the payer's page
+ * polls, so a payment confirms even where the webhook was never set up in the provider's dashboard.
+ */
+export async function checkPending(stk) {
+  const adapter = ADAPTERS[stk.provider];
+  if (!adapter?.verify || stk.status !== 'pending') return;
+  const { rows: [gw] } = await pool.query('select * from tenant_payment_config where id=$1', [stk.purpose?.gateway_id]);
+  if (!gw) return;
+  const result = await adapter.verify(gw.credentials ?? {}, stk);
+  if (result.state === 'pending') return;
+  await handleStkResult(stk.provider, stk.checkout_id, result.state === 'success' ? 0 : 1, result.desc ?? result.state,
+    { ref: result.ref ?? stk.checkout_id, phone: stk.phone });
 }
 
 /** The URL a tenant pastes into the provider's dashboard so confirmations reach us. */

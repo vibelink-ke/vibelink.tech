@@ -12,6 +12,7 @@ const PlatformHistory = lazy(() => import('./PlatformHistory'));
 const Gateways = lazy(() => import('./settings/Gateways'));
 const WebClients = lazy(() => import('./WebClients'));
 const SiteEditor = lazy(() => import('./SiteEditor'));
+const CountryPrices = lazy(() => import('./CountryPrices'));
 
 /**
  * The platform owner's console, at <root domain>/admin.
@@ -26,11 +27,12 @@ const TABS = [
   { to: '/admin', label: 'ISP tenants', view: Tenants },
   { to: '/admin/monitor', label: 'Platform monitor', view: PlatformMonitor },
   { to: '/admin/revenue', label: 'SaaS revenue', view: SaasRevenue },
+  { to: '/admin/pricing', label: 'Licence pricing', view: CountryPrices },
   { to: '/admin/history', label: 'Payout & pay-in history', view: PlatformHistory },
   { to: '/admin/web-clients', label: 'Website clients', view: WebClients },
   { to: '/admin/website', label: 'Website', view: SiteEditor },
   { to: '/admin/gateways', label: 'Payment gateways', view: Gateways, props: { platform: true },
-    note: 'The platform\'s own paybill: it takes the fees ISPs pay the platform and the payments of ISPs who collect through it. It is kept here and appears in no ISP\'s own settings.' },
+    note: 'The platform\'s own accounts. The paybill takes Kenyan ISPs\' fees and the payments of ISPs who collect through it; a Flutterwave or Paystack gateway takes licence payments from ISPs in other countries (its code is the country it serves, or ALL). None of it appears in any ISP\'s own settings.' },
 ];
 
 export default function AdminConsole() {

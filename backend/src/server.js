@@ -586,7 +586,7 @@ app.post('/api/auth/login', loginLimiter, wrap(async (req, res) => {
 
 /** Provisions a tenant plus its owner in one transaction. */
 app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
-  const { company, subdomain, name, email, phone, password, terms, username } = req.body;
+  const { company, subdomain, name, email, phone, password, terms, username, country } = req.body;
   const sub = String(subdomain ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '');
   const user = String(username ?? '').trim().replace(/[^A-Za-z0-9._-]/g, '') || null;
 
@@ -611,6 +611,9 @@ app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
   if (dupeSub) return res.status(409).json({ error: `${sub}.vibelink.tech is taken. Try another.` });
 
   const password_hash = await auth.hashPassword(password);
+  // The country decides the currency, timezone, phone format and licence rates from the first minute.
+  const { signupDefaults } = await import('./country-prices.js');
+  const place = await signupDefaults(country);
   const c = await pool.connect();
   let tenant, staff;
   try {
@@ -618,9 +621,10 @@ app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
     ({ rows: [tenant] } = await c.query(
       // No trial: a new tenant is active from the start. The rest of the sign-up month is free, the next month is the
       // first billed, and the licence runs to that statement's due date (the 5th, 10:00): see charges.signupLicenceEnds.
-      `insert into tenants (name, subdomain, status, support_phone, licence_ends, converted_at)
-       values ($1,$2,'active',$3, $4::date, now()) returning *`,
-      [company, sub, phone ?? null, signupLicenceEnds()]));
+      `insert into tenants (name, subdomain, status, support_phone, licence_ends, converted_at, country, currency, timezone,
+                            pppoe_client_rate, hotspot_commission_pct)
+       values ($1,$2,'active',$3, $4::date, now(), $5, $6, $7, $8, $9) returning *`,
+      [company, sub, phone ?? null, signupLicenceEnds(), place.country, place.currency, place.timezone, place.pppoeRate, place.hotspotPct]));
     ({ rows: [staff] } = await c.query(
       `insert into staff (tenant_id, name, phone, email, username, role, password_hash)
        values ($1,$2,$3,$4,$5,'owner',$6) returning *`,
@@ -1117,6 +1121,16 @@ app.post('/api/public/web-client/:key/pay', stkLimiter, wrap(async (req, res) =>
  * What the public page on the root domain says, as last saved from the admin console (Website tab). null means
  * nothing has been saved and the page shows its built-in wording; so does a database without the table yet.
  */
+/** The country the sign-up form starts on: Cloudflare's guess from the visitor's address, if it is one we serve. */
+app.get('/api/public/signup-country', wrap(async (req, res) => {
+  const { COUNTRIES } = await import('./phone.js');
+  const guess = String(req.get('cf-ipcountry') ?? '').toUpperCase();
+  res.json({
+    country: COUNTRIES[guess] ? guess : 'KE',
+    countries: Object.entries(COUNTRIES).map(([code, c]) => ({ code, name: c.name, currency: c.currency })),
+  });
+}));
+
 app.get('/api/public/site', wrap(async (_req, res) => {
   const row = await pool.query('select content, updated_at from platform_site where id = 1').then((r) => r.rows[0]).catch(() => null);
   res.json({ content: row?.content ?? null, updatedAt: row?.updated_at ?? null });
@@ -6882,12 +6896,14 @@ app.get('/api/licence', wrap(async (req, res) => {
   const readOnly = row?.status === 'readonly' || (['active', 'trial'].includes(row?.status) && !!row?.lapsed);
   const trialEnded = readOnly && !row?.converted_at;
   const credit = Number(row?.billing_credit ?? 0);
+  const { activationFeeFor } = await import('./country-prices.js');
+  const act = await activationFeeFor(req.tenant.id);   // in the tenant's own country's currency
   // What they actually need to pay now: the activation fee after a trial, otherwise
   // their unpaid statements, less anything already paid ahead.
   // A paying tenant locked out with no statement to pay reinstates with the activation fee too.
   const reinstate = readOnly && !!row?.converted_at && Number(row?.owed ?? 0) === 0;
   const amountDue = trialEnded || reinstate
-    ? Math.max(0, (reinstate ? reinstateFee(row?.flat_monthly_fee) : ACTIVATION_FEE) - credit)
+    ? Math.max(0, (reinstate ? reinstateFee(row?.flat_monthly_fee, act) : act) - credit)
     : Math.max(0, Number(row?.owed ?? 0) - credit);
   res.json({
     status: row?.status ?? 'active',
@@ -6895,7 +6911,7 @@ app.get('/api/licence', wrap(async (req, res) => {
     trial: row?.status === 'trial' && !readOnly,
     trialEnded,
     lockAt: readOnly ? null : (row?.licence_ends ? `${new Date(row.licence_ends).toISOString().slice(0, 10)}T10:00:00+03:00` : null),
-    activationFee: trialEnded ? ACTIVATION_FEE : reinstate ? reinstateFee(row?.flat_monthly_fee) : null,
+    activationFee: trialEnded ? act : reinstate ? reinstateFee(row?.flat_monthly_fee, act) : null,
     amountDue,
     licenceEnds: row?.licence_ends ?? null,
     daysLeft,
@@ -12200,6 +12216,63 @@ app.post('/api/payments/org-balance/refresh', requirePermission('payments.view')
  * The platform's own paybill balance, for the platform console only: the same read as an ISP's, but of the paybill
  * kept under Payment gateways in /admin, not of anything the platform owner's own ISP portal has.
  */
+// Licence prices per country (country-prices.js), for the platform owner.
+app.get('/api/platform/country-prices', superAdminOnly, wrap(async (_req, res) => {
+  const { allPrices, platformLicenceGateway } = await import('./country-prices.js');
+  const all = await allPrices();
+  const { rows: counts } = await pool.query(
+    "select country, count(*)::int as n from tenants where deleted_at is null group by country").catch(() => ({ rows: [] }));
+  const n = Object.fromEntries(counts.map((r) => [String(r.country).trim(), r.n]));
+  const rows = [];
+  for (const p of Object.values(all)) {
+    const gw = p.country === 'KE' ? null : await platformLicenceGateway(p.country);
+    rows.push({ ...p, tenants: n[p.country] ?? 0, payWith: p.country === 'KE' ? 'mpesa' : gw?.provider ?? null });
+  }
+  res.json(rows);
+}));
+app.put('/api/platform/country-prices/:country', superAdminOnly, wrap(async (req, res) => {
+  const { COUNTRIES } = await import('./phone.js');
+  const code = String(req.params.country).toUpperCase();
+  if (!COUNTRIES[code]) return res.status(404).json({ error: 'Unknown country' });
+  const b = req.body ?? {};
+  const n = (k, min = 0) => { const v = Number(b[k]); return Number.isFinite(v) && v >= min ? v : null; };
+  const vals = [n('pppoeRate'), n('hotspotPct'), n('tier1UpTo', 1), n('tier1Fee'), n('tier2UpTo', 1), n('tier2Fee'), n('tier3Fee'), n('activation')];
+  if (vals.some((v) => v == null)) return res.status(400).json({ error: 'Every figure must be a number, zero or more.' });
+  if (vals[1] > 100) return res.status(400).json({ error: 'The hotspot share is a percentage: 100 or less.' });
+  if (vals[4] <= vals[2]) return res.status(400).json({ error: 'The second band must start above the first.' });
+  const currency = String(b.currency || COUNTRIES[code].currency).trim().toUpperCase().slice(0, 3);
+  await pool.query(
+    `insert into platform_country_prices (country, currency, pppoe_rate, hotspot_pct, tier1_up_to, tier1_fee, tier2_up_to, tier2_fee, tier3_fee, activation_fee, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
+     on conflict (country) do update set currency=excluded.currency, pppoe_rate=excluded.pppoe_rate, hotspot_pct=excluded.hotspot_pct,
+       tier1_up_to=excluded.tier1_up_to, tier1_fee=excluded.tier1_fee, tier2_up_to=excluded.tier2_up_to, tier2_fee=excluded.tier2_fee,
+       tier3_fee=excluded.tier3_fee, activation_fee=excluded.activation_fee, updated_at=now()`,
+    [code, currency, ...vals]);
+  const { clearPriceCache } = await import('./country-prices.js');
+  clearPriceCache();
+  // New ISPs in this country start on these rates; existing ones keep theirs unless asked to move them too.
+  let moved = 0;
+  if (b.applyToExisting === true) {
+    ({ rowCount: moved } = await pool.query(
+      'update tenants set pppoe_client_rate=$2, hotspot_commission_pct=$3 where country=$1 and flat_monthly_fee is null', [code, vals[0], vals[1]]));
+  }
+  res.json({ ok: true, moved });
+}));
+// A licence payment that came by bank transfer, cash or anything without an automatic confirmation.
+app.post('/api/platform/tenant-payments', superAdminOnly, wrap(async (req, res) => {
+  const tenantId = String(req.body?.tenantId ?? '');
+  const amount = Number(req.body?.amount);
+  const reference = String(req.body?.reference ?? '').trim().slice(0, 80);
+  if (!tenantId) return res.status(400).json({ error: 'Choose the ISP.' });
+  if (!(amount > 0)) return res.status(400).json({ error: 'Enter the amount received.' });
+  if (!reference) return res.status(400).json({ error: 'Enter a reference (the bank reference or a note), so it is never counted twice.' });
+  const { rows: [t] } = await pool.query('select id from tenants where id=$1', [tenantId]);
+  if (!t) return res.status(404).json({ error: 'No such ISP.' });
+  const { applyTenantPayment } = await import('./charges.js');
+  const r = await applyTenantPayment(tenantId, amount, { method: 'manual', reference: `manual:${reference}`, phone: null });
+  res.json({ ok: true, ...r });
+}));
+
 // The public page's content, for the platform owner to edit. Stored whole; the page merges it over its defaults.
 app.get('/api/platform/site', superAdminOnly, wrap(async (_req, res) => {
   const { rows: [row] } = await pool.query('select content, updated_at, updated_by from platform_site where id = 1');
@@ -15372,7 +15445,36 @@ app.get('/api/billing', requirePermission('billing.view'), wrap(async (req, res)
 async function promptTenantFee(tenantId, body) {
   const summary = await billingSummary(tenantId);
   if (!summary.canPrompt) {
-    return { status: 503, json: { error: 'M-Pesa prompts are not set up yet — pay to the paybill shown instead, or contact support.' } };
+    return {
+      status: 503,
+      json: { error: summary.country === 'KE'
+        ? 'M-Pesa prompts are not set up yet — pay to the paybill shown instead, or contact support.'
+        : `Online licence payments are not switched on for ${summary.countryName ?? 'your country'} yet. Contact us to pay by bank transfer.` },
+    };
+  }
+
+  // Outside Kenya: the platform's own Flutterwave or Paystack account, charged in the ISP's own currency. The payment
+  // comes back through the same tenant_fee path as an M-Pesa one (daraja.js handleStkResult → applyTenantPayment).
+  if (summary.country !== 'KE') {
+    const { platformLicenceGateway } = await import('./country-prices.js');
+    const { africaStk } = await import('./payments/africa.js');
+    const gw = await platformLicenceGateway(summary.country);
+    if (!gw) return { status: 503, json: { error: 'Online licence payments are not switched on for your country yet. Contact us to pay by bank transfer.' } };
+    const amount = body?.amount == null || body.amount === '' ? summary.amountDue : Number(body.amount);
+    if (!(amount >= 1)) return { status: 400, json: { error: summary.amountDue > 0 ? 'Enter the amount to pay.' : 'Nothing is due right now. Enter an amount to pay ahead.' } };
+    const { rows: [owner] } = await pool.query(
+      "select email, name from staff where tenant_id=$1 and role='owner' and email is not null limit 1", [tenantId]).catch(() => ({ rows: [] }));
+    try {
+      const out = await africaStk(gw.tenant_id, gw, {
+        phone: body?.phone, amount, accountRef: summary.billingRef, description: 'Licence',
+        email: owner?.email, name: owner?.name ?? summary.tenant,
+        country: summary.country, currency: summary.currency,
+        purpose: { type: 'tenant_fee', tenant_id: tenantId },
+      });
+      return { status: 200, json: out };
+    } catch (e) {
+      return { status: e.status ?? 502, json: { error: e.response?.data?.message ?? e.message } };
+    }
   }
 
   // 07xx, +2547xx and 2547xx all arrive; Daraja wants the last form.
@@ -15401,6 +15503,16 @@ async function promptTenantFee(tenantId, body) {
 
 /** Has the prompt been answered? Only for this tenant's own requests. */
 async function tenantPromptStatus(tenantId, checkoutId) {
+  // A Flutterwave or Paystack licence payment still pending: ask the provider, so it confirms even without its webhook.
+  const { rows: [pend] } = await pool.query(
+    `select * from stk_requests
+      where checkout_id = $1 and purpose->>'type' = 'tenant_fee' and purpose->>'tenant_id' = $2
+        and status = 'pending' and provider in ('flutterwave', 'paystack')`,
+    [checkoutId, tenantId]);
+  if (pend) {
+    const { checkPending } = await import('./payments/africa.js');
+    await checkPending(pend).catch((e) => console.error('licence payment check:', e.message));
+  }
   const { rows: [r] } = await pool.query(
     `select status, result_desc from stk_requests
       where checkout_id = $1 and purpose->>'type' = 'tenant_fee' and purpose->>'tenant_id' = $2`,

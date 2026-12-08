@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Footer from './Footer';
 import { passkeySupported, passkeyOnThisDevice, signInWithPasskey } from '../lib/passkey';
 import { color, font } from '../theme/tokens';
@@ -18,7 +18,7 @@ import { passwordProblem } from '../lib/password';
 
 const BLANK = {
   identifier: '', email: '', username: '', password: '', password2: '',
-  company: '', subdomain: '', name: '', phone: '', remember: true,
+  company: '', subdomain: '', name: '', phone: '', remember: true, country: '',
 };
 
 const label = { fontSize: 12.5, fontWeight: 600, color: '#4a524c' };
@@ -119,6 +119,16 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
   // 404s when nothing has been uploaded, which is the signal to fall back to the plain
   // letter badge rather than show a broken image.
   const [logoOk, setLogoOk] = useState(true);
+  // Countries we serve, and the one the form starts on: Cloudflare's guess from where the visitor is, changeable.
+  const [countries, setCountries] = useState([]);
+  useEffect(() => {
+    if (mode !== 'signup' || countries.length) return;
+    fetch('/api/public/signup-country').then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!j) return;
+      setCountries(j.countries ?? []);
+      setF((s) => (s.country ? s : { ...s, country: j.country ?? 'KE' }));
+    }).catch(() => {});
+  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mirror the server's normalisation as you type, so the field always shows what
   // will actually be stored rather than silently rewriting it on submit.
@@ -523,6 +533,14 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                 <Field text="ISP / company name" span>
                   <input value={f.company} onChange={set('company')} placeholder="e.g. Skyline Networks" style={input} />
                 </Field>
+
+                {countries.length > 0 && (
+                  <Field text="Country" hint="Sets your currency, phone number format, payment options and licence prices. Change it later under Settings if needed." span>
+                    <select value={f.country || 'KE'} onChange={set('country')} style={input}>
+                      {countries.map((c) => <option key={c.code} value={c.code}>{c.name} ({c.currency})</option>)}
+                    </select>
+                  </Field>
+                )}
 
                 <Field text="Portal subdomain" hint={subdomainNote} span>
                   <div style={{ display: 'flex', alignItems: 'center' }}>
