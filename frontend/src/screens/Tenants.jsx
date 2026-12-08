@@ -329,7 +329,23 @@ export default function Tenants() {
     }
   };
 
-  const byStatus = (s) => tenants.filter((t) => t.status === s).length;
+  /**
+   * The status as the platform owner reads it. An expired licence (read-only, or past its end date before tonight's job
+   * locks it) shows as suspended, with why; the demo account shows as demo, never as a paying active ISP.
+   */
+  const today0 = new Date().setHours(0, 0, 0, 0);
+  const shown = (t) => {
+    const end = t.licence_ends ? new Date(t.licence_ends).getTime() : null;
+    if (t.subdomain === 'demo') return { key: 'demo', label: 'demo', why: 'the public demo account' };
+    if (t.status === 'suspended') return { key: 'suspended', label: 'suspended', why: 'switched off by you' };
+    if (t.status === 'readonly' || (['active', 'trial'].includes(t.status) && end != null && end < today0)) {
+      const on = t.licence_ends ? ` ${new Date(t.licence_ends).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}` : '';
+      return { key: 'suspended', label: 'suspended', why: `licence expired${on} · back on when paid` };
+    }
+    if (t.status === 'active' && end == null) return { key: 'active', label: 'active', why: 'no licence end date' };
+    return { key: t.status, label: t.status, why: null };
+  };
+  const byStatus = (s) => tenants.filter((t) => !t.deleted_at && shown(t).key === s).length;
 
   // Expired = read-only or past its end date; soon = ends within two weeks.
   const licenceState = (t) => {
@@ -339,7 +355,7 @@ export default function Tenants() {
     return 'ok';
   };
   const shownTenants = tenants.filter((t) =>
-    (tf.status === 'all' || t.status === tf.status)
+    (tf.status === 'all' || shown(t).key === tf.status)
     && (tf.hosting === 'all' || (tf.hosting === 'self') === (t.hosting === 'self'))
     && (tf.charge === 'all'
       || (tf.charge === 'flat' && t.flat_monthly_fee != null)
@@ -459,7 +475,7 @@ export default function Tenants() {
         <Stat label="Tenants" value={tenants.length} hint="all statuses" />
         <Stat label="Active" value={byStatus('active')} tone={color.green} hint="paying" />
         <Stat label="Trial" value={byStatus('trial')} tone={color.amberInk} hint="not yet billed" />
-        <Stat label="Suspended" value={byStatus('suspended')} tone={byStatus('suspended') ? color.rust : undefined} hint="API returns 402" />
+        <Stat label="Suspended" value={byStatus('suspended')} tone={byStatus('suspended') ? color.rust : undefined} hint="licence expired, or switched off by you" />
       </Grid>
 
       <Card
@@ -766,7 +782,7 @@ export default function Tenants() {
           <Field label="Status">
             <Select value={tf.status} onChange={(e) => setTf((x) => ({ ...x, status: e.target.value }))} options={[
               { value: 'all', label: 'All statuses' }, { value: 'active', label: 'Active' }, { value: 'trial', label: 'Trial' },
-              { value: 'readonly', label: 'Expired (locked)' }, { value: 'suspended', label: 'Suspended' },
+              { value: 'suspended', label: 'Suspended (incl. expired)' }, { value: 'demo', label: 'Demo' },
             ]} />
           </Field>
           <Field label="Licence">
@@ -839,7 +855,18 @@ export default function Tenants() {
                 </span>
               ),
             },
-            { key: 'status', label: 'Status', render: (t) => <Badge tone={t.status}>{t.status}</Badge> },
+            {
+              key: 'status', label: 'Status',
+              render: (t) => {
+                const st = shown(t);
+                return (
+                  <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>
+                    <Badge tone={st.key === 'demo' ? { bg: '#e3ecfb', fg: '#2f5fb3' } : st.key}>{st.label}</Badge>
+                    {st.why && <span style={{ fontSize: 11, color: color.muted, whiteSpace: 'nowrap' }}>{st.why}</span>}
+                  </span>
+                );
+              },
+            },
             {
               key: 'created_at',
               label: 'Joined',
@@ -963,7 +990,7 @@ export default function Tenants() {
                 <KV k="Last checked in" v={viewing.instance_last_seen ? new Date(viewing.instance_last_seen).toLocaleString('en-KE') : 'Never — no key in use yet'} />
               </>
             )}
-            <KV k="Status" v={viewing.status} />
+            <KV k="Status" v={`${shown(viewing).label}${shown(viewing).why ? ` (${shown(viewing).why})` : ''}`} />
             <KV k="Concurrent client cap" v={viewing.max_concurrent_clients != null ? `${viewing.max_concurrent_clients} at once (PPPoE + hotspot)` : 'Unlimited'} />
             <KV k="Charged" v={
               viewing.flat_monthly_fee != null
