@@ -485,7 +485,8 @@
     "items": [
       "Home page prices now match what the platform charges: KES 16 per active PPPoE customer, 3% of hotspot sales, the KES 1,000 / 2,000 / 3,000 tiers, and the one-off KES 500 activation.",
       "New ISPs choose their country when registering (pre-filled from where they are), which sets their currency, timezone, phone format and licence rates.",
-      "Licence & billing shows amounts in your own currency. Outside Kenya you pay by mobile money or card (Flutterwave or Paystack) instead of M-Pesa; if neither is set up for your country, email us to pay by bank transfer."
+      "Licence & billing shows amounts in your own currency. Outside Kenya you pay by mobile money or card (Flutterwave or Paystack) instead of M-Pesa; if neither is set up for your country, email us to pay by bank transfer.",
+      "Licence prices are set for every country we serve (Uganda, Tanzania, Rwanda, Ghana, Nigeria, Zambia, South Africa, Malawi, Ethiopia, Cameroon, Côte d'Ivoire, Senegal), in each one's own currency."
     ]
   }
 ]

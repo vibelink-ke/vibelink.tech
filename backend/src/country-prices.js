@@ -18,6 +18,27 @@ const kenya = () => ({
   activation: Number(process.env.TENANT_ACTIVATION_FEE ?? 500),
 });
 
+/**
+ * Every other country's starting figures: Kenya's converted at the rates of 4–8 Dec 2026 (USD = KES 130.14; per KES:
+ * UGX 32.96, TZS 20.63, RWF 11.35, GHS 0.0917, NGN 10.63, ZMW 0.163, ZAR 0.134, MWK 13.32, ETB ~1.26, XAF/XOF ~4.43)
+ * and rounded to amounts that read naturally in each currency. The hotspot share stays 3% everywhere. A row saved in
+ * the console replaces these.
+ */
+const LOCAL = {
+  UG: { pppoeRate: 500, tier1UpTo: 330000, tier1Fee: 33000, tier2UpTo: 660000, tier2Fee: 66000, tier3Fee: 100000, activation: 16500 },
+  TZ: { pppoeRate: 330, tier1UpTo: 200000, tier1Fee: 20000, tier2UpTo: 400000, tier2Fee: 40000, tier3Fee: 60000, activation: 10000 },
+  RW: { pppoeRate: 180, tier1UpTo: 115000, tier1Fee: 11500, tier2UpTo: 230000, tier2Fee: 23000, tier3Fee: 35000, activation: 5500 },
+  GH: { pppoeRate: 1.5, tier1UpTo: 900, tier1Fee: 90, tier2UpTo: 1800, tier2Fee: 180, tier3Fee: 270, activation: 45 },
+  NG: { pppoeRate: 170, tier1UpTo: 105000, tier1Fee: 10500, tier2UpTo: 210000, tier2Fee: 21000, tier3Fee: 32000, activation: 5300 },
+  ZM: { pppoeRate: 2.6, tier1UpTo: 1600, tier1Fee: 160, tier2UpTo: 3200, tier2Fee: 320, tier3Fee: 480, activation: 80 },
+  ZA: { pppoeRate: 2.1, tier1UpTo: 1350, tier1Fee: 135, tier2UpTo: 2700, tier2Fee: 270, tier3Fee: 400, activation: 65 },
+  MW: { pppoeRate: 210, tier1UpTo: 135000, tier1Fee: 13500, tier2UpTo: 270000, tier2Fee: 27000, tier3Fee: 40000, activation: 6500 },
+  ET: { pppoeRate: 20, tier1UpTo: 12500, tier1Fee: 1250, tier2UpTo: 25000, tier2Fee: 2500, tier3Fee: 3750, activation: 650 },
+  CM: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 2200 },
+  CI: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 2200 },
+  SN: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 2200 },
+};
+
 let cache = null;
 let cachedAt = 0;
 export const clearPriceCache = () => { cache = null; };
@@ -26,7 +47,9 @@ export async function allPrices() {
   if (cache && Date.now() - cachedAt < 60000) return cache;
   const rows = await pool.query('select * from platform_country_prices').then((r) => r.rows).catch(() => []);
   const out = {};
-  for (const [code, c] of Object.entries(COUNTRIES)) out[code] = { ...kenya(), country: code, name: c.name, currency: c.currency, set: code === 'KE' };
+  for (const [code, c] of Object.entries(COUNTRIES)) {
+    out[code] = { ...kenya(), ...(LOCAL[code] ?? {}), country: code, name: c.name, currency: c.currency, set: code === 'KE' || !!LOCAL[code] };
+  }
   for (const r of rows) {
     const code = String(r.country).trim().toUpperCase();
     if (!out[code]) continue;
