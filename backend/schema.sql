@@ -3950,3 +3950,26 @@ create table if not exists platform_country_prices (
   activation_fee numeric(12,2) not null,
   updated_at     timestamptz not null default now()
 );
+
+-- The sales team app (sales.js): every door a rep knocks, and each rep's monthly target.
+create table if not exists sales_visits (
+  id        uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references tenants on delete cascade,
+  staff_id  uuid not null references staff on delete cascade,
+  lat       numeric(9,6) not null,
+  lng       numeric(9,6) not null,
+  accuracy  numeric(8,1),
+  outcome   text not null,
+  note      text,
+  lead_id   uuid references leads on delete set null,
+  at        timestamptz not null default now()
+);
+create index if not exists sales_visits_staff_idx on sales_visits (tenant_id, staff_id, at);
+create table if not exists sales_targets (
+  tenant_id uuid not null references tenants on delete cascade,
+  staff_id  uuid not null references staff on delete cascade,
+  month     date not null,
+  leads     int not null default 0,
+  wins      int not null default 0,
+  primary key (tenant_id, staff_id, month)
+);

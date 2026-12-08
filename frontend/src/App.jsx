@@ -76,6 +76,7 @@ const SaasRevenue = lazy(() => import('./screens/SaasRevenue'));
 const Staff = lazy(() => import('./screens/Staff'));
 const Hr = lazy(() => import('./screens/Hr'));
 const FieldApp = lazy(() => import('./screens/field/FieldApp'));
+const SalesApp = lazy(() => import('./screens/sales/SalesApp'));
 const FieldTeam = lazy(() => import('./screens/FieldTeam'));
 
 export default function App() {
@@ -276,6 +277,15 @@ export default function App() {
   // An expired licence locks staff out completely: nothing but the licence page.
   // (The platform owner is never locked out.)
   if (session.licenceExpired && !session.superAdmin) return <LicenceLocked />;
+
+  // The sales team app, at /sales for anyone allowed to use it. A sales login opens on it, and can still reach the
+  // office pages its role allows (Leads, Clients) from the address bar or 'Back to the office'.
+  if (pathname.startsWith('/sales') && (session.perms?.['sales.use'] || session.superAdmin)) {
+    return <Suspense fallback={null}><SalesApp /></Suspense>;
+  }
+  if (session.role === 'sales' && !session.superAdmin && session.perms?.['sales.use'] && pathname === '/') {
+    return <Navigate to="/sales" replace />;
+  }
 
   // The technician app. A technician login gets nothing else: no office pages, and none of their data
   // is loaded. Anyone else who may use it (the owner, checking on it) reaches it at /field.

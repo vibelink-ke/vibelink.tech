@@ -24,6 +24,7 @@ export const NAV_SECTIONS = [
       // only the app still gets its own line.
       { to: '/field-team', label: 'Field', perm: 'field.locations' },
       { to: '/field', label: 'Field app', perm: 'field.use', hideIfPerm: 'field.locations' },
+      { to: '/sales', label: 'Sales app', perm: 'sales.use' },
       { to: '/analytics', label: 'Analytics', perm: 'analytics.view' },
       { to: '/experience', label: 'Customer experience', perm: 'clients.view' },
     ],

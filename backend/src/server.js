@@ -38,6 +38,7 @@ import { providerNames } from './sms.js';
 import * as auth from './auth.js';
 import { requirePermission, hasPermission, loadPermissions, savePermissions, PERMISSION_META, ROLES } from './permissions.js';
 import { registerField } from './field.js';
+import { registerSales } from './sales.js';
 import { msisdnFor, badNumberMessage, forgetTenantCountry, COUNTRIES } from './phone.js';
 import axios from 'axios';
 
@@ -2967,6 +2968,8 @@ app.use('/api', (req, res, next) => {
 // The field technician app's API (field.js). After the sign-in guard above: every route needs a session.
 // The service agreement signed on the technician's phone (agreement.js).
 registerAgreements(app, { pool, requirePermission, wrap });
+// The sales team app's API (sales.js): a rep's leads, coverage checks, door-to-door visits, the team board and targets.
+registerSales(app, { pool, requirePermission, hasPermission, wrap, ensureStaffReferrer });
 registerField(app, {
   pool, requirePermission, hasPermission, wrap, ensureStaffReferrer, refreshNetwork,
   radius: { disconnectSubscriberSession: async (...a) => (await import('./radius.js')).disconnectSubscriberSession(...a) },

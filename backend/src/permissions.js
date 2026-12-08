@@ -78,6 +78,10 @@ export const DEFAULT_PERMISSIONS = {
   'schedule.view':   { owner: true, cashier: false, technician: true,  support: true,  sales: false },
   'schedule.manage': { owner: true, cashier: false, technician: false, support: true,  sales: false },
   'field.use':       { owner: true, cashier: false, technician: true,  support: false, sales: false },
+  // The sales team app (/sales): a rep's own leads, coverage checks, door-to-door visits and the team board.
+  'sales.use':       { owner: true, cashier: false, technician: false, support: false, sales: true },
+  // Every rep's month against their target, commission included, and setting the targets.
+  'sales.team':      { owner: true, cashier: false, technician: false, support: false, sales: false },
   // Where the team is right now (only while they are on shift).
   'field.locations': { owner: true, cashier: false, technician: false, support: false, sales: false },
   // Changing a customer's WiFi name and password from the technician app.
@@ -282,6 +286,8 @@ export const PERMISSION_META = [
   { key: 'schedule.view',  page: 'Schedule', action: 'View the schedule (technicians see their own visits)' },
   { key: 'schedule.manage', page: 'Schedule', action: 'Book, move and cancel visits' },
   { key: 'field.use',      page: 'Field app', action: 'Use the technician app' },
+  { key: 'sales.use',      page: 'Sales app', action: 'Use the sales team app' },
+  { key: 'sales.team',     page: 'Sales app', action: "See every rep's results and commission, and set targets" },
   { key: 'field.locations', page: 'Field app', action: 'See where technicians are' },
   { key: 'field.update_location', page: 'Field app', action: "Update a customer's location from the field" },
   { key: 'field.change_wifi', page: 'Field app', action: "Change a customer's WiFi name and password" },

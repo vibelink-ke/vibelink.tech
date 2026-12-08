@@ -438,6 +438,17 @@ export const api = {
   replaceInventoryItem: (id, body) => post(`/api/inventory/${id}/replace`, body),
   inventoryMovements: (id) => get(`/api/inventory/${id}/movements`),
   // The public page on the root domain, edited from the admin console's Website tab.
+  // The sales team app (/sales).
+  salesMe: () => get('/api/sales/me'),
+  salesLeads: () => get('/api/sales/leads'),
+  salesPlans: () => get('/api/sales/plans'),
+  salesCoverage: (at) => post('/api/sales/coverage', at),
+  salesCreateLead: (body) => post('/api/sales/leads', body),
+  salesUpdateLead: (id, body) => patch(`/api/sales/leads/${id}`, body),
+  salesVisits: (days = 1) => get(`/api/sales/visits?days=${days}`),
+  salesLogVisit: (body) => post('/api/sales/visits', body),
+  salesLeaderboard: () => get('/api/sales/leaderboard'),
+  salesSetTarget: (staffId, body) => put(`/api/sales/targets/${staffId}`, body),
   countryPrices: () => get('/api/platform/country-prices'),
   saveCountryPrice: (country, body) => put(`/api/platform/country-prices/${country}`, body),
   recordTenantPayment: (body) => post('/api/platform/tenant-payments', body),
