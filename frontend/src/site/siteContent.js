@@ -65,13 +65,13 @@ export const SITE_DEFAULTS = {
   },
   pricing: {
     title: 'Simple, transparent pricing',
-    subtitle: 'Pick how you are billed, and ask us to change it any time. Nothing is charged until the 5th of the month after you register.',
-    pppoeRate: 20,
-    hotspotPercent: 3.5,
+    subtitle: 'Pick how you are billed, and ask us to change it any time. Nothing is charged until the 5th of the month after you register, then a one-off KES 500 activation and the monthly fee below.',
+    pppoeRate: 16,
+    hotspotPercent: 3,
     usageCards: [
-      { big: 'KES 20', title: 'per active PPPoE customer, each month', text: 'Only customers active that month count. A suspended customer does not.' },
-      { big: '3.5%', title: 'of your hotspot sales', text: 'Taken from the vouchers you sell that month. Nothing in a month with no sales.' },
-      { big: 'KES 0', title: 'to set up', text: 'No setup fee, no contract, no card. Leave whenever you like.' },
+      { big: 'KES 16', title: 'per active PPPoE customer, each month', text: 'Only customers active that month count. A suspended customer does not.' },
+      { big: '3%', title: 'of your hotspot sales', text: 'Taken from the vouchers you sell that month. Nothing in a month with no sales.' },
+      { big: 'KES 500', title: 'one-off activation', text: 'Paid once, when your free period ends. No contract and no card; leave whenever you like.' },
     ],
     tiers: [
       { price: 1000, upTo: 10000, when: 'Under KES 10,000 collected a month' },
@@ -110,7 +110,7 @@ export const SITE_DEFAULTS = {
       { q: 'Which routers does it work with?', a: 'MikroTik. We set up RADIUS, PPPoE, hotspot, DHCP and the firewall rules for you.' },
       { q: 'Can customers pay a way you do not support?', a: 'Yes. Cash, a till with no API or a bank deposit can be recorded by hand against the customer and goes through the same matching as an automatic payment.' },
       { q: 'Whose customers are they?', a: 'Yours. Their details and payments sit in your own account on your own address. We do not contact them.' },
-      { q: 'What does it cost to start?', a: 'Nothing up front. Register and use it free until the 5th of the month after you sign up, then you are billed each month as shown above. No card is needed.' },
+      { q: 'What does it cost to start?', a: 'Nothing up front. Register and use it free until the 5th of the month after you sign up. Then there is a one-off KES 500 activation, and you are billed each month as shown above. No card is needed.' },
       { q: 'Is there somebody to ring if it goes wrong?', a: 'Yes. We run an ISP ourselves and use this every day. Call or WhatsApp us on the number below.' },
     ],
   },

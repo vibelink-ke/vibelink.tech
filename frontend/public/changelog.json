@@ -478,5 +478,12 @@
     "items": [
       "The vibelink.tech home page is refreshed (announcement bar, New this season, phone menu) and every word on it can now be edited from the admin console: vibelink.tech/admin → Website, with a live preview and Save and publish."
     ]
+  },
+  {
+    "date": "2026-12-08",
+    "title": "Editable website",
+    "items": [
+      "Home page prices now match what the platform charges: KES 16 per active PPPoE customer, 3% of hotspot sales, the KES 1,000 / 2,000 / 3,000 tiers, and the one-off KES 500 activation."
+    ]
   }
 ]
