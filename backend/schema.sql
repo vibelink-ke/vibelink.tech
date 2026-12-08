@@ -3973,3 +3973,9 @@ create table if not exists sales_targets (
   wins      int not null default 0,
   primary key (tenant_id, staff_id, month)
 );
+
+-- Why a tenant is suspended: 'expired' (its licence ran out; staff see only the licence page, customers keep service,
+-- paying switches it back on) or 'manual' / null (suspended by the platform owner: a full stop). Expired 'readonly'
+-- tenants from before are moved over.
+alter table tenants add column if not exists suspended_reason text;
+update tenants set status = 'suspended', suspended_reason = 'expired' where status = 'readonly';

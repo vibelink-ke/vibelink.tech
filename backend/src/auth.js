@@ -52,7 +52,7 @@ export async function readSession(token) {
   const { rows: [row] } = await pool.query(
     `select s.token, s.tenant_id, st.id as staff_id, st.name, st.email, st.username,
             st.role, st.is_super_admin,
-            t.name as company, t.subdomain, t.status as tenant_status,
+            t.name as company, t.subdomain, t.status as tenant_status, t.suspended_reason as tenant_suspended_reason,
             (t.licence_ends is not null and t.licence_ends < current_date) as licence_lapsed,
             t.platform_collect_enabled, t.settlement_method, t.settlement_frequency, t.settlement_time, t.settlement_phone,
             t.settlement_till, t.settlement_bank_name, t.settlement_bank_paybill, t.settlement_account_number
@@ -244,6 +244,7 @@ export const publicSession = async (s) => ({
   // Judged from the date itself, not only the stored status: the status is updated
   // by a job, and an expired licence must not wait for it.
   licenceExpired: s.tenant_status === 'readonly'
+    || (s.tenant_status === 'suspended' && s.tenant_suspended_reason === 'expired')
     || (['active', 'trial'].includes(s.tenant_status) && !!s.licence_lapsed),
   settlementMethod: s.settlement_method,
   settlementFrequency: s.settlement_frequency,

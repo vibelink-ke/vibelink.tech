@@ -2014,15 +2014,18 @@ export async function expireTenantLicences() {
     if (owner?.phone) await sendViaPlatformGateway(owner.phone, body).catch(() => {});
   }
 
+  // An expired licence suspends the tenant (reason 'expired'): staff see only the licence page, their customers keep
+  // service, and paying switches them back on. Older 'readonly' rows are moved over too. A tenant the platform owner
+  // suspended by hand (no reason, or 'manual') is never touched here.
   await pool.query(`
-    update tenants set status='readonly'
-     where status in ('active', 'trial')
+    update tenants set status='suspended', suspended_reason='expired'
+     where status in ('active', 'trial', 'readonly')
        and licence_ends is not null
        and licence_ends < current_date`);
 
   await pool.query(`
-    update tenants set status='active'
-     where status='readonly'
+    update tenants set status='active', suspended_reason=null
+     where (status='readonly' or (status='suspended' and suspended_reason='expired'))
        and (licence_ends is null or licence_ends >= current_date)`);
 
   // Money already paid that has not renewed anything yet (a payment that arrived

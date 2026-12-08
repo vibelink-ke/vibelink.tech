@@ -111,7 +111,7 @@ export function activationUntil(now = Date.now()) {
 // tenant and not the public demo. The month a tenant signs up in is billed like any other (for the days they used it),
 // but not payable until the 5th of the next month: that wait is the free period (see signupLicenceEnds).
 const BILLABLE = `
-  t.status in ('active', 'readonly')
+  (t.status in ('active', 'readonly') or (t.status = 'suspended' and t.suspended_reason = 'expired'))
   and t.converted_at is not null and t.converted_at < $2::timestamptz
   and t.subdomain <> 'demo'
   and t.id is distinct from (select tenant_id from staff where is_super_admin and tenant_id is not null limit 1)`;
@@ -261,7 +261,7 @@ async function monthlyFee(c, tenantId, flat) {
  */
 async function allocateCredit(c, tenantId) {
   const { rows: [t] } = await c.query(
-    'select billing_credit, prepaid_months, converted_at, status, flat_monthly_fee from tenants where id = $1 for update', [tenantId]);
+    'select billing_credit, prepaid_months, converted_at, status, suspended_reason, flat_monthly_fee from tenants where id = $1 for update', [tenantId]);
   let credit = Number(t?.billing_credit ?? 0);
   let prepaid = Number(t?.prepaid_months ?? 0);
   const { rows: due } = await c.query(
@@ -290,7 +290,8 @@ async function allocateCredit(c, tenantId) {
       [tenantId, statementDueAt(nextMonthKey(s.month_key)).slice(0, 10)]);
   }
 
-  if (!blocked && t?.converted_at && t.status !== 'suspended') {
+  // Not for a tenant the platform owner suspended; one suspended for an expired licence is renewed by paying like any other.
+  if (!blocked && t?.converted_at && (t.status !== 'suspended' || t.suspended_reason === 'expired')) {
     const fee = await monthlyFee(c, tenantId, t.flat_monthly_fee);
     const months = Math.floor((credit + 0.005) / fee);
     if (months > 0) {
@@ -307,7 +308,8 @@ async function allocateCredit(c, tenantId) {
     `update tenants
         set billing_credit = $2,
             prepaid_months = $3,
-            status = case when status = 'readonly' and licence_ends >= current_date then 'active' else status end
+            suspended_reason = case when (status = 'readonly' or (status = 'suspended' and suspended_reason = 'expired')) and licence_ends >= current_date then null else suspended_reason end,
+            status = case when (status = 'readonly' or (status = 'suspended' and suspended_reason = 'expired')) and licence_ends >= current_date then 'active' else status end
       where id = $1`, [tenantId, Math.max(0, credit), prepaid]);
 
   // A paying tenant whose licence ran out with nothing left to pay (their activation
@@ -315,17 +317,18 @@ async function allocateCredit(c, tenantId) {
   // settle, so paying would renew nothing. They reinstate for one month with their
   // flat monthly fee (or the activation fee if they have none).
   const { rows: [s] } = await c.query(
-    `select status, converted_at, billing_credit, flat_monthly_fee,
+    `select status, suspended_reason, converted_at, billing_credit, flat_monthly_fee,
             (licence_ends is not null and licence_ends < current_date) as lapsed,
             (select count(*) from tenant_charges where tenant_id = $1 and status in ('open', 'invoiced')) as open_count
        from tenants where id = $1`, [tenantId]);
   const act = await activationFeeFor(tenantId, c);
-  if (s?.converted_at && s.status !== 'suspended' && Number(s.open_count) === 0
-      && (s.lapsed || s.status === 'readonly') && Number(s.billing_credit) + 0.005 >= reinstateFee(s.flat_monthly_fee, act)) {
+  const expirySuspended = s?.status === 'suspended' && s?.suspended_reason === 'expired';
+  if (s?.converted_at && (s.status !== 'suspended' || expirySuspended) && Number(s.open_count) === 0
+      && (s.lapsed || s.status === 'readonly' || expirySuspended) && Number(s.billing_credit) + 0.005 >= reinstateFee(s.flat_monthly_fee, act)) {
     await c.query(
       `update tenants
           set billing_credit = billing_credit - $2,
-              status = 'active',
+              status = 'active', suspended_reason = null,
               -- One month on top of whatever is left (from today if nothing is): their monthly
               -- statements are already being drawn and each one they pay adds a month. Only a
               -- first activation needs the longer cover.
@@ -354,7 +357,8 @@ async function activateIfPaid(c, tenantId) {
     `update tenants
         set billing_credit = billing_credit - $2,
             converted_at = now(),
-            status = case when status = 'suspended' then status else 'active' end,
+            status = case when status = 'suspended' and coalesce(suspended_reason, '') <> 'expired' then status else 'active' end,
+            suspended_reason = case when status = 'suspended' and coalesce(suspended_reason, '') <> 'expired' then suspended_reason else null end,
             -- Added ON TOP of whatever is left of the trial (or licence). The cover bought is at
             -- least ACTIVATION_DAYS and never short of the end of the month after next, counted
             -- from today: the first statement is for the first full month after activation and is
@@ -423,7 +427,7 @@ export async function settleAllFromCredit() {
 /** Everything the Licence & billing page shows for one tenant. */
 export async function billingSummary(tenantId) {
   const { rows: [t] } = await pool.query(
-    `select name, status, licence_ends, billing_ref, billing_credit, prepaid_months, converted_at, flat_monthly_fee, country,
+    `select name, status, suspended_reason, licence_ends, billing_ref, billing_credit, prepaid_months, converted_at, flat_monthly_fee, country,
             (licence_ends - current_date) as days_left,
             (licence_ends is not null and licence_ends < current_date) as licence_lapsed
        from tenants where id = $1`, [tenantId]);
@@ -444,7 +448,7 @@ export async function billingSummary(tenantId) {
   const gateway = country === 'KE' ? null : await platformLicenceGateway(country);
   const payWith = country === 'KE' ? (paybill ? 'mpesa' : null) : gateway?.provider ?? null;
   const lapsed = ['active', 'trial'].includes(t?.status) && !!t?.licence_lapsed;
-  const readOnly = t?.status === 'readonly' || lapsed;
+  const readOnly = t?.status === 'readonly' || (t?.status === 'suspended' && t?.suspended_reason === 'expired') || lapsed;
   const trialEnded = readOnly && !t?.converted_at;
   // A paying tenant locked out with no statement to pay reinstates with the activation fee.
   const reinstate = readOnly && !!t?.converted_at && owed === 0;

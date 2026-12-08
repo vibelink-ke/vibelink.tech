@@ -337,8 +337,8 @@ export default function Tenants() {
   const shown = (t) => {
     const end = t.licence_ends ? new Date(t.licence_ends).getTime() : null;
     if (t.subdomain === 'demo') return { key: 'demo', label: 'demo', why: 'the public demo account' };
-    if (t.status === 'suspended') return { key: 'suspended', label: 'suspended', why: 'switched off by you' };
-    if (t.status === 'readonly' || (['active', 'trial'].includes(t.status) && end != null && end < today0)) {
+    if (t.status === 'suspended' && t.suspended_reason !== 'expired') return { key: 'suspended', label: 'suspended', why: 'switched off by you' };
+    if (t.status === 'readonly' || t.status === 'suspended' || (['active', 'trial'].includes(t.status) && end != null && end < today0)) {
       const on = t.licence_ends ? ` ${new Date(t.licence_ends).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}` : '';
       return { key: 'suspended', label: 'suspended', why: `licence expired${on} · back on when paid` };
     }

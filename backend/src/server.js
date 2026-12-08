@@ -554,7 +554,7 @@ app.post('/api/auth/login', loginLimiter, wrap(async (req, res) => {
     ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
 
   const { rows: [acct] } = await pool.query(
-    `select st.*, t.status as tenant_status, t.subdomain from staff st
+    `select st.*, t.status as tenant_status, t.suspended_reason as tenant_suspended_reason, t.subdomain from staff st
      join tenants t on t.id = st.tenant_id
      where (lower(st.email) = lower($1) or lower(st.username) = lower($1))
        and ($2::uuid is null or st.tenant_id = $2)`,
@@ -571,7 +571,8 @@ app.post('/api/auth/login', loginLimiter, wrap(async (req, res) => {
   }
   if (!(await auth.verifyPassword(password, acct.password_hash)))
     return res.status(401).json({ error: 'That password is not correct.' });
-  if (acct.tenant_status === 'suspended')
+  // Suspended by the platform owner: no way in. Suspended because the licence expired: sign in, to reach the licence page and pay.
+  if (acct.tenant_status === 'suspended' && acct.tenant_suspended_reason !== 'expired')
     return res.status(402).json({ error: 'This account is suspended. Contact support@vibelink.co.ke.' });
   // The platform console (<root domain>/admin) is for the platform owner only: nobody else gets a session from it.
   if (req.body?.console && !acct.is_super_admin)
@@ -2878,7 +2879,9 @@ app.use(async (req, res, next) => {
   if (!req.tenant) req.tenant = await tenantByHost(req.hostname);
   if (!req.tenant && process.env.DEV_TENANT) req.tenant = await tenantByHost(process.env.DEV_TENANT);
   if (!req.tenant) return res.status(404).json({ error: 'unknown tenant' });
-  if (req.tenant.status === 'suspended') return res.status(402).json({ error: 'subscription suspended' });
+  // A full stop only when the platform owner suspended them. Suspended for an expired licence is the licence lock below:
+  // customers, hotspot visitors and RADIUS carry on, and staff reach the licence page.
+  if (req.tenant.status === 'suspended' && req.tenant.suspended_reason !== 'expired') return res.status(402).json({ error: 'subscription suspended' });
 
   /**
    * An expired licence locks staff out of the dashboard entirely.
@@ -2893,6 +2896,7 @@ app.use(async (req, res, next) => {
    * payment arriving is what lifts this. The platform owner is never locked out.
    */
   const licenceExpired = req.tenant.status === 'readonly'
+    || (req.tenant.status === 'suspended' && req.tenant.suspended_reason === 'expired')
     || (['active', 'trial'].includes(req.tenant.status) && req.tenant.licence_lapsed);
   if (licenceExpired && req.session && !req.session.is_super_admin
       && !LICENCE_OPEN.some((p) => req.path === p || req.path.startsWith(`${p}/`))) {
@@ -6887,7 +6891,7 @@ async function openRouter(ros, { host, port, login, body }) {
  */
 app.get('/api/licence', wrap(async (req, res) => {
   const { rows: [row] } = await pool.query(`
-    select t.status, t.licence_ends, t.converted_at, t.billing_credit, t.flat_monthly_fee,
+    select t.status, t.suspended_reason, t.licence_ends, t.converted_at, t.billing_credit, t.flat_monthly_fee,
            (t.licence_ends - current_date) as days_left,
            (t.licence_ends is not null and t.licence_ends < current_date) as lapsed,
            (select coalesce(sum(c.total), 0) from tenant_charges c
@@ -6896,7 +6900,8 @@ app.get('/api/licence', wrap(async (req, res) => {
 
   const daysLeft = row?.days_left == null ? null : Number(row.days_left);
   // Expired the day the date passes, not whenever the nightly job next runs.
-  const readOnly = row?.status === 'readonly' || (['active', 'trial'].includes(row?.status) && !!row?.lapsed);
+  const readOnly = row?.status === 'readonly' || (row?.status === 'suspended' && row?.suspended_reason === 'expired')
+    || (['active', 'trial'].includes(row?.status) && !!row?.lapsed);
   const trialEnded = readOnly && !row?.converted_at;
   const credit = Number(row?.billing_credit ?? 0);
   const { activationFeeFor } = await import('./country-prices.js');
@@ -15655,7 +15660,7 @@ app.get('/api/platform/revenue-overview', superAdminOnly, wrap(async (req, res) 
               (select c.total from tenant_charges c where c.tenant_id = t.id order by c.month desc limit 1), 0)), 0) as total,
             count(*)::int as n
        from tenants t
-      where t.status in ('active', 'readonly') and t.converted_at is not null and t.subdomain <> 'demo'
+      where (t.status in ('active', 'readonly') or (t.status = 'suspended' and t.suspended_reason = 'expired')) and t.converted_at is not null and t.subdomain <> 'demo'
         and t.deleted_at is null and t.id is distinct from $1::uuid`, [owner]);
 
   // The last closed month's billing by how each tenant is charged.
@@ -15788,6 +15793,13 @@ app.patch('/api/tenants/:id', superAdminOnly, wrap(async (req, res) => {
     [req.params.id, ...sets.map((k) => req.body[k])]);
   if (!t) return res.status(404).json({ error: 'not found' });
   if (sets.includes('licence_ends')) await holdLicenceDate(t.id);
+  // Suspended from here is the platform owner's own decision (a full stop the nightly job never lifts); any other status
+  // clears the reason. Expired-licence suspensions are made by that job, with reason 'expired'.
+  if (sets.includes('status')) {
+    const reason = t.status === 'suspended' ? 'manual' : null;
+    await pool.query('update tenants set suspended_reason=$2 where id=$1', [t.id, reason]).catch(() => {});
+    t.suspended_reason = reason;
+  }
   res.json(t);
 }));
 
@@ -15842,7 +15854,7 @@ app.post('/api/tenants/:id/licence', superAdminOnly, wrap(async (req, res) => {
   // Days back on the clock should restore access without waiting for anything.
   if (days > 0) {
     await pool.query(
-      "update tenants set status='active' where id=$1 and status in ('readonly','suspended')",
+      "update tenants set status='active', suspended_reason=null where id=$1 and status in ('readonly','suspended')",
       [t.id]);
     await holdLicenceDate(t.id);
   }

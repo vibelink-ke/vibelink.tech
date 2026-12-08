@@ -103,13 +103,13 @@ export function skyplanOpenRouter() {
       const m = /^Bearer\s+(\S+)$/i.exec(String(req.get('authorization') ?? ''));
       if (!m || !m[1].startsWith(KEY_PREFIX)) return res.status(401).json({ error: 'Send your API key as "Authorization: Bearer <key>".' });
       const { rows: [k] } = await pool.query(
-        `select k.id, k.name, k.can_write, k.tenant_id, t.name as tenant_name, t.status,
+        `select k.id, k.name, k.can_write, k.tenant_id, t.name as tenant_name, t.status, t.suspended_reason,
                 (t.licence_ends is not null and t.licence_ends < current_date) as lapsed
            from api_keys k join tenants t on t.id = k.tenant_id
           where k.key_hash = $1 and k.revoked_at is null`, [hashKey(m[1])]);
       if (!k) return res.status(401).json({ error: 'That API key is not valid, or it has been revoked.' });
-      if (k.status === 'suspended') return res.status(402).json({ error: 'This account is suspended.' });
-      if (k.status === 'readonly' || (['active', 'trial'].includes(k.status) && k.lapsed)) {
+      if (k.status === 'suspended' && k.suspended_reason !== 'expired') return res.status(402).json({ error: 'This account is suspended.' });
+      if (k.status === 'readonly' || k.status === 'suspended' || (['active', 'trial'].includes(k.status) && k.lapsed)) {
         return res.status(402).json({ error: 'This account\'s licence has expired.' });
       }
       req.apiKey = k;
