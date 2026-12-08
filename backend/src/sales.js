@@ -195,6 +195,30 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
     res.json({ ok: true });
   }));
 
+  // ── my sign-up link and commission statement ──────────────────────────────
+  /**
+   * The rep's own link to the online sign-up page (/join?rep=CODE). Someone who signs up through it is credited to the
+   * rep as their referrer (signup.js), so the lead appears in the rep's list and their first payment earns the rep's
+   * commission. The code is the start of the rep's referrer id, which is only ever matched inside this tenant.
+   */
+  app.get('/api/sales/link', use, wrap(async (req, res) => {
+    const referrerId = await ensureStaffReferrer(req.tenant.id, me(req), req.session.name, null);
+    const code = String(referrerId).replace(/-/g, '').slice(0, 8);
+    const s = await signupSettings(pool, req.tenant.id);
+    res.json({ code, url: `https://${req.hostname}/join?rep=${code}`, open: !!s.enabled, company: req.tenant.name ?? null });
+  }));
+
+  app.get('/api/sales/commissions', use, wrap(async (req, res) => {
+    const refs = await myReferrers(req);
+    const { rows } = await pool.query(
+      `select rc.id, rc.amount, rc.basis_amount, rc.status, rc.created_at, rc.paid_at, s.name, s.account_code
+         from referral_commissions rc left join subscribers s on s.id = rc.subscriber_id
+        where rc.tenant_id = $1 and rc.referrer_id = any($2::uuid[])
+        order by rc.created_at desc limit 300`, [req.tenant.id, refs]);
+    const sum = (st) => rows.filter((r) => !st || r.status === st).reduce((n, r) => n + Number(r.amount), 0);
+    res.json({ rows, owed: sum('owed'), paid: sum('paid'), total: sum(null), currency: String(req.tenant.currency ?? 'KES').trim() });
+  }));
+
   // ── installation follow-up ────────────────────────────────────────────────
   /**
    * A rep's won customers, for VIEW_DAYS from the day the lead was won: how the installation is going (the install

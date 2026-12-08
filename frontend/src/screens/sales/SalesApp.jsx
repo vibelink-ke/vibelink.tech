@@ -1,4 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import QRCode from 'qrcode';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { color, font, kes } from '../../theme/tokens';
 import { api } from '../../api/client';
@@ -31,6 +34,16 @@ const isDue = (l) => l.next_follow_up && new Date(l.next_follow_up) < new Date(D
 const inputStyle = { font: 'inherit', fontSize: 15, padding: '11px 12px', border: `1px solid ${color.line}`, borderRadius: 10, width: '100%', boxSizing: 'border-box', background: '#fff' };
 const label = { display: 'grid', gap: 5, fontSize: 13, fontWeight: 600, color: '#4a524c' };
 
+/** The packages message a rep sends: who we are, each home package with its speed and price, and the rep's sign-up link. */
+function pitchText({ company, plans, link, currency, to }) {
+  const lines = [`${to ? `Hi ${String(to).split(' ')[0]}, here` : 'Here'} are ${company || 'our'} home internet packages:`, ''];
+  for (const p of plans ?? []) lines.push(`• ${p.title}${p.mbps ? ` (${p.mbps} Mbps)` : ''}: ${currency ?? 'KES'} ${kes(p.price)} a month`);
+  if (link?.open && link.url) lines.push('', `Check your area and sign up here: ${link.url}`);
+  lines.push('', 'Reply here and I will help you get connected.');
+  return lines.join('\n');
+}
+const waText = (phone, text) => `${phone ? waOf(phone) : 'https://wa.me/'}?text=${encodeURIComponent(text)}`;
+
 function Bar({ value, of, tone = color.green }) {
   const pct = of > 0 ? Math.min(100, Math.round((value / of) * 100)) : 0;
   return (
@@ -50,7 +63,7 @@ function Stat({ big, small, tone }) {
 }
 
 // ── Today ───────────────────────────────────────────────────────────────────
-function Today({ me, leads, reload }) {
+function Today({ me, leads, reload, link, plans }) {
   const store = useStore();
   if (!me) return <div style={page}><div style={{ color: color.muted }}>Loading…</div></div>;
   const m = me.month;
@@ -86,7 +99,10 @@ function Today({ me, leads, reload }) {
           <span>Waiting to be paid</span><b style={{ color: color.amberInk }}>{me.currency} {kes(m.commission.owed)}</b>
         </div>
         <div style={{ fontSize: 12, color: color.muted }}>Earned when a customer you brought in makes their first payment.</div>
+        <NavLink to="/sales/commission" style={{ color: color.green, fontWeight: 600, fontSize: 13.5, textDecoration: 'none' }}>See every commission →</NavLink>
       </div>
+
+      <MyLink link={link} plans={plans} currency={me.currency} />
 
       <div style={panel}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -107,6 +123,124 @@ function Today({ me, leads, reload }) {
       </div>
       {me.role !== 'sales' && <Btn tone="quiet" href="/">Back to the office</Btn>}
       <Btn tone="quiet" onClick={() => store.signOut()}>Sign out</Btn>
+    </div>
+  );
+}
+
+/** The rep's own sign-up link: a QR code to scan at the door, copy, and share by WhatsApp with the packages. */
+function MyLink({ link, plans, currency }) {
+  const store = useStore();
+  const [qr, setQr] = useState(null);
+  useEffect(() => {
+    if (!link?.url) return;
+    QRCode.toDataURL(link.url, { margin: 1, width: 360 }).then(setQr).catch(() => setQr(null));
+  }, [link?.url]);
+  if (!link) return null;
+  if (!link.open) {
+    return (
+      <div style={panel}>
+        <div style={{ fontWeight: 700 }}>My sign-up link</div>
+        <div style={{ fontSize: 13.5, color: color.muted }}>Online sign-up is switched off. Ask the office to turn it on (Work → Online sign-up) and your own link appears here.</div>
+      </div>
+    );
+  }
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(link.url); store.toast('Link copied'); } catch { store.toast(link.url); }
+  };
+  return (
+    <div style={panel}>
+      <div style={{ fontWeight: 700 }}>My sign-up link</div>
+      <div style={{ fontSize: 13, color: color.muted }}>Anyone who signs up through it is yours: they appear in your leads and earn you commission.</div>
+      {qr && <img src={qr} alt="QR code of your sign-up link" style={{ width: 180, height: 180, alignSelf: 'center', borderRadius: 8 }} />}
+      <div style={{ fontSize: 12.5, fontFamily: font.mono, wordBreak: 'break-all', textAlign: 'center' }}>{link.url}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <Btn tone="quiet" onClick={copy}>Copy link</Btn>
+        <Btn href={waText(null, pitchText({ company: link.company, plans, link, currency }))}>Share packages</Btn>
+      </div>
+    </div>
+  );
+}
+
+/** The rep's leads and today's doors on a map, coloured by stage, with where they are now. */
+function LeadMap({ leads, here }) {
+  const box = useRef(null);
+  const navigate = useNavigate();
+  const [doors, setDoors] = useState([]);
+  useEffect(() => { api.salesVisits(1).then(setDoors).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!box.current) return undefined;
+    const map = L.map(box.current, { zoomControl: true, attributionControl: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    const colour = { new: '#6b736d', contacted: '#b7791f', won: '#1f8a4c', lost: '#c0392b' };
+    const pts = [];
+    for (const l of leads) {
+      if (l.lat == null || l.lng == null) continue;
+      const at = [Number(l.lat), Number(l.lng)];
+      pts.push(at);
+      L.circleMarker(at, { radius: 9, color: '#fff', weight: 2, fillColor: colour[l.status] ?? '#6b736d', fillOpacity: 0.95 })
+        .addTo(map).bindTooltip(`${l.name} · ${STAGE[l.status]?.[0] ?? l.status}`).on('click', () => navigate(`/sales/leads/${l.id}`));
+    }
+    for (const d of doors) {
+      const at = [Number(d.lat), Number(d.lng)];
+      pts.push(at);
+      L.circleMarker(at, { radius: 4, color: d.outcome === 'interested' || d.outcome === 'signed_up' ? '#1f8a4c' : '#9aa39d', weight: 1, fillOpacity: 0.7 })
+        .addTo(map).bindTooltip((OUTCOMES.find(([k]) => k === d.outcome) ?? [null, d.outcome])[1]);
+    }
+    if (here) {
+      L.circleMarker([here.lat, here.lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#2f5fb3', fillOpacity: 1 }).addTo(map).bindTooltip('You');
+      pts.push([here.lat, here.lng]);
+    }
+    if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 16 }); else map.setView([0.49, 35.74], 12);
+    return () => map.remove();
+  }, [leads, doors, here, navigate]);
+  return (
+    <div style={{ ...panel, padding: 0, overflow: 'hidden' }}>
+      <div ref={box} style={{ height: 'calc(100vh - 260px)', minHeight: 320 }} />
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, padding: '8px 12px', color: color.muted }}>
+        <span><b style={{ color: '#6b736d' }}>●</b> New</span><span><b style={{ color: '#b7791f' }}>●</b> Contacted</span>
+        <span><b style={{ color: '#1f8a4c' }}>●</b> Won</span><span><b style={{ color: '#c0392b' }}>●</b> Lost</span>
+        <span><b style={{ color: '#9aa39d' }}>•</b> Today's doors</span><span><b style={{ color: '#2f5fb3' }}>●</b> You</span>
+      </div>
+    </div>
+  );
+}
+
+/** Every commission the rep has earned: which customer, how much, owed or paid. */
+function Commission() {
+  const store = useStore();
+  const navigate = useNavigate();
+  const [d, setD] = useState(null);
+  useEffect(() => { api.salesCommissions().then(setD).catch((e) => store.toast(e.message)); }, [store]);
+  return (
+    <div style={page}>
+      <span onClick={() => navigate('/sales')} style={{ color: color.green, fontWeight: 600, cursor: 'pointer' }}>← Today</span>
+      <div style={{ fontSize: 19, fontWeight: 800 }}>My commission</div>
+      {!d && <div style={{ color: color.muted }}>Loading…</div>}
+      {d && (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <Stat big={`${d.currency} ${kes(d.owed)}`} small="waiting to be paid" tone={color.amberInk} />
+            <Stat big={`${d.currency} ${kes(d.paid)}`} small="paid to you" tone={color.green} />
+          </div>
+          <div style={{ ...panel, gap: 0 }}>
+            {d.rows.length === 0 && <div style={{ fontSize: 13.5, color: color.muted, padding: '4px 0' }}>Nothing yet. Commission is earned when a customer you brought in makes their first payment.</div>}
+            {d.rows.map((r) => (
+              <div key={r.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 0', borderTop: `1px solid ${color.line}` }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600 }}>{r.name ?? 'Customer'}{r.account_code ? ` · ${r.account_code}` : ''}</div>
+                  <div style={{ fontSize: 12.5, color: color.muted }}>
+                    {day(r.created_at)} · on a payment of {d.currency} {kes(r.basis_amount)}{r.paid_at ? ` · paid ${day(r.paid_at)}` : ''}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontWeight: 700 }}>{d.currency} {kes(r.amount)}</div>
+                  <Chip tone={r.status === 'paid' ? 'green' : 'amber'}>{r.status === 'paid' ? 'paid' : 'owed'}</Chip>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -135,8 +269,12 @@ function LeadRow({ l, here }) {
 function Leads({ leads, here }) {
   const [filter, setFilter] = useState('open');
   const [q, setQ] = useState('');
+  const [view, setView] = useState('list');   // list | map
+  const [nearest, setNearest] = useState(false);
+  const away = (l) => (here && l.lat != null ? distanceKm(here, { lat: Number(l.lat), lng: Number(l.lng) }) : Infinity);
   const shown = leads.filter((l) => (filter === 'open' ? ['new', 'contacted'].includes(l.status) : filter === 'due' ? isDue(l) : l.status === filter))
-    .filter((l) => !q || `${l.name} ${l.phone} ${l.address ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+    .filter((l) => !q || `${l.name} ${l.phone} ${l.address ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => (nearest ? away(a) - away(b) : 0));
   const count = (f) => leads.filter((l) => (f === 'open' ? ['new', 'contacted'].includes(l.status) : f === 'due' ? isDue(l) : l.status === f)).length;
   return (
     <div style={page}>
@@ -150,15 +288,29 @@ function Leads({ leads, here }) {
         ))}
       </div>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone or place" style={inputStyle} />
-      <div style={{ ...panel, gap: 0 }}>
-        {shown.length === 0 && <div style={{ fontSize: 13.5, color: color.muted, padding: '6px 0' }}>Nothing here.</div>}
-        {shown.map((l) => <LeadRow key={l.id} l={l} here={here} />)}
+      <div style={{ display: 'flex', gap: 8 }}>
+        {[['list', 'List'], ['map', 'Map']].map(([k, t]) => (
+          <button key={k} type="button" onClick={() => setView(k)}
+                  style={{ flex: 1, border: `1px solid ${view === k ? color.green : color.line}`, borderRadius: 10, padding: '8px 0', fontWeight: 600, background: view === k ? '#e2ebe5' : '#fff', color: view === k ? color.green : '#4a524c', cursor: 'pointer' }}>{t}</button>
+        ))}
+        {view === 'list' && (
+          <button type="button" onClick={() => setNearest((v) => !v)} disabled={!here} title={here ? '' : 'Waiting for your location'}
+                  style={{ flex: 1.3, border: `1px solid ${nearest ? color.green : color.line}`, borderRadius: 10, padding: '8px 0', fontWeight: 600, background: nearest ? '#e2ebe5' : '#fff', color: nearest ? color.green : '#4a524c', cursor: here ? 'pointer' : 'default', opacity: here ? 1 : 0.5 }}>
+            Nearest first
+          </button>
+        )}
       </div>
+      {view === 'map' ? <LeadMap leads={shown} here={here} /> : (
+        <div style={{ ...panel, gap: 0 }}>
+          {shown.length === 0 && <div style={{ fontSize: 13.5, color: color.muted, padding: '6px 0' }}>Nothing here.</div>}
+          {shown.map((l) => <LeadRow key={l.id} l={l} here={here} />)}
+        </div>
+      )}
     </div>
   );
 }
 
-function LeadDetail({ leads, plans, reload }) {
+function LeadDetail({ leads, plans, reload, link, currency }) {
   const { id } = useParams();
   const store = useStore();
   const navigate = useNavigate();
@@ -198,6 +350,9 @@ function LeadDetail({ leads, plans, reload }) {
           <Btn tone="quiet" href={waOf(l.phone)}>WhatsApp</Btn>
           {map && <Btn tone="quiet" href={map}>Directions</Btn>}
         </div>
+        {plans.length > 0 && (
+          <Btn tone="quiet" href={waText(l.phone, pitchText({ company: link?.company, plans, link, currency, to: l.name }))}>Send our packages on WhatsApp</Btn>
+        )}
       </div>
 
       {['new', 'contacted'].includes(l.status) && (
@@ -528,6 +683,8 @@ export default function SalesApp() {
   const [leads, setLeads] = useState([]);
   const [plans, setPlans] = useState([]);
   const [here, setHere] = useState(null);
+  const [link, setLink] = useState(null);
+  useEffect(() => { api.salesLink().then(setLink).catch(() => {}); }, []);
 
   const loadMe = useCallback(() => api.salesMe().then(setMe).catch(() => {}), []);
   const loadLeads = useCallback(() => api.salesLeads().then(setLeads).catch(() => {}), []);
@@ -565,9 +722,10 @@ export default function SalesApp() {
         {me && <span style={{ fontWeight: 500, fontSize: 13.5, opacity: 0.9 }}>{me.month.won} won · {me.month.added} leads</span>}
       </header>
       <Routes>
-        <Route path="/sales" element={<Today me={me} leads={leads} reload={reload} />} />
+        <Route path="/sales" element={<Today me={me} leads={leads} reload={reload} link={link} plans={plans} />} />
+        <Route path="/sales/commission" element={<Commission />} />
         <Route path="/sales/leads" element={<Leads leads={leads} here={here} />} />
-        <Route path="/sales/leads/:id" element={<LeadDetail leads={leads} plans={plans} reload={reload} />} />
+        <Route path="/sales/leads/:id" element={<LeadDetail leads={leads} plans={plans} reload={reload} link={link} currency={me?.currency} />} />
         <Route path="/sales/new" element={<NewLead reload={reload} />} />
         <Route path="/sales/doors" element={<Doors reloadMe={loadMe} />} />
         <Route path="/sales/installs" element={<Installs />} />

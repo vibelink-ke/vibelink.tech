@@ -142,6 +142,15 @@ export function registerSignup(app, { pool, tenantByHost, wrap, requirePermissio
       { url: '/work', title: 'New sign-up' }).catch(() => {});
     }
 
+    // Came through a sales rep's own link (/join?rep=CODE, from the sales app): credit the rep as the referrer, so it is
+    // their lead and the first payment earns their commission. A code that matches nobody in this company changes nothing.
+    const rep = String(req.body?.rep ?? '').toLowerCase();
+    if (/^[0-9a-f]{6,12}$/.test(rep)) {
+      const { rows: [r] } = await pool.query(
+        "select id, staff_id from referrers where tenant_id=$1 and replace(id::text, '-', '') like $2 || '%' limit 1", [t.id, rep]).catch(() => ({ rows: [] }));
+      if (r) await pool.query('update leads set referrer_id = coalesce(referrer_id, $2) where id=$1 and tenant_id=$3', [leadId, r.id, t.id]).catch(() => {});
+    }
+
     let checkoutId = null, payError = null;
     if (fee > 0 && req.body?.pay) {
       const payer = await msisdnFor(t.id, String(req.body?.payPhone ?? '') || phone);
@@ -292,6 +301,8 @@ export function joinPage({ company, currency = 'KES', fee = 0, note = '', suppor
 <script>
 (function () {
   var C = ${cfg};
+  // A sales rep's own link carries their code; it goes along with the request so the sign-up is credited to them.
+  var REP = (location.search.match(/[?&]rep=([0-9a-fA-F]{6,12})/) || [])[1] || null;
   var $ = function (id) { return document.getElementById(id); };
   var msg = function (el, kind, text) { el.innerHTML = ''; if (!text) return; var d = document.createElement('div'); d.className = kind; d.textContent = text; el.appendChild(d); };
   var money = function (n) { return C.cur + ' ' + Number(n).toLocaleString('en-KE'); };
@@ -358,7 +369,7 @@ export function joinPage({ company, currency = 'KES', fee = 0, note = '', suppor
     if (name.length < 2) return msg($('sendMsg'), 'err', 'Enter your name.');
     if (phone.replace(/[^0-9]/g, '').length < 9) return msg($('sendMsg'), 'err', 'Enter your phone number.');
     $('send').disabled = true; msg($('sendMsg'), 'ok', pay ? 'Sending the M-Pesa prompt…' : 'Sending…');
-    call('POST', '/join', { lat: pin.lat, lng: pin.lng, address: $('address').value, planId: chosen, name: name, phone: phone, pay: pay, payPhone: $('payPhone') ? $('payPhone').value : '' }).then(function (j) {
+    call('POST', '/join', { lat: pin.lat, lng: pin.lng, address: $('address').value, planId: chosen, name: name, phone: phone, pay: pay, payPhone: $('payPhone') ? $('payPhone').value : '', rep: REP }).then(function (j) {
       if (j.redirectUrl) { location.href = j.redirectUrl; return; }
       if (!pay || !j.checkoutId) { if (j.payError) msg($('sendMsg'), 'err', j.payError); return finish(j, false); }
       msg($('sendMsg'), 'ok', 'Check your phone and enter your M-Pesa PIN.');

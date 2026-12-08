@@ -447,6 +447,8 @@ export const api = {
   salesUpdateLead: (id, body) => patch(`/api/sales/leads/${id}`, body),
   salesVisits: (days = 1) => get(`/api/sales/visits?days=${days}`),
   salesLogVisit: (body) => post('/api/sales/visits', body),
+  salesLink: () => get('/api/sales/link'),
+  salesCommissions: () => get('/api/sales/commissions'),
   salesInstalls: () => get('/api/sales/installs'),
   salesInstallNote: (id, body) => post(`/api/sales/installs/${id}/note`, body),
   salesLeaderboard: () => get('/api/sales/leaderboard'),
