@@ -25,7 +25,8 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
   const team = requirePermission('sales.team');
   const me = (req) => req.session?.staff_id ?? null;
   const manages = async (req) => !!req.session?.is_super_admin || await hasPermission(req.tenant.id, req.session?.role, 'sales.team');
-  const tz = (req) => req.tenant?.timezone || 'Africa/Nairobi';
+  // Stored as e.g. 'Africa/Nairobi', sometimes with a label after it: only the zone name means anything to the database.
+  const tz = (req) => String(req.tenant?.timezone || 'Africa/Nairobi').split(' ')[0];
   // The start of this month in the tenant's own time, as a timestamp.
   const monthStart = (req) => pool.query("select date_trunc('month', now() at time zone $1) at time zone $1 as s", [tz(req)]).then((r) => r.rows[0].s);
 
