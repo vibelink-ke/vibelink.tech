@@ -803,6 +803,10 @@ export async function apply(conn, cfg, { previousUndo = null, revertMinutes = 5 
     }
     if (mode === 'balance') {
       for (const id of undo.fasttrack) await conn.write('/ip/firewall/filter/set', [`=.id=${id}`, '=disabled=yes']);
+      // A hotspot phone that has not logged in yet is left to the main table, as before load sharing. Hotspot turns its DNS and web
+      // requests towards the router itself after these rules have run, so a link mark would send them out of a link and the login page
+      // would never open. Once the phone logs in, its new connections are shared like everyone else's.
+      await m('hotspot login', ['=chain=prerouting', '=hotspot=from-client,!auth', '=action=accept']);
       // A connection that arrives from the internet on a link is answered on the same link.
       for (let i = 0; i < links.length; i++) {
         await m(`arrived on link ${i + 1}`, ['=chain=prerouting', `=in-interface=${links[i].iface}`, '=connection-state=new', '=connection-mark=no-mark',

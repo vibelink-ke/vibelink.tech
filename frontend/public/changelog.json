@@ -491,5 +491,12 @@
       "Sales app: new Installs tab. Reps follow each customer they won for 14 days: whether the install job is booked, the technician and date, when it is installed, the customer's account and service, and when the first payment (their commission) comes in. Their follow-up notes reach the office on the install job.",
       "Sales app: each rep has their own sign-up link and QR code (anyone who signs up through it becomes their lead and earns them commission), a Map of their leads and today's doors, Nearest first sorting, a ready-made WhatsApp message with your packages and prices, and a commission statement listing every commission owed and paid."
     ]
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Hotspot login with two internet links",
+    "items": [
+      "Internet links: on routers sharing two links, the hotspot login page pops up again for phones that are not logged in yet. Apply the setup again (Routers → Internet links → Check → Apply) on routers that already have it."
+    ]
   }
 ]
