@@ -969,7 +969,7 @@ export default function Tenants() {
             </p>
           ) : (
             <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 12.5, color: color.muted }}>
-              By default, charged a revenue share — a percentage of hotspot sales plus a rate per active PPPoE client, standard 3% / KES 16 —
+              By default, charged a revenue share — a percentage of hotspot sales plus a rate per active PPPoE client, standard 3% / KES 15 —
               or switch to the tiered flat fee (or set a fixed override) from Edit once onboarded.
             </p>
           )}
@@ -1110,7 +1110,7 @@ export default function Tenants() {
               <>
                 <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 12.5, color: color.muted }}>
                   Both charges are added together: a percentage of hotspot sales, plus a fixed amount for each active PPPoE client. Set one to 0
-                  if it should not apply. KES 100,000 of hotspot sales at 3% and 300 active clients at KES 16 is KES 3,000 + KES 4,800 = KES 7,800.
+                  if it should not apply. KES 100,000 of hotspot sales at 3% and 300 active clients at KES 15 is KES 3,000 + KES 4,500 = KES 7,500.
                 </p>
                 <Field label="Hotspot commission (%)" hint="Of their hotspot sales, billed monthly. Standard is 3.">
                   <Input type="number" step="0.1" min="0" max="100" value={editing.hotspot_commission_pct} onChange={(e) => setEditing((s) => ({ ...s, hotspot_commission_pct: e.target.value }))} />

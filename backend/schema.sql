@@ -2586,9 +2586,9 @@ alter table hotspot_settings alter column multi_device set default true;
 -- ─────────────── platform fees, settlement schedule, collection on by default ───────────────
 -- What a tenant is charged each month, per tenant so the platform owner can set
 -- their own rate: a percentage of the tenant's hotspot revenue and a fixed
--- amount per active PPPoE client. Defaults are 3% and KES 16.
+-- amount per active PPPoE client. Defaults are 3% and KES 15.
 alter table tenants add column if not exists hotspot_commission_pct numeric(5,2) not null default 3;
-alter table tenants add column if not exists pppoe_client_rate numeric(8,2) not null default 16;
+alter table tenants add column if not exists pppoe_client_rate numeric(8,2) not null default 15;
 
 -- How often collected money is paid out to the tenant. Payouts are always the
 -- full amount collected — nothing is deducted for commission; the fees above

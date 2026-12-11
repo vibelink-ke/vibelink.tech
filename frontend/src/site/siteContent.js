@@ -66,10 +66,10 @@ export const SITE_DEFAULTS = {
   pricing: {
     title: 'Simple, transparent pricing',
     subtitle: 'Pick how you are billed, and ask us to change it any time. Nothing is charged until the 5th of the month after you register, then a one-off KES 500 activation and the monthly fee below.',
-    pppoeRate: 16,
+    pppoeRate: 15,
     hotspotPercent: 3,
     usageCards: [
-      { big: 'KES 16', title: 'per active PPPoE customer, each month', text: 'Only customers active that month count. A suspended customer does not.' },
+      { big: 'KES 15', title: 'per active PPPoE customer, each month', text: 'Only customers active that month count. A suspended customer does not.' },
       { big: '3%', title: 'of your hotspot sales', text: 'Taken from the vouchers you sell that month. Nothing in a month with no sales.' },
       { big: 'KES 500', title: 'one-off activation', text: 'Paid once, when your free period ends. No contract and no card; leave whenever you like.' },
     ],

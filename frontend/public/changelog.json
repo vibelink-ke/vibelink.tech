@@ -496,7 +496,8 @@
     "date": "2026-12-11",
     "title": "Hotspot login with two internet links",
     "items": [
-      "Internet links: on routers sharing two links, the hotspot login page pops up again for phones that are not logged in yet. Apply the setup again (Routers → Internet links → Check → Apply) on routers that already have it."
+      "Internet links: on routers sharing two links, the hotspot login page pops up again for phones that are not logged in yet. Apply the setup again (Routers → Internet links → Check → Apply) on routers that already have it.",
+      "PPPoE licence price is now KES 15 per active customer a month (was 16)."
     ]
   }
 ]

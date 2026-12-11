@@ -120,7 +120,7 @@ const BILLABLE = `
  * Two billing modes live side by side, chosen per tenant (tenants.billing_mode):
  *   - 'revenue': a percentage of the tenant's own HOTSPOT revenue (hotspot_commission_pct)
  *     plus a fixed amount per ACTIVE PPPoE client (pppoe_client_rate) — the original model,
- *     both rates editable per tenant, defaulting to 3% and KES 16.
+ *     both rates editable per tenant, defaulting to 3% and KES 15.
  *   - 'tiered': a flat fee tiered on total revenue (hotspot + PPPoE payments combined) —
  *     under KES 10,000 pays 1,000, 10,001-20,000 pays 2,000, over 20,000 pays 3,000.
  * flat_monthly_fee, when set, overrides either mode with a fixed amount — nothing to do

@@ -4,7 +4,7 @@ import { COUNTRIES } from './phone.js';
 /**
  * What the platform charges an ISP for its licence, per country and in that country's own currency.
  *
- * Kenya's figures are the long-standing ones (KES 16 per active PPPoE customer, 3% of hotspot sales, tiers of
+ * Kenya's figures are the long-standing ones (KES 15 per active PPPoE customer, 3% of hotspot sales, tiers of
  * 1,000 / 2,000 / 3,000 on under 10,000 / up to 20,000 / over 20,000 collected, KES 500 activation). Every other
  * country uses its own row in platform_country_prices once the platform owner saves one (admin console → Licence
  * pricing); until then it falls back to the same numbers read in its own currency, and the console flags it as unset.
@@ -13,7 +13,7 @@ import { COUNTRIES } from './phone.js';
  */
 
 const kenya = () => ({
-  pppoeRate: 16, hotspotPct: 3,
+  pppoeRate: 15, hotspotPct: 3,
   tier1UpTo: 10000, tier1Fee: 1000, tier2UpTo: 20000, tier2Fee: 2000, tier3Fee: 3000,
   activation: Number(process.env.TENANT_ACTIVATION_FEE ?? 500),
 });
