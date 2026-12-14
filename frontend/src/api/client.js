@@ -370,6 +370,7 @@ export const api = {
   profitLoss: (months) => get(`/api/reports/profit-loss?months=${months ?? 6}`),
 
   // ── HR & payroll ──
+  myIdCard: () => get('/api/me/id-card'),
   myStaffDocs: () => get('/api/staff-docs/mine'),
   readStaffDoc: (id) => get(`/api/staff-docs/${id}/read`),
   signStaffDoc: (id, body) => post(`/api/staff-docs/${id}/sign`, body),

@@ -14179,6 +14179,23 @@ app.get('/api/staff', wrap(async (req, res) => {
  * loading the whole staff list never has to carry every photo along with
  * it just to render names in a table.
  */
+/** The signed-in staff member's own ID card (MyStaffId in the office, field and sales apps). Same fields as below, plus whether it is valid. */
+app.get('/api/me/id-card', requirePermission('staff.own_id'), wrap(async (req, res) => {
+  if (!req.session?.staff_id) return res.status(404).json({ error: 'No staff ID for this login' });
+  const { rows: [s] } = await pool.query(
+    `select s.name, s.role, s.photo_data, s.verification_token, coalesce(hr.employment_status, 'active') as employment_status,
+            hr.employee_no, hr.hired_at, hr.badge_expires_at
+       from staff s left join hr_profiles hr on hr.staff_id = s.id
+      where s.id=$1 and s.tenant_id=$2`, [req.session.staff_id, req.tenant.id]);
+  if (!s) return res.status(404).json({ error: 'not found' });
+  const root = (process.env.ROOT_DOMAIN ?? 'vibelink.tech').toLowerCase();
+  res.json({
+    name: s.name, role: s.role, photoData: s.photo_data, company: req.tenant.name, companyPhone: req.tenant.support_phone,
+    employeeNo: s.employee_no, issuedAt: s.hired_at, expiresAt: s.badge_expires_at, active: s.employment_status === 'active',
+    verifyUrl: `https://${req.tenant.subdomain}.${root}/verify-staff/${s.verification_token}`,
+  });
+}));
+
 app.get('/api/staff/:id/id-card', requirePermission('staff.view'), wrap(async (req, res) => {
   const { rows: [s] } = await pool.query(
     `select s.name, s.role, s.phone, s.photo_data, s.verification_token,

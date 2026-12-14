@@ -70,6 +70,7 @@ export const NAV_SECTIONS = [
       { to: '/attendance', label: 'Attendance', perm: 'attendance.view' },
       { to: '/leave', label: 'Leave', perm: 'leave.request' },
       { to: '/documents', label: 'Documents', perm: 'documents.sign' },
+      { to: '/my-id', label: 'My staff ID', perm: 'staff.own_id' },
       { to: '/hr', label: 'HR & payroll' },
     ],
   },
