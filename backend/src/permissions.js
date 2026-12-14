@@ -223,6 +223,8 @@ export const DEFAULT_PERMISSIONS = {
   'attendance.manage': { owner: true, cashier: false, technician: false, support: false, sales: false },
   'leave.request': { owner: true, cashier: true,  technician: true,  support: true,  sales: true },
   'leave.approve': { owner: true, cashier: false, technician: false, support: false, sales: false },
+  'documents.sign':   { owner: true, cashier: true,  technician: true,  support: true,  sales: true },
+  'documents.manage': { owner: true, cashier: false, technician: false, support: false, sales: false },
   'hr.view': { owner: true, cashier: false, technician: false, support: false, sales: false },
   'hr.edit': { owner: true, cashier: false, technician: false, support: false, sales: false },
   // Drafting a payroll run (who's on it, salary/commission/bonus lines) is
@@ -359,6 +361,8 @@ export const PERMISSION_META = [
   { key: 'attendance.manage', page: 'Attendance', action: 'Correct attendance records and set start times' },
   { key: 'leave.request', page: 'Leave', action: 'Ask for leave and see own balance' },
   { key: 'leave.approve', page: 'Leave', action: "Approve or decline the team's leave" },
+  { key: 'documents.sign', page: 'Documents', action: 'Read and sign staff documents, and download own signed copies' },
+  { key: 'documents.manage', page: 'Documents', action: "Write staff documents and contracts, and see everyone's signatures" },
   { key: 'hr.view', page: 'HR', action: 'View staff pay/employment details' },
   { key: 'hr.edit', page: 'HR', action: 'Edit staff pay/employment details' },
   { key: 'payroll.create',  page: 'HR', action: 'Draft a payroll run' },

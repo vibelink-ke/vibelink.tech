@@ -20,6 +20,7 @@ function StaffPay() {
     payoutMethod: r.payout_method ?? 'manual', payoutPhone: r.payout_phone ?? '', employmentStatus: r.employment_status ?? 'active',
     employeeNo: r.employee_no ?? '', hiredAt: r.hired_at ? String(r.hired_at).slice(0, 10) : '',
     badgeExpiresAt: r.badge_expires_at ? String(r.badge_expires_at).slice(0, 10) : '',
+    contractEndsAt: r.contract_ends_at ? String(r.contract_ends_at).slice(0, 10) : '',
   });
 
   const [genBusy, setGenBusy] = useState(false);
@@ -43,6 +44,7 @@ function StaffPay() {
         payoutMethod: editing.payoutMethod, payoutPhone: editing.payoutPhone || null, employmentStatus: editing.employmentStatus,
         employeeNo: editing.employeeNo.trim() || null, hiredAt: editing.hiredAt || null,
         badgeExpiresAt: editing.badgeExpiresAt || null,
+        contractEndsAt: editing.contractEndsAt || '',
       });
       await load();
       store.toast('Saved');
@@ -126,7 +128,10 @@ function StaffPay() {
                 <Input value={editing.payoutPhone} onChange={(e) => setEditing((s) => ({ ...s, payoutPhone: e.target.value }))} placeholder="07xx xxx xxx" />
               </Field>
             )}
-            <Field label="Employment status">
+            <Field label="Contract ends" hint="After this day they can no longer sign in. Empty for an open-ended contract.">
+              <Input type="date" value={editing.contractEndsAt} onChange={(e) => setEditing((s) => ({ ...s, contractEndsAt: e.target.value }))} />
+            </Field>
+            <Field label="Employment status" hint="Suspended or terminated staff are signed out at once and cannot sign in.">
               <Select
                 value={editing.employmentStatus}
                 onChange={(e) => setEditing((s) => ({ ...s, employmentStatus: e.target.value }))}

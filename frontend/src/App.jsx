@@ -77,6 +77,7 @@ const Staff = lazy(() => import('./screens/Staff'));
 const Hr = lazy(() => import('./screens/Hr'));
 const AttendancePage = lazy(() => import('./screens/AttendancePage'));
 const Leave = lazy(() => import('./screens/Leave'));
+const StaffDocuments = lazy(() => import('./screens/StaffDocuments'));
 const FieldApp = lazy(() => import('./screens/field/FieldApp'));
 const SalesApp = lazy(() => import('./screens/sales/SalesApp'));
 const FieldTeam = lazy(() => import('./screens/FieldTeam'));
@@ -379,6 +380,7 @@ export default function App() {
             <Route path="/hr" element={<Hr />} />
             <Route path="/attendance" element={<AttendancePage />} />
             <Route path="/leave" element={<Leave />} />
+            <Route path="/documents" element={<StaffDocuments />} />
 
             <Route path="/tenants" element={<Tenants />} />
             <Route path="/saas-revenue" element={<SaasRevenue />} />

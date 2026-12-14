@@ -27,6 +27,11 @@ async function request(method, path, body) {
     // The licence expired while the tab was open: tell the app so it can lock, rather
     // than waiting for the next sign-in to find out.
     if (res.status === 402 && parsed?.licenceExpired) window.dispatchEvent(new Event('vibelink:licence-expired'));
+    // HR suspended this person, or their contract ended: the server has ended the session. Back to sign-in, with why.
+    if (res.status === 401 && parsed?.accessBlocked) {
+      try { sessionStorage.setItem('vibelink:blocked', parsed.error); } catch { /* private mode */ }
+      window.location.assign('/');
+    }
     throw new ApiError(res.status, parsed ?? text, path);
   }
   return parsed;
@@ -365,6 +370,15 @@ export const api = {
   profitLoss: (months) => get(`/api/reports/profit-loss?months=${months ?? 6}`),
 
   // ── HR & payroll ──
+  myStaffDocs: () => get('/api/staff-docs/mine'),
+  readStaffDoc: (id) => get(`/api/staff-docs/${id}/read`),
+  signStaffDoc: (id, body) => post(`/api/staff-docs/${id}/sign`, body),
+  staffSignature: (id) => get(`/api/staff-docs/signatures/${id}`),
+  staffDocs: () => get('/api/staff-docs'),
+  createStaffDoc: (body) => post('/api/staff-docs', body),
+  updateStaffDoc: (id, body) => put(`/api/staff-docs/${id}`, body),
+  deleteStaffDoc: (id) => del(`/api/staff-docs/${id}`),
+  staffDocStatus: (id) => get(`/api/staff-docs/${id}/status`),
   leaveMine: () => get('/api/leave/me'),
   leaveColleagues: () => get('/api/leave/colleagues'),
   requestLeave: (body) => post('/api/leave', body),

@@ -41,6 +41,7 @@ import { registerField } from './field.js';
 import { registerSales } from './sales.js';
 import { registerAttendance } from './attendance.js';
 import { registerLeave } from './leave.js';
+import { registerStaffDocs } from './staff-docs.js';
 import { msisdnFor, badNumberMessage, forgetTenantCountry, COUNTRIES } from './phone.js';
 import axios from 'axios';
 
@@ -351,7 +352,7 @@ const wrap = (fn) => (req, res) =>
   Promise.resolve(fn(req, res)).catch((e) => {
     const msg = describe(e);
     console.error(req.method, req.path, '→', msg);
-    if (!res.headersSent) res.status(500).json({ error: msg });
+    if (!res.headersSent) res.status(e?.httpStatus ?? 500).json({ error: msg });
   });
 
 /**
@@ -493,6 +494,12 @@ app.post('/api/platform-sms/buy-credits', wrap(async (req, res) => {
 
 app.get('/api/auth/session', wrap(async (req, res) => {
   const s = await auth.readSession(auth.sessionToken(req));
+  const sessionBlocked = s ? auth.accessBlock(s) : null;
+  if (sessionBlocked) {
+    await auth.destroySession(s.token).catch(() => {});
+    auth.clearSessionCookie(res);
+    return res.json(null);
+  }
   res.json(s ? await auth.publicSession(s) : null);
 }));
 
@@ -2872,6 +2879,12 @@ app.use('/api/open', skyplanOpenRouter());
 app.use(async (req, res, next) => {
   const session = await auth.readSession(auth.sessionToken(req));
   if (session) {
+    const blocked = auth.accessBlock(session);
+    if (blocked) {
+      await auth.destroySession(session.token).catch(() => {});
+      auth.clearSessionCookie(res);
+      return res.status(401).json({ error: blocked, accessBlocked: true });
+    }
     req.session = session;
     const { rows: [t] } = await pool.query(
       'select *, (licence_ends is not null and licence_ends < current_date) as licence_lapsed from tenants where id=$1',
@@ -2980,6 +2993,8 @@ registerSales(app, { pool, requirePermission, hasPermission, wrap, ensureStaffRe
 const attendance = registerAttendance(app, { requirePermission, hasPermission, wrap });
 // Leave requests, balances and approvals (leave.js).
 registerLeave(app, { requirePermission, hasPermission, wrap });
+// Staff documents signed electronically: the policy, contracts (staff-docs.js).
+registerStaffDocs(app, { requirePermission, hasPermission, wrap });
 registerField(app, {
   pool, requirePermission, hasPermission, wrap, ensureStaffReferrer, refreshNetwork,
   radius: { disconnectSubscriberSession: async (...a) => (await import('./radius.js')).disconnectSubscriberSession(...a) },
@@ -5910,7 +5925,7 @@ app.get('/api/hr/profiles', requirePermission('hr.view'), wrap(async (req, res) 
   const { rows } = await pool.query(
     `select s.id as staff_id, s.name, s.phone, s.role,
             hp.employee_no, hp.base_salary, hp.salary_frequency, hp.payout_method,
-            hp.payout_phone, hp.employment_status, hp.hired_at, hp.badge_expires_at
+            hp.payout_phone, hp.employment_status, hp.hired_at, hp.badge_expires_at, hp.contract_ends_at
        from staff s
        left join hr_profiles hp on hp.staff_id = s.id
       where s.tenant_id=$1 and s.role <> 'platform_admin'
@@ -5936,7 +5951,8 @@ app.get('/api/hr/profiles/new-employee-no', requirePermission('hr.edit'), wrap(a
 }));
 
 app.put('/api/hr/profiles/:staffId', requirePermission('hr.edit'), wrap(async (req, res) => {
-  const { employeeNo, baseSalary, salaryFrequency, payoutMethod, payoutPhone, employmentStatus, hiredAt, badgeExpiresAt } = req.body ?? {};
+  const { employeeNo, baseSalary, salaryFrequency, payoutMethod, payoutPhone, employmentStatus, hiredAt, badgeExpiresAt, contractEndsAt } = req.body ?? {};
+  if (contractEndsAt && !/^\d{4}-\d{2}-\d{2}$/.test(String(contractEndsAt))) return res.status(400).json({ error: 'The contract end date must be a date.' });
   const { rowCount: exists } = await pool.query(
     'select 1 from staff where id=$1 and tenant_id=$2', [req.params.staffId, req.tenant.id]);
   if (!exists) return res.status(404).json({ error: 'No such staff member' });
@@ -5963,6 +5979,14 @@ app.put('/api/hr/profiles/:staffId', requirePermission('hr.edit'), wrap(async (r
     [req.params.staffId, req.tenant.id, employeeNo ?? null, baseSalary != null ? Number(baseSalary) : null,
      salaryFrequency ?? null, payoutMethod ?? null, payoutPhone ?? null, employmentStatus ?? null, hiredAt ?? null,
      badgeExpiresAt ?? null]);
+  // The contract's last day can also be cleared (an open-ended contract), so it is set on its own, not coalesced.
+  if (contractEndsAt !== undefined) {
+    await pool.query('update hr_profiles set contract_ends_at=$2 where staff_id=$1', [req.params.staffId, contractEndsAt || null]);
+    hp.contract_ends_at = contractEndsAt || null;
+  }
+  if (employmentStatus && employmentStatus !== 'active') {
+    await pool.query('delete from admin_sessions where staff_id=$1', [req.params.staffId]);
+  }
   res.json(hp);
 }));
 

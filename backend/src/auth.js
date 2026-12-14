@@ -36,7 +36,31 @@ export async function verifyPassword(plain, stored) {
 
 /* ── sessions ─────────────────────────────────────────────── */
 
+/**
+ * Whether this staff member may use their account at all: not when HR marks them suspended or terminated, or their
+ * contract's last day has passed. The owner (the account holder) and the platform owner are never shut out this way.
+ * Returns the reason to show, or null.
+ */
+export function accessBlock(row) {
+  if (!row || row.is_super_admin || row.role === 'owner') return null;
+  if (row.employment_status === 'suspended') return 'Your account is suspended. Speak to your manager.';
+  if (row.employment_status === 'terminated') return 'Your employment has ended, so this account is closed.';
+  if (row.contract_ended) return `Your contract ended on ${String(row.contract_ends_at).slice(0, 10)}, so this account is closed. Speak to your manager if it is being renewed.`;
+  return null;
+}
+
+export async function staffAccessBlock(staffId) {
+  const { rows: [r] } = await pool.query(
+    `select st.role, st.is_super_admin, h.employment_status, h.contract_ends_at::text as contract_ends_at,
+            (h.contract_ends_at is not null and h.contract_ends_at < (now() at time zone 'Africa/Nairobi')::date) as contract_ended
+       from staff st left join hr_profiles h on h.staff_id = st.id where st.id = $1`, [staffId]);
+  return accessBlock(r);
+}
+
 export async function createSession(staffId, tenantId, { remember = true } = {}) {
+  // Every way of signing in (password, code, fingerprint, magic link) ends here, so this is the one gate.
+  const blocked = await staffAccessBlock(staffId);
+  if (blocked) throw Object.assign(new Error(blocked), { status: 403, httpStatus: 403 });
   const token = crypto.randomBytes(32).toString('base64url');
   const ms = remember ? SESSION_DAYS * 864e5 : SHORT_SESSION_HOURS * 36e5;
   const expiresAt = new Date(Date.now() + ms);
@@ -52,6 +76,8 @@ export async function readSession(token) {
   const { rows: [row] } = await pool.query(
     `select s.token, s.tenant_id, st.id as staff_id, st.name, st.email, st.username,
             st.role, st.is_super_admin,
+            h.employment_status, h.contract_ends_at::text as contract_ends_at,
+            (h.contract_ends_at is not null and h.contract_ends_at < (now() at time zone 'Africa/Nairobi')::date) as contract_ended,
             t.name as company, t.subdomain, t.status as tenant_status, t.suspended_reason as tenant_suspended_reason,
             (t.licence_ends is not null and t.licence_ends < current_date) as licence_lapsed,
             t.platform_collect_enabled, t.settlement_method, t.settlement_frequency, t.settlement_time, t.settlement_phone,
@@ -59,6 +85,7 @@ export async function readSession(token) {
      from admin_sessions s
      join staff st on st.id = s.staff_id
      join tenants t on t.id = s.tenant_id
+     left join hr_profiles h on h.staff_id = st.id
      where s.token = $1 and s.expires_at > now()`,
     [token]
   );

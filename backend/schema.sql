@@ -4029,3 +4029,39 @@ create table if not exists leave_requests (
 );
 create index if not exists leave_requests_tenant_idx on leave_requests (tenant_id, status, start_date);
 create index if not exists leave_requests_staff_idx on leave_requests (staff_id, start_date);
+
+-- A contract's last day (HR): after it, the staff member cannot sign in (auth.js accessBlock). Suspended and terminated
+-- staff are refused the same way.
+alter table hr_profiles add column if not exists contract_ends_at date;
+
+-- Staff documents signed electronically (staff-docs.js): the staff policy, employment contracts.
+create table if not exists staff_documents (
+  id          uuid primary key default gen_random_uuid(),
+  tenant_id   uuid not null references tenants on delete cascade,
+  title       text not null,
+  body        text not null,
+  version     int not null default 1,
+  required    boolean not null default true,
+  staff_id    uuid references staff on delete cascade,   -- null = everyone; set = one person's (a contract)
+  active      boolean not null default true,
+  created_by  uuid references staff on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists staff_documents_tenant_idx on staff_documents (tenant_id, active);
+create table if not exists staff_signatures (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants on delete cascade,
+  document_id   uuid not null references staff_documents on delete cascade,
+  staff_id      uuid not null references staff on delete cascade,
+  version       int not null,
+  title         text not null,
+  body_snapshot text not null,
+  signed_name   text not null,
+  signature     text not null,
+  signed_at     timestamptz not null,
+  ip            text,
+  user_agent    text,
+  fingerprint   text not null
+);
+create index if not exists staff_signatures_doc_idx on staff_signatures (document_id, staff_id, signed_at desc);

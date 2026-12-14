@@ -109,7 +109,10 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
   // across two portals they then have to reconcile by hand.
   const [mode, setMode] = useState(only ?? 'login');
   const [f, setF] = useState(BLANK);
-  const [error, setError] = useState('');
+  // Signed out because HR suspended the account or the contract ended (client.js): say so once.
+  const [error, setError] = useState(() => {
+    try { const m = sessionStorage.getItem('vibelink:blocked'); if (m) sessionStorage.removeItem('vibelink:blocked'); return m ?? ''; } catch { return ''; }
+  });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   // Set when the password was right but the account also wants a code from its authenticator app.

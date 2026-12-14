@@ -189,6 +189,28 @@ function ClockChip() {
   );
 }
 
+/** "2 to sign": staff documents (the policy, a contract) waiting for this person's signature. */
+function DocsChip() {
+  const store = useStore();
+  const navigate = useNavigate();
+  const [n, setN] = useState(0);
+  const allowed = !!store.session?.perms?.['documents.sign'] && !store.session?.superAdmin;
+  useEffect(() => {
+    if (!allowed) return undefined;
+    const load = () => api.myStaffDocs().then((rows) => setN(rows.filter((r) => r.needsSigning && r.required).length)).catch(() => {});
+    load();
+    const t = setInterval(load, 300000);
+    window.addEventListener('vibelink:docs-changed', load);
+    return () => { clearInterval(t); window.removeEventListener('vibelink:docs-changed', load); };
+  }, [allowed]);
+  if (!allowed || !n) return null;
+  return (
+    <div onClick={() => navigate('/documents')} title="Documents waiting for your signature" style={{ ...chip, background: color.amberBg, borderColor: color.amber, fontWeight: 600, color: color.amberInk }}>
+      ✍ {n} to sign
+    </div>
+  );
+}
+
 export default function Topbar() {
   const store = useStore();
   const isMobile = useMediaQuery('(max-width: 900px)');
@@ -347,6 +369,7 @@ export default function Topbar() {
         );
       })()}
 
+      <DocsChip />
       <ClockChip />
 
       <div style={{ ...chip, background: '#fff', fontWeight: 500 }} onClick={() => store.setDark(!store.dark)}>
