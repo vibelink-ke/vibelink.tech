@@ -110,6 +110,35 @@ export function clockGuard() {
   };
 }
 
+/**
+ * Contracts running out: the admins are told 30, 14, 7, 3 and 1 day(s) before a contract's last day, and on the day,
+ * by notification and one SMS to the alert phone (or the owner). Runs once each morning from jobs.js.
+ */
+export async function contractReminders() {
+  const { rows } = await pool.query(
+    `select h.tenant_id, h.staff_id, st.name, h.contract_ends_at::text as ends,
+            (h.contract_ends_at - (now() at time zone coalesce(split_part(t.timezone, ' ', 1), 'Africa/Nairobi'))::date) as left_days
+       from hr_profiles h join staff st on st.id = h.staff_id join tenants t on t.id = h.tenant_id
+      where h.contract_ends_at is not null and coalesce(h.employment_status, 'active') = 'active'`);
+  const { send } = await import('./sms.js');
+  const push = await import('./push.js');
+  for (const r of rows) {
+    const d = Number(r.left_days);
+    if (![30, 14, 7, 3, 1, 0].includes(d)) continue;
+    const body = d === 0
+      ? `${r.name}'s contract ends today (${r.ends}). From tomorrow they cannot sign in unless HR extends it.`
+      : `${r.name}'s contract ends in ${d} day${d === 1 ? '' : 's'} (${r.ends}). Renew it in HR & payroll, or they lose access after that day.`;
+    try {
+      const { rows: admins } = await pool.query("select id from staff where tenant_id=$1 and role in ('owner','manager')", [r.tenant_id]);
+      for (const a of admins) await push.sendPush(r.tenant_id, { title: 'Contract ending', body, url: '/attendance', staffId: a.id }).catch(() => {});
+      const { rows: [pick] } = await pool.query(
+        `select coalesce((select nullif(alert_phone,'') from app_settings where tenant_id=$1),
+                         (select phone from staff where tenant_id=$1 and role='owner' and phone is not null limit 1)) as phone`, [r.tenant_id]);
+      if (pick?.phone) await send(r.tenant_id, pick.phone, 'custom', { body });
+    } catch (e) { console.error('contract reminder failed', r.tenant_id, e.message); }
+  }
+}
+
 export async function stampLate(tenant, staffId, role) {
   const tz = tzOf(tenant);
   const s = await attendanceSettings(tenant.id);
@@ -255,6 +284,26 @@ export function registerAttendance(app, { requirePermission, hasPermission, wrap
       x.leaveDays = l?.n ?? 0;
       x.onLeave = !!l?.on_leave_now;
       x.daysMissed = Math.max(0, x.daysMissed - x.leaveDays);
+    }
+    const { rows: info } = await pool.query(
+      `select st.id, coalesce(h.employment_status, 'active') as employment_status, h.contract_ends_at::text as contract_ends_at,
+              (h.contract_ends_at - (now() at time zone $2)::date) as contract_days_left,
+              (select max(l.end_date)::text from leave_requests l where l.staff_id = st.id and l.status = 'approved'
+                and (now() at time zone $2)::date between l.start_date and l.end_date) as on_leave_until,
+              (select min(l.start_date)::text from leave_requests l where l.staff_id = st.id and l.status = 'approved'
+                and l.start_date > (now() at time zone $2)::date) as next_leave,
+              (select count(*)::int from leave_requests l where l.staff_id = st.id and l.status = 'pending') as leave_waiting
+         from staff st left join hr_profiles h on h.staff_id = st.id where st.tenant_id = $1`, [req.tenant.id, tz]).catch(() => ({ rows: [] }));
+    const byId = new Map(info.map((r) => [r.id, r]));
+    for (const x of summary) {
+      const i = byId.get(x.staffId);
+      if (!i) continue;
+      x.employmentStatus = i.employment_status;
+      x.contractEndsAt = i.contract_ends_at;
+      x.contractDaysLeft = i.contract_days_left === null ? null : Number(i.contract_days_left);
+      x.onLeaveUntil = i.on_leave_until;
+      x.nextLeave = i.next_leave;
+      x.leaveWaiting = i.leave_waiting ?? 0;
     }
     res.json({ from, to, workingDays: wd.n, settings: s, summary, records: rows });
   }));

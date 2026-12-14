@@ -8,6 +8,7 @@ import { api } from '../../api/client';
 import { useStore } from '../../state/store';
 import Toast from '../../app/Toast';
 import { Btn, Chip, distanceKm, getAccuratePosition, mapsLink, page, panel, prettyKm, timeAgo } from '../field/fieldKit';
+import LeaveCard from '../leave/LeaveCard';
 
 /**
  * The sales team app: the same site, installed on a rep's phone (/manifest-sales.json), on its own narrow API
@@ -121,6 +122,7 @@ function Today({ me, leads, reload, link, plans }) {
         <div style={{ fontWeight: 600 }}>Install this app</div>
         <div style={{ fontSize: 13.5, color: '#4a524c', lineHeight: 1.5 }}>In Chrome, open the menu and choose <b>Add to Home screen</b>. It then opens like any other app.</div>
       </div>
+      <LeaveCard />
       {me.role !== 'sales' && <Btn tone="quiet" href="/">Back to the office</Btn>}
       <Btn tone="quiet" onClick={() => store.signOut()}>Sign out</Btn>
     </div>

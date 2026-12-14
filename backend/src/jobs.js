@@ -110,6 +110,8 @@ export function startJobs() {
   // A clock-in nobody closed is closed after a working day (+6 h) and marked for a manager (attendance.js).
   // Customers are told by SMS when their ticket is opened, assigned (with the technician's details), started and resolved.
   cron.schedule('* * * * *', safely('notifyTicketCustomers', () => import('./ticket-updates.js').then((m) => m.notifyTicketCustomers())));
+  // Contracts about to end: the admins are reminded before staff lose access (attendance.js).
+  cron.schedule('0 8 * * *', safely('contractReminders', () => import('./attendance.js').then((m) => m.contractReminders())));
   cron.schedule('*/15 * * * *', safely('autoCloseShifts', () => import('./attendance.js').then((m) => m.autoCloseShifts())));
   cron.schedule('*/1 * * * *', safely('watchRadios', watchRadios));
   cron.schedule('*/10 * * * *', safely('countDeviceTraffic', countDeviceTraffic));

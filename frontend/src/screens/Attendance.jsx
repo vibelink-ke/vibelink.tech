@@ -11,6 +11,7 @@ import { Badge, Button, Card, Drawer, Field, Input, Select, Table } from '../ui/
 const hm = (min) => { const m = Math.max(0, Math.round(Number(min) || 0)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' }) : '—');
 const dayLabel = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-KE', { weekday: 'short', day: 'numeric', month: 'short' });
+const short = (d) => new Date(`${String(d).slice(0, 10)}T12:00:00`).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: '2-digit' });
 const toLocalInput = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 
 export default function Attendance() {
@@ -75,6 +76,25 @@ export default function Attendance() {
           <Button onClick={() => load(from, to)}>Show</Button>
         </div>
         {error && <div style={{ color: color.rust, fontSize: 13 }}>{error}</div>}
+        {data && (() => {
+          const tiles = [
+            ['Clocked in now', data.summary.filter((r) => r.onNow).length, color.ink],
+            ['On leave today', data.summary.filter((r) => r.onLeaveUntil).length, color.amberInk],
+            ['Suspended', data.summary.filter((r) => r.employmentStatus === 'suspended').length, color.rust],
+            ['Contracts ending in 30 days', data.summary.filter((r) => r.contractDaysLeft !== null && r.contractDaysLeft !== undefined && r.contractDaysLeft >= 0 && r.contractDaysLeft <= 30).length, color.amberInk],
+            ['Leave waiting for approval', data.summary.reduce((n, r) => n + (r.leaveWaiting ?? 0), 0), color.ink],
+          ];
+          return (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 12 }}>
+              {tiles.map(([k, v, c]) => (
+                <div key={k} style={{ border: `1px solid ${color.line}`, borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ fontSize: 11.5, color: color.muted }}>{k}</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: font.mono, color: v ? c : color.muted }}>{v}</div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
         {data && (
           <Table
             rowKey={(r) => r.staffId}
@@ -84,6 +104,22 @@ export default function Attendance() {
             columns={[
               { key: 'name', label: 'Name', render: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },
               { key: 'role', label: 'Role', render: (r) => <span style={{ textTransform: 'capitalize' }}>{r.role}</span> },
+              {
+                key: 'status', label: 'Status',
+                render: (r) => (r.employmentStatus === 'suspended' ? <Badge tone="suspended">Suspended</Badge>
+                  : r.employmentStatus === 'terminated' ? <Badge tone="default">Terminated</Badge>
+                    : r.onLeaveUntil ? <Badge tone="pending">On leave to {short(r.onLeaveUntil)}</Badge>
+                      : r.contractDaysLeft !== null && r.contractDaysLeft !== undefined && r.contractDaysLeft < 0 ? <Badge tone="suspended">Contract ended</Badge>
+                        : <span style={{ fontSize: 12, color: color.muted, whiteSpace: 'nowrap' }}>Active{r.nextLeave ? ` · leave ${short(r.nextLeave)}` : ''}{r.leaveWaiting ? ` · ${r.leaveWaiting} waiting` : ''}</span>),
+              },
+              {
+                key: 'contract', label: 'Contract ends', align: 'right',
+                render: (r) => (r.contractEndsAt ? (
+                  <span style={{ whiteSpace: 'nowrap', fontFamily: font.mono, fontSize: 12.5, color: r.contractDaysLeft < 0 ? color.rust : r.contractDaysLeft <= 7 ? color.rust : r.contractDaysLeft <= 30 ? color.amberInk : color.ink, fontWeight: r.contractDaysLeft <= 7 ? 700 : 400 }}>
+                    {short(r.contractEndsAt)} · {r.contractDaysLeft < 0 ? 'ended' : r.contractDaysLeft === 0 ? 'today' : `${r.contractDaysLeft}d`}
+                  </span>
+                ) : <span style={{ fontSize: 12, color: color.muted }}>Open-ended</span>),
+              },
               { key: 'now', label: 'Now', render: (r) => (r.onNow ? <Badge tone="active">Clocked in</Badge> : r.onLeave ? <Badge tone="pending">On leave</Badge> : <span style={{ color: color.muted, fontSize: 12 }}>Off</span>) },
               { key: 'days', label: 'Days in', align: 'right', render: (r) => <span style={{ fontFamily: font.mono }}>{r.daysPresent}</span> },
               { key: 'leave', label: 'Leave', align: 'right', render: (r) => <span style={{ fontFamily: font.mono, color: r.leaveDays ? color.ink : color.muted }}>{r.leaveDays ?? 0}</span> },

@@ -10,6 +10,7 @@ import { FieldContext, useField } from './fieldContext';
 import { FieldCustomers, FieldCustomer } from './FieldCustomers';
 import { Btn, Chip, Dot, distanceKm, getAccuratePosition, page, panel, prettyKm, timeAgo } from './fieldKit';
 import { cachedGet, queueRemove, retryItem, useQueue } from './offline';
+import LeaveCard from '../leave/LeaveCard';
 
 /**
  * The technician app: the same site, installed on a phone (its own manifest, /manifest-field.json),
@@ -292,6 +293,7 @@ function Me() {
           In Chrome, open the menu and choose <b>Add to Home screen</b>. It then opens like any other app.
         </div>
       </div>
+      <LeaveCard />
       <WaitingList />
       {me?.role !== 'technician' && <Btn tone="quiet" href="/">Back to the office</Btn>}
       <Btn tone="quiet" onClick={() => store.signOut()}>Sign out</Btn>
