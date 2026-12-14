@@ -186,6 +186,11 @@ export const DEFAULTS = {
               + 'Urgent? Call {support_phone}.',
   // A hotspot guest whose payment prompt never reached them, or whose M-Pesa balance was too low (sent by the chat assistant, see chatbot.js).
   payment_failed: '{company}: your payment of KES {amount} did not go through{reason_line}. No money was taken. Please try again from the Wi-Fi login page.',
+  // A customer's ticket, step by step (ticket-updates.js). Clear one to blank in Settings → Templates to stop it.
+  ticket_opened: '{company}: Hi {name}, we have received your request {number}: {subject}. We will text you when a technician is assigned. Help: {support_phone}',
+  ticket_assigned: '{company}: {tech} ({tech_phone}) is handling your request {number}.{visit_line} Check they are our staff: {verify_link}',
+  ticket_started: '{company}: {tech} has started work on your request {number}. Call {tech_phone} if you need them.',
+  ticket_resolved: '{company}: your request {number} is resolved. If anything is still wrong, call {support_phone} and quote {number}.',
 };
 
 const render = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');

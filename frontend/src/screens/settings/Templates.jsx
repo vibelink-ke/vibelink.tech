@@ -27,6 +27,10 @@ const SMS_LABELS = {
   brief: { label: 'Daily summary', hint: 'Sent to staff, not customers — the daily automation digest' },
   welcome: { label: 'New customer welcome', hint: 'Sent once, when a client is first created' },
   chat_offline: { label: 'Live chat — nobody online', hint: "Sent when a visitor starts a chat outside business hours" },
+  ticket_opened: { label: 'Ticket opened', hint: "Sent to the customer when a ticket is raised for them. Clear it to stop sending. {number}, {subject}" },
+  ticket_assigned: { label: 'Technician assigned', hint: "Sent when a technician is assigned: {tech}, {tech_phone}, {verify_link} (the customer checks they are your staff), {visit_line}. Clear it to stop sending." },
+  ticket_started: { label: 'Work started', hint: 'Sent when work on the ticket starts (in the office or "I have arrived" in the field app). Clear it to stop sending.' },
+  ticket_resolved: { label: 'Ticket resolved', hint: 'Sent when the ticket is closed. Clear it to stop sending.' },
   custom: {
     label: 'One-off / bulk messages',
     hint: 'The wrapper every free-text send (Messaging screen, single message) goes through — {body} is replaced with whatever was typed there. Leave this as-is unless you want to add something to every one-off message.',

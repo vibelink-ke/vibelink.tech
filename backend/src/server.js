@@ -39,7 +39,7 @@ import * as auth from './auth.js';
 import { requirePermission, hasPermission, loadPermissions, savePermissions, PERMISSION_META, ROLES } from './permissions.js';
 import { registerField } from './field.js';
 import { registerSales } from './sales.js';
-import { registerAttendance } from './attendance.js';
+import { registerAttendance, clockGuard } from './attendance.js';
 import { registerLeave } from './leave.js';
 import { registerStaffDocs } from './staff-docs.js';
 import { msisdnFor, badNumberMessage, forgetTenantCountry, COUNTRIES } from './phone.js';
@@ -2984,6 +2984,8 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// Every staff member clocks in before changing anything (the owner excepted): see attendance.js clockGuard.
+app.use(clockGuard());
 // The field technician app's API (field.js). After the sign-in guard above: every route needs a session.
 // The service agreement signed on the technician's phone (agreement.js).
 registerAgreements(app, { pool, requirePermission, wrap });

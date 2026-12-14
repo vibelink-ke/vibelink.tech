@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
-import { Badge, Button, Card, Drawer, Field, Input, Table } from '../ui/primitives';
+import { Badge, Button, Card, Drawer, Field, Input, Select, Table } from '../ui/primitives';
 
 /**
  * The attendance register (HR → Attendance): who clocked in when, who was late, hours and extra hours, and the start
@@ -166,6 +166,21 @@ export default function Attendance() {
             <Field label="Late after (minutes)"><Input type="number" min="0" max="120" value={settings.graceMinutes} onChange={(e) => setSettings((x) => ({ ...x, graceMinutes: e.target.value }))} /></Field>
             <Field label="Working day (hours)"><Input type="number" min="1" max="16" value={settings.dayHours} onChange={(e) => setSettings((x) => ({ ...x, dayHours: e.target.value }))} /></Field>
             <Field label="Warning after (lates a month)"><Input type="number" min="1" max="31" value={settings.lateWarnAfter} onChange={(e) => setSettings((x) => ({ ...x, lateWarnAfter: e.target.value }))} /></Field>
+            <Field label="Tell the managers when someone clocks in or out" span={2}>
+              <Select
+                value={settings.notifyClock}
+                onChange={(e) => setSettings((x) => ({ ...x, notifyClock: e.target.value }))}
+                options={[
+                  { value: 'sms', label: 'Notification and an SMS to the alert phone (or the owner)' },
+                  { value: 'push', label: 'Notification only (no SMS cost)' },
+                  { value: 'off', label: 'Do not tell them' },
+                ]}
+              />
+            </Field>
+            <label style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, fontSize: 13, alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input type="checkbox" checked={settings.requireClockIn} onChange={(e) => setSettings((x) => ({ ...x, requireClockIn: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>Everyone must clock in before working. Until they do, they see a Clock in screen and cannot change anything (the owner is never held to this).</span>
+            </label>
           </div>
         )}
       </Drawer>

@@ -4065,3 +4065,11 @@ create table if not exists staff_signatures (
   fingerprint   text not null
 );
 create index if not exists staff_signatures_doc_idx on staff_signatures (document_id, staff_id, signed_at desc);
+
+-- Every staff member clocks in (attendance.js clockGuard), and the admins are told when they do.
+alter table attendance_settings add column if not exists require_clock_in boolean not null default true;
+alter table attendance_settings add column if not exists notify_clock text not null default 'sms';   -- sms | push | off
+
+-- The last step of a ticket its customer was told about by SMS (ticket-updates.js).
+alter table tickets add column if not exists customer_stage text;
+alter table tickets add column if not exists customer_stage_at timestamptz;

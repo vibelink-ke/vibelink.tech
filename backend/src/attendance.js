@@ -16,7 +16,7 @@
 import { pool } from './db.js';
 import { leaveDaysIn } from './leave.js';
 
-const DEFAULTS = { officeStart: '08:00', officeSaturdayStart: '09:00', fieldStart: '08:00', graceMinutes: 10, dayHours: 9, lateWarnAfter: 3 };
+const DEFAULTS = { officeStart: '08:00', officeSaturdayStart: '09:00', fieldStart: '08:00', graceMinutes: 10, dayHours: 9, lateWarnAfter: 3, requireClockIn: true, notifyClock: 'sms' };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const tzOf = (tenant) => String(tenant?.timezone || 'Africa/Nairobi').split(' ')[0];
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -36,6 +36,8 @@ export async function attendanceSettings(tenantId) {
     graceMinutes: Number(s.grace_minutes ?? DEFAULTS.graceMinutes),
     dayHours: Number(s.day_hours ?? DEFAULTS.dayHours),
     lateWarnAfter: Number(s.late_warn_after ?? DEFAULTS.lateWarnAfter),
+    requireClockIn: s.require_clock_in !== false,
+    notifyClock: ['sms', 'push', 'off'].includes(s.notify_clock) ? s.notify_clock : DEFAULTS.notifyClock,
   };
 }
 
@@ -44,6 +46,70 @@ export async function attendanceSettings(tenantId) {
  * lunch is not lateness), Sundays are not working days, and arriving within the grace minutes is on time.
  * Called after every clock-in, here and from the field app's shift start.
  */
+/** Whether this login has to be clocked in to work: every staff member except the owner, unless the tenant turned it off. */
+export const mustClockIn = (session, settings) => !!session?.staff_id && !session.is_super_admin && session.role !== 'owner' && settings.requireClockIn;
+
+/**
+ * Tells the admins (owner and managers) that someone clocked in or out: a push notification to each of their devices and,
+ * unless the tenant chose push only, one SMS to the alert phone (or the owner). Never awaited by the clock-in itself.
+ */
+export async function notifyClock(tenant, staffId, action) {
+  try {
+    const s = await attendanceSettings(tenant.id);
+    if (s.notifyClock === 'off') return;
+    const tz = tzOf(tenant);
+    const { rows: [r] } = await pool.query(
+      `select st.name, f.started_at, f.ended_at, f.late_minutes, f.kind
+         from staff st left join lateral (select * from field_shifts x where x.staff_id = st.id order by x.started_at desc limit 1) f on true
+        where st.id=$1 and st.tenant_id=$2`, [staffId, tenant.id]);
+    if (!r) return;
+    const at = (v) => new Date(v).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+    let body;
+    if (action === 'in') {
+      body = `${r.name} clocked in at ${at(r.started_at)}${r.late_minutes > 0 ? ` (${r.late_minutes} min late)` : ' (on time)'}${r.kind === 'field' ? ' from the field app' : ''}.`;
+    } else {
+      const mins = Math.max(0, Math.round((new Date(r.ended_at ?? Date.now()) - new Date(r.started_at)) / 60000));
+      body = `${r.name} clocked out at ${at(r.ended_at ?? new Date())} after ${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m.`;
+    }
+    const { rows: admins } = await pool.query(
+      "select id from staff where tenant_id=$1 and role in ('owner','manager') and id <> $2", [tenant.id, staffId]);
+    const push = await import('./push.js');
+    for (const a of admins) await push.sendPush(tenant.id, { title: 'Attendance', body, url: '/attendance', staffId: a.id }).catch(() => {});
+    if (s.notifyClock === 'sms') {
+      const { rows: [pick] } = await pool.query(
+        `select coalesce((select nullif(alert_phone,'') from app_settings where tenant_id=$1),
+                         (select phone from staff where tenant_id=$1 and role='owner' and phone is not null and id <> $2 limit 1)) as phone`, [tenant.id, staffId]);
+      if (pick?.phone) {
+        const { send } = await import('./sms.js');
+        await send(tenant.id, pick.phone, 'custom', { body });
+      }
+    }
+  } catch (e) {
+    console.error('clock notice failed', tenant?.id, e.message);
+  }
+}
+
+/**
+ * Nothing is changed in the system by someone who has not clocked in (the policy: every staff member clocks in and out).
+ * Reading is left alone so a page can still load behind the clock-in screen; signing in, clocking in, the field app's
+ * shift start, leave and documents are how a person gets going, so they stay open.
+ */
+const OPEN_WHEN_OFF = ['/api/auth', '/api/attendance', '/api/field/shift', '/api/field/location', '/api/leave', '/api/staff-docs',
+  '/api/push', '/api/licence', '/api/billing', '/api/notifications', '/api/updates', '/api/presence'];
+export function clockGuard() {
+  return async (req, res, next) => {
+    try {
+      if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+      if (!req.session || !req.path.startsWith('/api/') || OPEN_WHEN_OFF.some((p) => req.path.startsWith(p))) return next();
+      const s = await attendanceSettings(req.tenant.id);
+      if (!mustClockIn(req.session, s)) return next();
+      const { rowCount } = await pool.query('select 1 from field_shifts where tenant_id=$1 and staff_id=$2 and ended_at is null', [req.tenant.id, req.session.staff_id]);
+      if (rowCount) return next();
+      return res.status(409).json({ error: 'Clock in first — nothing can be changed until you have clocked in.', needsClockIn: true });
+    } catch (e) { return next(e); }
+  };
+}
+
 export async function stampLate(tenant, staffId, role) {
   const tz = tzOf(tenant);
   const s = await attendanceSettings(tenant.id);
@@ -101,6 +167,7 @@ export function registerAttendance(app, { requirePermission, hasPermission, wrap
       active: !!open, since: open?.started_at ?? null, kind: open?.kind ?? null,
       lateToday: Number(m.late_today ?? 0), todayMinutes: m.today_minutes, monthLates: m.lates, lateWarnAfter: s.lateWarnAfter,
       team: teamOf(req.session?.role),
+      required: mustClockIn(req.session, s),
     };
   }
 
@@ -119,13 +186,16 @@ export function registerAttendance(app, { requirePermission, hasPermission, wrap
       await pool.query(
         `insert into field_shifts (tenant_id, staff_id, kind, start_lat, start_lng, note) values ($1,$2,'office',$3,$4,$5)
          on conflict (staff_id) where ended_at is null do nothing`, [req.tenant.id, me(req), ...where, note]);
+      const fresh = !(await pool.query('select 1 from field_shifts where tenant_id=$1 and staff_id=$2 and ended_at is null and started_at < now() - interval \'5 seconds\'', [req.tenant.id, me(req)])).rowCount;
       await stampLate(req.tenant, me(req), req.session?.role);
+      if (fresh) notifyClock(req.tenant, me(req), 'in');
     } else if (action === 'out') {
       await pool.query(
         `update field_shifts set ended_at=now(), closed_by='self', end_lat=$3, end_lng=$4, note=coalesce($5, note)
           where tenant_id=$1 and staff_id=$2 and ended_at is null`, [req.tenant.id, me(req), ...where, note]);
       // Off means off the map too, the same as ending a shift in the field app.
       await pool.query('delete from staff_locations where tenant_id=$1 and staff_id=$2', [req.tenant.id, me(req)]);
+      notifyClock(req.tenant, me(req), 'out');
     } else {
       return res.status(400).json({ error: 'action must be in or out' });
     }
@@ -236,15 +306,17 @@ export function registerAttendance(app, { requirePermission, hasPermission, wrap
       officeStart: t(b.officeStart, cur.officeStart), officeSaturdayStart: t(b.officeSaturdayStart, cur.officeSaturdayStart),
       fieldStart: t(b.fieldStart, cur.fieldStart), graceMinutes: n(b.graceMinutes, cur.graceMinutes, 0, 120),
       dayHours: n(b.dayHours, cur.dayHours, 1, 16), lateWarnAfter: n(b.lateWarnAfter, cur.lateWarnAfter, 1, 31),
+      requireClockIn: b.requireClockIn === undefined ? cur.requireClockIn : !!b.requireClockIn,
+      notifyClock: b.notifyClock === undefined ? cur.notifyClock : (['sms', 'push', 'off'].includes(b.notifyClock) ? b.notifyClock : 'bad'),
     };
     if (Object.values(next).includes('bad')) return res.status(400).json({ error: 'Times are HH:MM (e.g. 08:00); grace 0–120 minutes, working day 1–16 hours, warning after 1–31 lates.' });
     await pool.query(
-      `insert into attendance_settings (tenant_id, office_start, office_saturday_start, field_start, grace_minutes, day_hours, late_warn_after, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7, now())
+      `insert into attendance_settings (tenant_id, office_start, office_saturday_start, field_start, grace_minutes, day_hours, late_warn_after, require_clock_in, notify_clock, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9, now())
        on conflict (tenant_id) do update set office_start=excluded.office_start, office_saturday_start=excluded.office_saturday_start,
          field_start=excluded.field_start, grace_minutes=excluded.grace_minutes, day_hours=excluded.day_hours,
-         late_warn_after=excluded.late_warn_after, updated_at=now()`,
-      [req.tenant.id, next.officeStart, next.officeSaturdayStart, next.fieldStart, next.graceMinutes, next.dayHours, next.lateWarnAfter]);
+         late_warn_after=excluded.late_warn_after, require_clock_in=excluded.require_clock_in, notify_clock=excluded.notify_clock, updated_at=now()`,
+      [req.tenant.id, next.officeStart, next.officeSaturdayStart, next.fieldStart, next.graceMinutes, next.dayHours, next.lateWarnAfter, next.requireClockIn, next.notifyClock]);
     res.json(next);
   }));
 

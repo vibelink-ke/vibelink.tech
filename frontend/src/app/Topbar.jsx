@@ -150,7 +150,8 @@ function ClockChip() {
     if (!allowed) return undefined;
     load();
     const t = setInterval(load, 120000);
-    return () => clearInterval(t);
+    window.addEventListener('vibelink:clock-changed', load);
+    return () => { clearInterval(t); window.removeEventListener('vibelink:clock-changed', load); };
   }, [allowed]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!allowed || !st || st.none) return null;
   const where = () => new Promise((resolve) => {
@@ -170,6 +171,7 @@ function ClockChip() {
     try {
       const next = await api.attendanceClock(out ? 'out' : 'in', await where());
       setSt(next);
+      window.dispatchEvent(new Event('vibelink:clock-changed'));
       if (out) store.toast('Clocked out');
       else store.toast(next.lateToday > 0 ? `Clocked in — ${next.lateToday} min late today` : 'Clocked in — on time');
     } catch (e) { store.toast(e.message); } finally { setBusy(false); }

@@ -14,7 +14,7 @@
  *   team        the owner's view of where the team is (field.locations)
  */
 import crypto from 'node:crypto';
-import { stampLate } from './attendance.js';
+import { stampLate, notifyClock } from './attendance.js';
 
 const PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const PHOTO_MAX_BYTES = 4 * 1024 * 1024;   // the app shrinks photos well below this before sending
@@ -100,18 +100,20 @@ export function registerField(app, { pool, requirePermission, hasPermission, wra
       if (Number.isFinite(accuracy) && accuracy > MAX_ACCURACY_M) {
         return res.status(400).json({ error: `Your location is not accurate enough yet (about ${Math.round(accuracy)} m). Step into the open, wait for the GPS to settle and try again.` });
       }
-      await pool.query(
+      const { rowCount: opened } = await pool.query(
         `insert into field_shifts (tenant_id, staff_id, kind, start_lat, start_lng) values ($1,$2,'field',$3,$4)
          on conflict (staff_id) where ended_at is null do nothing`, [req.tenant.id, me(req), lat, lng]);
       await stampLate(req.tenant, me(req), req.session?.role);
+      if (opened) notifyClock(req.tenant, me(req), 'in');
       await pool.query(
         `insert into staff_locations (tenant_id, staff_id, lat, lng, accuracy, at) values ($1,$2,$3,$4,$5, now())
          on conflict (staff_id) do update set lat=excluded.lat, lng=excluded.lng, accuracy=excluded.accuracy, ticket_id=null, at=now()`,
         [req.tenant.id, me(req), lat, lng, Number.isFinite(accuracy) ? accuracy : null]);
     } else if (action === 'end') {
-      await pool.query(
+      const { rowCount: closed } = await pool.query(
         "update field_shifts set ended_at=now(), closed_by='self', end_lat=$3, end_lng=$4 where tenant_id=$1 and staff_id=$2 and ended_at is null",
         [req.tenant.id, me(req), validLat(num(req.body?.lat)) ? num(req.body.lat) : null, validLng(num(req.body?.lng)) ? num(req.body.lng) : null]);
+      if (closed) notifyClock(req.tenant, me(req), 'out');
       // Off shift means not on the map: the last position is dropped, not left showing for hours.
       await pool.query('delete from staff_locations where tenant_id=$1 and staff_id=$2', [req.tenant.id, me(req)]);
     } else {

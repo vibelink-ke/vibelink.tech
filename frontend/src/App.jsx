@@ -10,6 +10,7 @@ import ResetPassword from './app/ResetPassword';
 import AcceptInvite from './app/AcceptInvite';
 import { isPlatformHost } from './app/host';
 import LicenceBanner from './app/LicenceBanner';
+import ClockInGate from './app/ClockInGate';
 import LicenceLocked from './screens/LicenceLocked';
 import CustomerPortal from './screens/CustomerPortal';
 import VerifyStaff from './screens/VerifyStaff';
@@ -284,7 +285,7 @@ export default function App() {
   // The sales team app, at /sales for anyone allowed to use it. A sales login opens on it, and can still reach the
   // office pages its role allows (Leads, Clients) from the address bar or 'Back to the office'.
   if (pathname.startsWith('/sales') && (session.perms?.['sales.use'] || session.superAdmin)) {
-    return <Suspense fallback={null}><SalesApp /></Suspense>;
+    return <ClockInGate><Suspense fallback={null}><SalesApp /></Suspense></ClockInGate>;
   }
   if (session.role === 'sales' && !session.superAdmin && session.perms?.['sales.use'] && pathname === '/') {
     return <Navigate to="/sales" replace />;
@@ -301,8 +302,9 @@ export default function App() {
   }
 
   return (
-    // `om-dark` is the mockup's rootClass: it inverts the whole tree, and
-    // global.css inverts media back so photos stay right side up.
+    <ClockInGate>
+    {/* `om-dark` is the mockup's rootClass: it inverts the whole tree, and
+        global.css inverts media back so photos stay right side up. */}
     <div
       className={dark ? 'om-dark' : undefined}
       style={{
@@ -401,5 +403,6 @@ export default function App() {
       <Toast />
       <UpdateAvailableBanner />
     </div>
+    </ClockInGate>
   );
 }
