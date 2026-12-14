@@ -107,6 +107,8 @@ export function startJobs() {
   cron.schedule('0 8,12,18 * * *', safely('autoCharge', autoCharge));
   cron.schedule('0 9 * * *',  safely('remind', remind));
   cron.schedule('*/1 * * * *', safely('watchdog', watchdog));
+  // A clock-in nobody closed is closed after a working day (+6 h) and marked for a manager (attendance.js).
+  cron.schedule('*/15 * * * *', safely('autoCloseShifts', () => import('./attendance.js').then((m) => m.autoCloseShifts())));
   cron.schedule('*/1 * * * *', safely('watchRadios', watchRadios));
   cron.schedule('*/10 * * * *', safely('countDeviceTraffic', countDeviceTraffic));
   // SmartOLT: who is online (light, every 5 minutes), the full ONU list (hourly — SmartOLT limits it), and

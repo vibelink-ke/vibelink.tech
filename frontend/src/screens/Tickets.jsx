@@ -329,6 +329,24 @@ export default function Tickets() {
               </p>
             )}
             <KV k="Status" v={detail.status?.replace('_', ' ')} />
+            {detail.started_at && <KV k="Work started" v={when(detail.started_at)} />}
+            {store.session?.perms?.['tickets.edit'] && detail.status === 'open' && (
+              <Button
+                size="sm"
+                variant="primary"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={async () => {
+                  try {
+                    const updated = await api.updateTicket(detail.id, { status: 'in_progress' });
+                    store.setCollection('tickets', (ts) => ts.map((x) => (x.id === detail.id ? updated : x)));
+                    setDetail((d) => ({ ...d, ...updated }));
+                    store.toast('Work started');
+                  } catch (e) { store.toast(e.message); }
+                }}
+              >
+                Start work
+              </Button>
+            )}
             <KV k="Priority" v={detail.priority} />
             <KV k="Assignee" v={detail.assignee_name ?? staffName(detail.assigned_to) ?? 'Unassigned'} />
             <KV k="Client" v={detail.subscriber_name ?? 'Not client-specific'} />

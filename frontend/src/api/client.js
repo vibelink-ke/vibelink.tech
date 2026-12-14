@@ -365,6 +365,11 @@ export const api = {
   profitLoss: (months) => get(`/api/reports/profit-loss?months=${months ?? 6}`),
 
   // ── HR & payroll ──
+  attendanceMe: () => get('/api/attendance/me'),
+  attendanceClock: (action, extra = {}) => post('/api/attendance/clock', { action, ...extra }),
+  attendanceReport: ({ from, to } = {}) => get(`/api/attendance/report?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`),
+  attendanceEdit: (id, body) => patch(`/api/attendance/${id}`, body),
+  saveAttendanceSettings: (body) => put('/api/attendance/settings', body),
   hrProfiles: () => get('/api/hr/profiles'),
   saveHrProfile: (staffId, profile) => put(`/api/hr/profiles/${staffId}`, profile),
   newEmployeeNo: () => get('/api/hr/profiles/new-employee-no'),

@@ -136,6 +136,59 @@ function UpdatesBell({ store }) {
   );
 }
 
+/**
+ * Clock in / clock out (attendance.js), for every staff login. A technician's shift in the field app is the same
+ * clock-in, so this shows them on as well. The position is sent when the browser gives it quickly; it is not required.
+ */
+function ClockChip() {
+  const store = useStore();
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const allowed = !!store.session?.perms?.['attendance.clock'] && !store.session?.superAdmin;
+  const load = () => api.attendanceMe().then(setSt).catch(() => {});
+  useEffect(() => {
+    if (!allowed) return undefined;
+    load();
+    const t = setInterval(load, 120000);
+    return () => clearInterval(t);
+  }, [allowed]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!allowed || !st || st.none) return null;
+  const where = () => new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve({});
+    const done = (v) => resolve(v);
+    const timer = setTimeout(() => done({}), 4000);
+    navigator.geolocation.getCurrentPosition(
+      (p) => { clearTimeout(timer); done({ lat: p.coords.latitude, lng: p.coords.longitude }); },
+      () => { clearTimeout(timer); done({}); },
+      { enableHighAccuracy: false, timeout: 4000, maximumAge: 300000 },
+    );
+  });
+  const toggle = async () => {
+    const out = st.active;
+    if (out && !window.confirm('Clock out now?')) return;
+    setBusy(true);
+    try {
+      const next = await api.attendanceClock(out ? 'out' : 'in', await where());
+      setSt(next);
+      if (out) store.toast('Clocked out');
+      else store.toast(next.lateToday > 0 ? `Clocked in — ${next.lateToday} min late today` : 'Clocked in — on time');
+    } catch (e) { store.toast(e.message); } finally { setBusy(false); }
+  };
+  const since = st.since ? new Date(st.since).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' }) : '';
+  return (
+    <div
+      onClick={busy ? undefined : toggle}
+      title={st.active
+        ? `Clocked in since ${since}${st.kind === 'field' ? ' (field app)' : ''}. ${st.monthLates} late arrival(s) this month. Click to clock out.`
+        : `Not clocked in. ${st.monthLates} late arrival(s) this month. Click to clock in.`}
+      style={{ ...chip, background: st.active ? '#e6f8ee' : color.amberBg, borderColor: st.active ? '#9bd8b4' : color.amber, fontWeight: 600, opacity: busy ? 0.6 : 1 }}
+    >
+      <span style={{ width: 8, height: 8, borderRadius: 4, background: st.active ? '#1f9d55' : color.amber }} />
+      <span style={{ color: st.active ? '#145c33' : color.amberInk }}>{busy ? '…' : st.active ? `In since ${since}` : 'Clock in'}</span>
+    </div>
+  );
+}
+
 export default function Topbar() {
   const store = useStore();
   const isMobile = useMediaQuery('(max-width: 900px)');
@@ -293,6 +346,8 @@ export default function Topbar() {
           </div>
         );
       })()}
+
+      <ClockChip />
 
       <div style={{ ...chip, background: '#fff', fontWeight: 500 }} onClick={() => store.setDark(!store.dark)}>
         {store.dark ? '☀ Light' : '☾ Dark'}

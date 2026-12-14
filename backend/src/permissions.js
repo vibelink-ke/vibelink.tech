@@ -217,6 +217,10 @@ export const DEFAULT_PERMISSIONS = {
   'billing.view': { owner: true, cashier: false, technician: false, support: false, sales: false },
   'billing.pay':  { owner: true, cashier: false, technician: false, support: false, sales: false },
 
+  // Clocking in and out is everyone's: the attendance register is only as good as the people on it.
+  'attendance.clock':  { owner: true, cashier: true,  technician: true,  support: true,  sales: true },
+  'attendance.view':   { owner: true, cashier: false, technician: false, support: false, sales: false },
+  'attendance.manage': { owner: true, cashier: false, technician: false, support: false, sales: false },
   'hr.view': { owner: true, cashier: false, technician: false, support: false, sales: false },
   'hr.edit': { owner: true, cashier: false, technician: false, support: false, sales: false },
   // Drafting a payroll run (who's on it, salary/commission/bonus lines) is
@@ -348,6 +352,9 @@ export const PERMISSION_META = [
   { key: 'profitloss.view',  page: 'Profit & loss', action: 'View' },
   { key: 'billing.view',     page: 'Licence & billing', action: 'View' },
   { key: 'billing.pay',      page: 'Licence & billing', action: 'Pay' },
+  { key: 'attendance.clock',  page: 'Attendance', action: 'Clock in and out' },
+  { key: 'attendance.view',   page: 'Attendance', action: "See everyone's attendance, lateness and hours" },
+  { key: 'attendance.manage', page: 'Attendance', action: 'Correct attendance records and set start times' },
   { key: 'hr.view', page: 'HR', action: 'View staff pay/employment details' },
   { key: 'hr.edit', page: 'HR', action: 'Edit staff pay/employment details' },
   { key: 'payroll.create',  page: 'HR', action: 'Draft a payroll run' },

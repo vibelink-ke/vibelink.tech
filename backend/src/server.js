@@ -39,6 +39,7 @@ import * as auth from './auth.js';
 import { requirePermission, hasPermission, loadPermissions, savePermissions, PERMISSION_META, ROLES } from './permissions.js';
 import { registerField } from './field.js';
 import { registerSales } from './sales.js';
+import { registerAttendance } from './attendance.js';
 import { msisdnFor, badNumberMessage, forgetTenantCountry, COUNTRIES } from './phone.js';
 import axios from 'axios';
 
@@ -2974,6 +2975,8 @@ app.use('/api', (req, res, next) => {
 registerAgreements(app, { pool, requirePermission, wrap });
 // The sales team app's API (sales.js): a rep's leads, coverage checks, door-to-door visits, the team board and targets.
 registerSales(app, { pool, requirePermission, hasPermission, wrap, ensureStaffReferrer });
+// Clocking in and out for every staff member, lateness and hours (attendance.js).
+const attendance = registerAttendance(app, { requirePermission, hasPermission, wrap });
 registerField(app, {
   pool, requirePermission, hasPermission, wrap, ensureStaffReferrer, refreshNetwork,
   radius: { disconnectSubscriberSession: async (...a) => (await import('./radius.js')).disconnectSubscriberSession(...a) },
@@ -14426,6 +14429,11 @@ app.patch('/api/tickets/:id', requirePermission('tickets.edit'), wrap(async (req
       if (!after) return res.status(409).json({ error: 'Closing a job needs an "after" photo taken in the field app.' });
     }
   }
+  // Starting work (open → in progress) is done while clocked in, and records who started it and when.
+  if (sets.includes('status') && req.body.status === 'in_progress') {
+    const off = await attendance.mustBeOn(req);
+    if (off) return res.status(409).json({ error: off, needsClockIn: true });
+  }
   // Pushing the deadline out (or reopening a ticket) after checkSlaBreaches
   // already fired should let a genuinely new breach notify again, rather
   // than staying silently suppressed by a flag from before the edit.
@@ -14443,6 +14451,8 @@ app.patch('/api/tickets/:id', requirePermission('tickets.edit'), wrap(async (req
     // ticket first turned 'resolved', same idea as leads.won_at just above: set once, cleared if it is reopened,
     // so a ticket resolved again later counts again, in the month it is actually finished.
     setClauses.push(`resolved_at = case when $${sets.indexOf('status') + 3}::text = 'resolved' then coalesce(resolved_at, now()) else null end`);
+    setClauses.push(`started_at = case when $${sets.indexOf('status') + 3}::text = 'in_progress' then coalesce(started_at, now()) else started_at end`);
+    if (req.session?.staff_id && req.body.status === 'in_progress') setClauses.push(`started_by = coalesce(started_by, '${String(req.session.staff_id).replace(/[^0-9a-f-]/gi, '')}'::uuid)`);
   }
   const { rows: [t] } = await pool.query(
     `update tickets set ${setClauses.join(', ')}, updated_at=now()

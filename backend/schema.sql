@@ -3979,3 +3979,30 @@ create table if not exists sales_targets (
 -- tenants from before are moved over.
 alter table tenants add column if not exists suspended_reason text;
 update tenants set status = 'suspended', suspended_reason = 'expired' where status = 'readonly';
+
+-- Attendance: clocking in and out for every staff member (attendance.js). A field shift and an office clock-in are the
+-- same record, so field_shifts gains what an attendance register needs.
+alter table field_shifts add column if not exists kind text not null default 'field';      -- field | office (where it was started)
+alter table field_shifts add column if not exists late_minutes int;                         -- set once at clock-in; 0 = on time
+alter table field_shifts add column if not exists closed_by text;                           -- self | auto | "corrected by <name>"
+alter table field_shifts add column if not exists note text;
+alter table field_shifts add column if not exists start_lat double precision;
+alter table field_shifts add column if not exists start_lng double precision;
+alter table field_shifts add column if not exists end_lat double precision;
+alter table field_shifts add column if not exists end_lng double precision;
+create index if not exists field_shifts_tenant_started_idx on field_shifts (tenant_id, started_at desc);
+
+create table if not exists attendance_settings (
+  tenant_id             uuid primary key references tenants on delete cascade,
+  office_start          time not null default '08:00',
+  office_saturday_start time not null default '09:00',
+  field_start           time not null default '08:00',
+  grace_minutes         int not null default 10,
+  day_hours             int not null default 9,
+  late_warn_after       int not null default 3,
+  updated_at            timestamptz not null default now()
+);
+
+-- When work on a ticket was started, and by whom (the office's Start, or "I have arrived" in the field app).
+alter table tickets add column if not exists started_at timestamptz;
+alter table tickets add column if not exists started_by uuid references staff on delete set null;

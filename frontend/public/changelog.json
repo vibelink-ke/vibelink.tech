@@ -499,5 +499,12 @@
       "Internet links: on routers sharing two links, the hotspot login page pops up again for phones that are not logged in yet. Apply the setup again (Routers → Internet links → Check → Apply) on routers that already have it.",
       "PPPoE licence price is now KES 15 per active customer a month (was 16)."
     ]
+  },
+  {
+    "date": "2026-12-14",
+    "title": "Attendance: clock in and out",
+    "items": [
+      "Clock in and out from the top bar (everyone) or by starting a shift in the field app (technicians). New Attendance page (Staff → Attendance): who is in, late arrivals against your start times, hours, days not clocked in, a warning flag after 3 lates a month, and correcting a forgotten clock-out. Starting work on a ticket now needs you to be clocked in and records when it started."
+    ]
   }
 ]
