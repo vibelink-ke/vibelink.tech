@@ -90,6 +90,8 @@ export const DEFAULT_PERMISSIONS = {
   'field.view_credentials': { owner: true, cashier: false, technician: true, support: false, sales: false },
   // Closing a ticket normally needs a photo of the finished work; these roles work from the office.
   'tickets.close_without_photo': { owner: true, cashier: true, technician: false, support: true, sales: false },
+  // One job at a time, oldest first (ticket-queue.js): roles with this may start any ticket regardless. Office support juggles calls.
+  'tickets.skip_queue': { owner: true, cashier: false, technician: false, support: true, sales: false },
   'tickets.delete':  all(),
   // The whole team's job board — every ticket, who it is assigned to, how far along it is. Owner-level: a
   // technician's or support agent's own queue (tickets.view) is theirs to see; watching everyone's workload
@@ -302,6 +304,7 @@ export const PERMISSION_META = [
   { key: 'field.change_wifi', page: 'Field app', action: "Change a customer's WiFi name and password" },
   { key: 'field.view_credentials', page: 'Field app', action: "See a customer's PPPoE username and password (read-only)" },
   { key: 'tickets.close_without_photo', page: 'Tickets', action: 'Close a job without a photo' },
+  { key: 'tickets.skip_queue', page: 'Tickets', action: 'Start a ticket while another is in progress or an older one is waiting (otherwise one job at a time, oldest first)' },
   { key: 'tickets.delete', page: 'Tickets', action: 'Delete' },
   { key: 'tickets.view_team', page: 'Tickets', action: 'See every job across the team (Team jobs)' },
   { key: 'analytics.view', page: 'Analytics', action: 'View' },

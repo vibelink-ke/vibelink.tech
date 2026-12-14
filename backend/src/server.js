@@ -14538,6 +14538,12 @@ app.patch('/api/tickets/:id', requirePermission('tickets.edit'), wrap(async (req
   if (sets.includes('status') && req.body.status === 'in_progress') {
     const off = await attendance.mustBeOn(req);
     if (off) return res.status(409).json({ error: off, needsClockIn: true });
+    // One job at a time, oldest first, for whoever the ticket is (or is about to be) assigned to.
+    const { rows: [cur] } = await pool.query('select assigned_to from tickets where tenant_id=$1 and id=$2', [req.tenant.id, req.params.id]);
+    const who = sets.includes('assigned_to') ? (req.body.assigned_to || null) : (cur?.assigned_to ?? req.session?.staff_id ?? null);
+    const { ticketQueueBlock } = await import('./ticket-queue.js');
+    const held = await ticketQueueBlock(req, req.params.id, who);
+    if (held) return res.status(409).json({ error: held });
   }
   // Pushing the deadline out (or reopening a ticket) after checkSlaBreaches
   // already fired should let a genuinely new breach notify again, rather

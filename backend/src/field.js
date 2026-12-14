@@ -208,6 +208,10 @@ export function registerField(app, { pool, requirePermission, hasPermission, wra
 
   // Take an unassigned job.
   app.post('/api/field/jobs/:id/claim', use, onShift, wrap(async (req, res) => {
+    // Taking a job starts it, so the same one-job-at-a-time, oldest-first rule applies.
+    const { ticketQueueBlock } = await import('./ticket-queue.js');
+    const held = await ticketQueueBlock(req, req.params.id, me(req));
+    if (held) return res.status(409).json({ error: held });
     const { rows: [t] } = await pool.query(
       `update tickets set assigned_to=$3, status=case when status='open' then 'in_progress' else status end, updated_at=now()
         where tenant_id=$1 and id=$2 and assigned_to is null and status <> 'resolved' returning id`,
@@ -219,6 +223,9 @@ export function registerField(app, { pool, requirePermission, hasPermission, wra
   app.post('/api/field/jobs/:id/start', use, onShift, wrap(async (req, res) => {
     const job = await jobFor(req, res, req.params.id);
     if (!job) return;
+    const { ticketQueueBlock } = await import('./ticket-queue.js');
+    const held = await ticketQueueBlock(req, job.id, job.assigned_to ?? me(req));
+    if (held) return res.status(409).json({ error: held });
     await pool.query(
       "update tickets set status='in_progress', started_at=coalesce(started_at, now()), started_by=coalesce(started_by, $3), updated_at=now() where tenant_id=$1 and id=$2 and status='open'",
       [req.tenant.id, job.id, me(req)]);
