@@ -90,6 +90,55 @@ const FALLBACK_FIELDS = {
  * already had cached for /api/public/favicon rather than what was just
  * uploaded or removed.
  */
+/** The company logo, for staff ID cards (on the phone and printed). Same shape as the favicon card below. */
+function LogoCard({ store }) {
+  const [busy, setBusy] = useState(false);
+  const [v, setV] = useState(0);
+  const [missing, setMissing] = useState(false);
+  const onFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 500 * 1024) { store.toast('That file is too large — keep it under 500KB'); return; }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      setBusy(true);
+      try { await api.saveLogo(reader.result); setMissing(false); setV((x) => x + 1); store.toast('Logo saved'); }
+      catch (err) { store.toast(`Could not save: ${err.message}`); }
+      finally { setBusy(false); }
+    };
+    reader.readAsDataURL(file);
+  };
+  const remove = async () => {
+    setBusy(true);
+    try { await api.deleteLogo(); setMissing(true); store.toast('Logo removed'); }
+    catch (err) { store.toast(`Could not remove: ${err.message}`); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Card title="Company logo">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <p style={{ margin: 0, fontSize: 12.5, color: color.muted }}>
+          Printed on every staff ID card and shown on the ID in the staff apps. A wide logo on a clear or white background
+          works best. PNG, JPEG, WebP or SVG, under 500KB.
+        </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {!missing ? (
+            <img src={`/api/public/logo?v=${v}`} alt="" style={{ height: 40, maxWidth: 160, objectFit: 'contain', border: `1px solid ${color.line}`, borderRadius: 6, padding: 4, background: '#fff' }} onError={() => setMissing(true)} />
+          ) : (
+            <div style={{ height: 40, width: 90, border: `1px dashed ${color.line}`, borderRadius: 6, display: 'grid', placeItems: 'center', fontSize: 11, color: color.muted }}>no logo</div>
+          )}
+          <label style={{ padding: '7px 13px', borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: busy ? 'default' : 'pointer', border: `1px solid ${color.line}`, background: color.cardBg, color: color.ink, opacity: busy ? 0.6 : 1 }}>
+            {busy ? 'Working…' : 'Upload logo'}
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={onFile} disabled={busy} style={{ display: 'none' }} />
+          </label>
+          {!missing && <button type="button" onClick={remove} disabled={busy} style={{ border: 0, background: 'none', color: color.rust, fontSize: 13, cursor: 'pointer' }}>Remove</button>}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 function FaviconCard({ store, onChanged, version }) {
   const [busy, setBusy] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -693,6 +742,7 @@ export default function Settings() {
             </div>
           </Card>
 
+          <LogoCard store={store} />
           <FaviconCard store={store} version={faviconVersion} onChanged={() => setFaviconVersion((v) => v + 1)} />
 
           <Card title="Locale">

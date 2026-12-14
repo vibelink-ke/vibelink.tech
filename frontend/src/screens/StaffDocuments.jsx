@@ -3,6 +3,8 @@ import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
 import { Badge, Button, Card, Drawer, Field, Input, Screen, Select, Table, Tabs, Textarea } from '../ui/primitives';
+import { useSearchParams } from 'react-router-dom';
+import MyStaffId from './leave/MyStaffId';
 
 /**
  * Staff documents (Staff → Documents): the staff policy, employment contracts and anything else the office writes,
@@ -325,11 +327,15 @@ function Manage() {
 export default function StaffDocuments() {
   const store = useStore();
   const canManage = !!(store.session?.perms?.['documents.manage'] || store.session?.superAdmin);
-  const [tab, setTab] = useState('mine');
+  const hasId = !!store.session?.perms?.['staff.own_id'] && !store.session?.superAdmin;
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('tab');
+  const tab = asked === 'id' && hasId ? 'id' : asked === 'manage' && canManage ? 'manage' : 'mine';
+  const tabs = [{ id: 'mine', label: 'My documents' }, ...(hasId ? [{ id: 'id', label: 'My staff ID' }] : []), ...(canManage ? [{ id: 'manage', label: 'Manage documents' }] : [])];
   return (
-    <Screen title="Documents" subtitle="The staff policy, contracts and other documents, signed electronically. Download a signed copy as a PDF at any time.">
-      {canManage && <Tabs tabs={[{ id: 'mine', label: 'My documents' }, { id: 'manage', label: 'Manage documents' }]} value={tab} onChange={setTab} />}
-      {canManage && tab === 'manage' ? <Manage /> : <Mine />}
+    <Screen title="Documents" subtitle="The staff policy, contracts and your staff ID. Signed documents download as a PDF at any time.">
+      {tabs.length > 1 && <Tabs tabs={tabs} value={tab} onChange={(t) => setParams(t === 'mine' ? {} : { tab: t }, { replace: true })} />}
+      {tab === 'manage' ? <Manage /> : tab === 'id' ? <MyStaffId /> : <Mine />}
     </Screen>
   );
 }

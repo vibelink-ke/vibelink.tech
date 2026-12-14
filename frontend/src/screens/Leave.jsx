@@ -177,14 +177,23 @@ function Team() {
   );
 }
 
-export default function Leave() {
+/** My leave and (leave.approve) the team's requests: the Leave tab of Staff → Attendance. */
+export function LeaveBody() {
   const store = useStore();
   const canApprove = !!(store.session?.perms?.['leave.approve'] || store.session?.superAdmin);
   const [tab, setTab] = useState('mine');
   return (
-    <Screen title="Leave" subtitle="Ask for leave and see your balance. Managers approve the team's requests here.">
+    <>
       {canApprove && <Tabs tabs={[{ id: 'mine', label: 'My leave' }, { id: 'team', label: 'Team requests' }]} value={tab} onChange={setTab} />}
       {canApprove && tab === 'team' ? <Team /> : <Mine />}
+    </>
+  );
+}
+
+export default function Leave() {
+  return (
+    <Screen title="Leave" subtitle="Ask for leave and see your balance. Managers approve the team's requests here.">
+      <LeaveBody />
     </Screen>
   );
 }

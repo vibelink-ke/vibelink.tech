@@ -4077,3 +4077,7 @@ alter table tickets add column if not exists customer_stage_at timestamptz;
 -- The contract end (and so the badge expiry) new staff get, owners and managers excepted. Set per company in
 -- Attendance → Start times; "Apply to current staff" sets it on everyone already there.
 alter table attendance_settings add column if not exists default_contract_end date;
+
+-- The company's logo (Settings → Company logo): on staff ID cards, printed and on the phone.
+alter table tenants add column if not exists logo bytea;
+alter table tenants add column if not exists logo_mime text;

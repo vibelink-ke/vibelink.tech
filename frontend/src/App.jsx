@@ -77,9 +77,7 @@ const SaasRevenue = lazy(() => import('./screens/SaasRevenue'));
 const Staff = lazy(() => import('./screens/Staff'));
 const Hr = lazy(() => import('./screens/Hr'));
 const AttendancePage = lazy(() => import('./screens/AttendancePage'));
-const Leave = lazy(() => import('./screens/Leave'));
 const StaffDocuments = lazy(() => import('./screens/StaffDocuments'));
-const MyIdPage = lazy(() => import('./screens/MyIdPage'));
 const FieldApp = lazy(() => import('./screens/field/FieldApp'));
 const SalesApp = lazy(() => import('./screens/sales/SalesApp'));
 const FieldTeam = lazy(() => import('./screens/FieldTeam'));
@@ -382,9 +380,9 @@ export default function App() {
             <Route path="/expenses" element={<Navigate to="/payments/expenses" replace />} />
             <Route path="/hr" element={<Hr />} />
             <Route path="/attendance" element={<AttendancePage />} />
-            <Route path="/leave" element={<Leave />} />
+            <Route path="/leave" element={<Navigate to="/attendance?tab=leave" replace />} />
             <Route path="/documents" element={<StaffDocuments />} />
-            <Route path="/my-id" element={<MyIdPage />} />
+            <Route path="/my-id" element={<Navigate to="/documents?tab=id" replace />} />
 
             <Route path="/tenants" element={<Tenants />} />
             <Route path="/saas-revenue" element={<SaasRevenue />} />

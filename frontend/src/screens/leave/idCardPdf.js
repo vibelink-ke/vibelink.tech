@@ -30,6 +30,20 @@ async function squarePhoto(dataUrl) {
   } catch { return null; }
 }
 
+/** Any logo (PNG, JPEG, WebP, SVG) redrawn as a PNG the PDF can hold, with its width and height for the aspect ratio. */
+async function logoPng(dataUrl) {
+  if (!dataUrl) return null;
+  try {
+    const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl; });
+    const w = img.naturalWidth || img.width || 300; const h = img.naturalHeight || img.height || 100;
+    const scale = Math.min(1, 900 / w);
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return { data: c.toDataURL('image/png'), w: c.width, h: c.height };
+  } catch { return null; }
+}
+
 export async function downloadIdCard(card) {
   const { jsPDF } = await import('jspdf');
   const W = 85.6; const H = 54;
@@ -38,8 +52,16 @@ export async function downloadIdCard(card) {
   // Front.
   doc.setFillColor(...BLUE); doc.rect(0, 0, W, 11, 'F');
   doc.setFillColor(...DARK); doc.rect(0, 11, W, 1.2, 'F');
-  doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
-  doc.text(plain(card.company).slice(0, 34), 4, 7.3);
+  const logo = await logoPng(card.logoData);
+  let nameX = 4;
+  if (logo) {
+    const lh = 7; const lw = Math.min(26, (logo.w / logo.h) * lh);
+    doc.setFillColor(255, 255, 255); doc.roundedRect(2.5, 2, lw + 3, lh + 1, 1.2, 1.2, 'F');
+    doc.addImage(logo.data, 'PNG', 4, 2.5, lw, lh);
+    nameX = lw + 8;
+  }
+  doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(logo ? 9 : 10.5);
+  doc.text(plain(card.company).slice(0, logo ? 26 : 34), nameX, 7.3);
   doc.setFontSize(6.5); doc.setFont('helvetica', 'normal'); doc.text('STAFF ID', W - 4, 7.3, { align: 'right' });
 
   const photo = await squarePhoto(card.photoData);
@@ -74,6 +96,7 @@ export async function downloadIdCard(card) {
   doc.text('If found, please return to', 41, 35);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7);
   doc.text(doc.splitTextToSize(`${plain(card.company)}${card.companyPhone ? ` · ${plain(card.companyPhone)}` : ''}`, 40), 41, 39);
+  if (logo) { const lh = 5; const lw = Math.min(22, (logo.w / logo.h) * lh); doc.addImage(logo.data, 'PNG', 41, 42.5, lw, lh); }
   doc.setFontSize(5.8); doc.setTextColor(...MUTED);
   doc.text('This card remains company property and must be returned when employment ends.', W / 2, H - 4.5, { align: 'center' });
 

@@ -67,10 +67,8 @@ export const NAV_SECTIONS = [
   {
     heading: 'STAFF',
     items: [
-      { to: '/attendance', label: 'Attendance', perm: 'attendance.view' },
-      { to: '/leave', label: 'Leave', perm: 'leave.request' },
+      { to: '/attendance', label: 'Attendance', perm: 'leave.request' },
       { to: '/documents', label: 'Documents', perm: 'documents.sign' },
-      { to: '/my-id', label: 'My staff ID', perm: 'staff.own_id' },
       { to: '/hr', label: 'HR & payroll' },
     ],
   },

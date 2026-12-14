@@ -9,7 +9,7 @@ import { api } from '../api/client';
  * attendance.js clockGuard). Until then this screen stands in front of the office app and the sales app. Asking for
  * leave and signing documents stay reachable. The owner, and a tenant that turned the rule off, never see it.
  */
-const OPEN_PATHS = ['/leave', '/documents'];
+const OPEN_PATHS = ['/leave', '/attendance', '/documents', '/my-id'];
 
 export default function ClockInGate({ children }) {
   const store = useStore();
@@ -76,7 +76,7 @@ export default function ClockInGate({ children }) {
           {busy ? 'Clocking in…' : 'Clock in'}
         </button>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-          <button type="button" style={link} onClick={() => navigate('/leave')}>Ask for leave</button>
+          <button type="button" style={link} onClick={() => navigate('/attendance?tab=leave')}>Ask for leave</button>
           <button type="button" style={link} onClick={() => navigate('/documents')}>Documents</button>
           <button type="button" style={{ ...link, color: color.muted }} onClick={() => store.signOut()}>Sign out</button>
         </div>

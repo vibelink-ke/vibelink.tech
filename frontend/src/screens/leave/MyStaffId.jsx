@@ -42,7 +42,10 @@ export default function MyStaffId({ compact = false }) {
   return (
     <div style={{ background: '#fff', border: '1px solid #e4e6e1', borderRadius: 18, overflow: 'hidden', maxWidth: 380, width: '100%', margin: '0 auto', boxShadow: '0 12px 30px -20px rgba(0,0,0,.35)' }}>
       <div style={{ background: 'linear-gradient(135deg,#1652d9,#0e3c9e)', color: '#fff', padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ fontWeight: 800, fontSize: 16 }}>{id.company}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          {id.logoData && <img src={id.logoData} alt="" style={{ height: 30, maxWidth: 110, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: '3px 6px' }} />}
+          <div style={{ fontWeight: 800, fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{id.company}</div>
+        </div>
         <div style={{ fontSize: 11, letterSpacing: '.12em', opacity: 0.85 }}>STAFF ID</div>
       </div>
       <div style={{ padding: 18, display: 'grid', justifyItems: 'center', gap: 8, textAlign: 'center' }}>

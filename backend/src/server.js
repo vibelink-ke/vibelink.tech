@@ -124,6 +124,8 @@ app.use((req, res, next) => {
 app.use('/api/expenses/:id/receipt', express.json({ limit: '8mb' }));
 // A job photo arrives as a base64 data URL (the app shrinks it first); same reasoning as the receipt above.
 app.use('/api/field/jobs/:id/photos', express.json({ limit: '8mb' }));
+// The company logo is a picture too (up to 500KB, base64'd in JSON).
+app.use('/api/settings/logo', express.json({ limit: '1mb' }));
 // A whole network design saved from SkyPlan.
 app.use('/api/open', express.json({ limit: '25mb' }));
 app.use('/api/skyplan/items', express.json({ limit: '8mb' }));
@@ -1165,6 +1167,16 @@ app.get('/api/public/brand', wrap(async (req, res) => {
  * to see it immediately, and everyone else's browser tab catches up within a
  * day rather than this being fetched fresh on every single page load.
  */
+app.get('/api/public/logo', wrap(async (req, res) => {
+  const tenant = await tenantByHost(req.hostname)
+    ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  if (!tenant) return res.status(404).end();
+  const { rows: [row] } = await pool.query('select logo, logo_mime from tenants where id=$1', [tenant.id]);
+  if (!row?.logo_mime) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.type(row.logo_mime).send(row.logo);
+}));
+
 app.get('/api/public/favicon', wrap(async (req, res) => {
   const tenant = await tenantByHost(req.hostname)
     ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
@@ -6015,8 +6027,9 @@ app.post('/api/payroll/runs', requirePermission('payroll.create'), wrap(async (r
 
   const { rows: salaried } = await pool.query(
     `select staff_id, base_salary from hr_profiles
-      where tenant_id=$1 and employment_status='active' and base_salary > 0`,
-    [req.tenant.id]);
+      where tenant_id=$1 and employment_status='active' and base_salary > 0
+        and (contract_ends_at is null or contract_ends_at >= $2::date)`,
+    [req.tenant.id, periodStart]);
   for (const s of salaried) {
     await pool.query(
       `insert into payroll_items (run_id, staff_id, type, amount, note) values ($1,$2,'salary',$3,$4)`,
@@ -6033,6 +6046,7 @@ app.post('/api/payroll/runs', requirePermission('payroll.create'), wrap(async (r
     `select rc.id, r.staff_id, rc.amount from referral_commissions rc
        join referrers r on r.id = rc.referrer_id
       where rc.tenant_id=$1 and rc.status='owed' and r.staff_id is not null
+        and coalesce((select employment_status from hr_profiles h where h.staff_id = r.staff_id), 'active') = 'active'
         and not exists (select 1 from payroll_items pi where pi.type='commission' and pi.source_id = rc.id)`,
     [req.tenant.id]);
   for (const c of commissions) {
@@ -6057,6 +6071,11 @@ app.post('/api/payroll/runs/:id/items', requirePermission('payroll.create'), wra
   const { rowCount: staffOk } = await pool.query(
     'select 1 from staff where id=$1 and tenant_id=$2', [staffId, req.tenant.id]);
   if (!staffOk) return res.status(404).json({ error: 'No such staff member' });
+  // Suspended or terminated staff are not paid while suspended: nothing new is added for them.
+  const { rows: [hrRow] } = await pool.query('select employment_status from hr_profiles where staff_id=$1', [staffId]);
+  if (hrRow && hrRow.employment_status !== 'active') {
+    return res.status(409).json({ error: `This staff member is ${hrRow.employment_status}, so nothing can be added for them in payroll.` });
+  }
 
   let value = Number(amount);
   if (!(value > 0)) return res.status(400).json({ error: 'amount must be a positive number' });
@@ -6186,7 +6205,7 @@ app.post('/api/payroll/runs/:id/approve', requirePermission('payroll.approve'), 
        from payroll_items pi
        join staff s on s.id = pi.staff_id
        left join hr_profiles hp on hp.staff_id = pi.staff_id
-      where pi.run_id=$1
+      where pi.run_id=$1 and coalesce(hp.employment_status, 'active') = 'active'
       group by pi.staff_id, hp.payout_method, hp.payout_phone, s.phone
       having sum(pi.amount) > 0`,
     [req.params.id]);
@@ -6227,7 +6246,15 @@ app.post('/api/payroll/runs/:id/disburse', requirePermission('payroll.approve'),
     "select * from payroll_payouts where run_id=$1 and status='pending'", [req.params.id]);
 
   const results = [];
+  const { rows: held } = await pool.query(
+    "select staff_id from hr_profiles where tenant_id=$1 and employment_status <> 'active'", [req.tenant.id]);
+  const notActive = new Set(held.map((h) => h.staff_id));
   for (const p of pending) {
+    if (notActive.has(p.staff_id)) {
+      await pool.query("update payroll_payouts set failed_reason='Suspended or terminated: not paid while suspended' where id=$1", [p.id]);
+      results.push({ staffId: p.staff_id, ok: false, error: 'Suspended or terminated — not paid' });
+      continue;
+    }
     if (p.method === 'manual') {
       await pool.query(
         "update payroll_payouts set status='paid', paid_at=now(), reference=coalesce($2,'manual') where id=$1",
@@ -14184,13 +14211,14 @@ app.get('/api/me/id-card', requirePermission('staff.own_id'), wrap(async (req, r
   if (!req.session?.staff_id) return res.status(404).json({ error: 'No staff ID for this login' });
   const { rows: [s] } = await pool.query(
     `select s.name, s.role, s.photo_data, s.verification_token, coalesce(hr.employment_status, 'active') as employment_status,
-            hr.employee_no, hr.hired_at, hr.badge_expires_at
+            hr.employee_no, hr.hired_at, hr.badge_expires_at, (select case when logo_mime is null then null else 'data:' || logo_mime || ';base64,' || encode(logo, 'base64') end from tenants where id = s.tenant_id) as logo_data
        from staff s left join hr_profiles hr on hr.staff_id = s.id
       where s.id=$1 and s.tenant_id=$2`, [req.session.staff_id, req.tenant.id]);
   if (!s) return res.status(404).json({ error: 'not found' });
   const root = (process.env.ROOT_DOMAIN ?? 'vibelink.tech').toLowerCase();
   res.json({
     name: s.name, role: s.role, photoData: s.photo_data, company: req.tenant.name, companyPhone: req.tenant.support_phone,
+    logoData: s.logo_data ? s.logo_data.replace(/\s+/g, '') : null,
     employeeNo: s.employee_no, issuedAt: s.hired_at, expiresAt: s.badge_expires_at, active: s.employment_status === 'active',
     verifyUrl: `https://${req.tenant.subdomain}.${root}/verify-staff/${s.verification_token}`,
   });
@@ -14199,7 +14227,7 @@ app.get('/api/me/id-card', requirePermission('staff.own_id'), wrap(async (req, r
 app.get('/api/staff/:id/id-card', requirePermission('staff.view'), wrap(async (req, res) => {
   const { rows: [s] } = await pool.query(
     `select s.name, s.role, s.phone, s.photo_data, s.verification_token,
-            hr.employee_no, hr.hired_at, hr.badge_expires_at
+            hr.employee_no, hr.hired_at, hr.badge_expires_at, (select case when logo_mime is null then null else 'data:' || logo_mime || ';base64,' || encode(logo, 'base64') end from tenants where id = s.tenant_id) as logo_data
        from staff s
        left join hr_profiles hr on hr.staff_id = s.id
       where s.id=$1 and s.tenant_id=$2`,
@@ -14208,6 +14236,7 @@ app.get('/api/staff/:id/id-card', requirePermission('staff.view'), wrap(async (r
   const root = (process.env.ROOT_DOMAIN ?? 'vibelink.tech').toLowerCase();
   res.json({
     name: s.name, role: s.role, phone: s.phone, photoData: s.photo_data,
+    logoData: s.logo_data ? s.logo_data.replace(/\s+/g, '') : null,
     company: req.tenant.name, companyPhone: req.tenant.support_phone,
     employeeNo: s.employee_no, issuedAt: s.hired_at, expiresAt: s.badge_expires_at,
     verifyUrl: `https://${req.tenant.subdomain}.${root}/verify-staff/${s.verification_token}`,
@@ -17125,6 +17154,22 @@ app.put('/api/settings/favicon', requireRole('owner'), wrap(async (req, res) => 
     return res.status(400).json({ error: `That file is too large — keep it under ${Math.round(FAVICON_MAX_BYTES / 1024)}KB.` });
   }
   await pool.query('update tenants set favicon=$2, favicon_mime=$3 where id=$1', [req.tenant.id, buf, mime]);
+  res.json({ ok: true });
+}));
+
+/** The company logo: on staff ID cards (on the phone and printed). PNG, JPEG, WebP or SVG, up to 500KB. */
+const LOGO_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']);
+app.put('/api/settings/logo', requireRole('owner'), wrap(async (req, res) => {
+  const m = /^data:([\w./+-]+);base64,(.+)$/.exec(String(req.body?.dataUrl ?? ''));
+  if (!m) return res.status(400).json({ error: 'Not a recognisable image file.' });
+  if (!LOGO_MIME.has(m[1])) return res.status(400).json({ error: 'Use a PNG, JPEG, WebP or SVG file.' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 500 * 1024) return res.status(400).json({ error: 'That file is too large — keep it under 500KB.' });
+  await pool.query('update tenants set logo=$2, logo_mime=$3 where id=$1', [req.tenant.id, buf, m[1]]);
+  res.json({ ok: true });
+}));
+app.delete('/api/settings/logo', requireRole('owner'), wrap(async (req, res) => {
+  await pool.query('update tenants set logo=null, logo_mime=null where id=$1', [req.tenant.id]);
   res.json({ ok: true });
 }));
 

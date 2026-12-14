@@ -644,6 +644,8 @@ export const api = {
   changePassword: (current, next) => post('/api/me/password', { current, next }),
   saveSettings: (s) => put('/api/settings', s),
   saveFavicon: (dataUrl) => put('/api/settings/favicon', { dataUrl }),
+  saveLogo: (dataUrl) => put('/api/settings/logo', { dataUrl }),
+  deleteLogo: () => del('/api/settings/logo'),
   deleteFavicon: () => del('/api/settings/favicon'),
 
   // ── platform owner ──
