@@ -365,6 +365,12 @@ export const api = {
   profitLoss: (months) => get(`/api/reports/profit-loss?months=${months ?? 6}`),
 
   // ── HR & payroll ──
+  leaveMine: () => get('/api/leave/me'),
+  leaveColleagues: () => get('/api/leave/colleagues'),
+  requestLeave: (body) => post('/api/leave', body),
+  cancelLeave: (id) => post(`/api/leave/${id}/cancel`, {}),
+  leaveAll: () => get('/api/leave'),
+  decideLeave: (id, body) => post(`/api/leave/${id}/decide`, body),
   attendanceMe: () => get('/api/attendance/me'),
   attendanceClock: (action, extra = {}) => post('/api/attendance/clock', { action, ...extra }),
   attendanceReport: ({ from, to } = {}) => get(`/api/attendance/report?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`),

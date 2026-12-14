@@ -4006,3 +4006,26 @@ create table if not exists attendance_settings (
 -- When work on a ticket was started, and by whom (the office's Start, or "I have arrived" in the field app).
 alter table tickets add column if not exists started_at timestamptz;
 alter table tickets add column if not exists started_by uuid references staff on delete set null;
+
+-- Leave requests (leave.js): asked for in the app, approved by a manager, counted by the attendance register.
+create table if not exists leave_requests (
+  id              uuid primary key default gen_random_uuid(),
+  tenant_id       uuid not null references tenants on delete cascade,
+  staff_id        uuid not null references staff on delete cascade,
+  type            text not null check (type in ('annual','sick','maternity','paternity','pre_adoptive','compassionate','unpaid')),
+  start_date      date not null,
+  end_date        date not null,
+  days            numeric(5,1) not null,
+  reason          text,
+  cover_staff_id  uuid references staff on delete set null,
+  has_certificate boolean not null default false,
+  short_notice    boolean not null default false,
+  status          text not null default 'pending' check (status in ('pending','approved','declined','cancelled')),
+  decided_by      uuid references staff on delete set null,
+  decided_at      timestamptz,
+  decision_note   text,
+  created_at      timestamptz not null default now(),
+  check (end_date >= start_date)
+);
+create index if not exists leave_requests_tenant_idx on leave_requests (tenant_id, status, start_date);
+create index if not exists leave_requests_staff_idx on leave_requests (staff_id, start_date);

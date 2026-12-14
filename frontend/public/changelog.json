@@ -504,7 +504,8 @@
     "date": "2026-12-14",
     "title": "Attendance: clock in and out",
     "items": [
-      "Clock in and out from the top bar (everyone) or by starting a shift in the field app (technicians). New Attendance page (Staff → Attendance): who is in, late arrivals against your start times, hours, days not clocked in, a warning flag after 3 lates a month, and correcting a forgotten clock-out. Starting work on a ticket now needs you to be clocked in and records when it started."
+      "Clock in and out from the top bar (everyone) or by starting a shift in the field app (technicians). New Attendance page (Staff → Attendance): who is in, late arrivals against your start times, hours, days not clocked in, a warning flag after 3 lates a month, and correcting a forgotten clock-out. Starting work on a ticket now needs you to be clocked in and records when it started.",
+      "Leave requests (Staff → Leave): ask for annual, sick, compassionate, maternity, paternity or unpaid leave with someone to cover; see your balance (21 days a year, built up monthly). Annual leave needs 7 days' notice or a reason. Managers approve or decline in Team requests and see clashes with the cover or others in the same role. Approved leave is not counted as a missed day in Attendance."
     ]
   }
 ]

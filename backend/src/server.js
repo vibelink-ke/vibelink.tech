@@ -40,6 +40,7 @@ import { requirePermission, hasPermission, loadPermissions, savePermissions, PER
 import { registerField } from './field.js';
 import { registerSales } from './sales.js';
 import { registerAttendance } from './attendance.js';
+import { registerLeave } from './leave.js';
 import { msisdnFor, badNumberMessage, forgetTenantCountry, COUNTRIES } from './phone.js';
 import axios from 'axios';
 
@@ -2977,6 +2978,8 @@ registerAgreements(app, { pool, requirePermission, wrap });
 registerSales(app, { pool, requirePermission, hasPermission, wrap, ensureStaffReferrer });
 // Clocking in and out for every staff member, lateness and hours (attendance.js).
 const attendance = registerAttendance(app, { requirePermission, hasPermission, wrap });
+// Leave requests, balances and approvals (leave.js).
+registerLeave(app, { requirePermission, hasPermission, wrap });
 registerField(app, {
   pool, requirePermission, hasPermission, wrap, ensureStaffReferrer, refreshNetwork,
   radius: { disconnectSubscriberSession: async (...a) => (await import('./radius.js')).disconnectSubscriberSession(...a) },

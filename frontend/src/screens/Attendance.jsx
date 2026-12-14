@@ -84,8 +84,9 @@ export default function Attendance() {
             columns={[
               { key: 'name', label: 'Name', render: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },
               { key: 'role', label: 'Role', render: (r) => <span style={{ textTransform: 'capitalize' }}>{r.role}</span> },
-              { key: 'now', label: 'Now', render: (r) => (r.onNow ? <Badge tone="active">Clocked in</Badge> : <span style={{ color: color.muted, fontSize: 12 }}>Off</span>) },
+              { key: 'now', label: 'Now', render: (r) => (r.onNow ? <Badge tone="active">Clocked in</Badge> : r.onLeave ? <Badge tone="pending">On leave</Badge> : <span style={{ color: color.muted, fontSize: 12 }}>Off</span>) },
               { key: 'days', label: 'Days in', align: 'right', render: (r) => <span style={{ fontFamily: font.mono }}>{r.daysPresent}</span> },
+              { key: 'leave', label: 'Leave', align: 'right', render: (r) => <span style={{ fontFamily: font.mono, color: r.leaveDays ? color.ink : color.muted }}>{r.leaveDays ?? 0}</span> },
               { key: 'missed', label: 'Days not in', align: 'right', render: (r) => <span style={{ fontFamily: font.mono, color: r.daysMissed ? color.amberInk : color.muted }}>{r.daysMissed}</span> },
               {
                 key: 'late', label: 'Late', align: 'right',
@@ -108,7 +109,7 @@ export default function Attendance() {
         )}
         <div style={{ fontSize: 12, color: color.muted, marginTop: 10, lineHeight: 1.5 }}>
           Staff policy: {s?.lateWarnAfter ?? 3} unexplained late arrivals in a month earn a written warning. "Beyond a day" is time worked past {s?.dayHours ?? 9} hours in a day; overtime is only paid when a supervisor asked for it.
-          A clock-in nobody closed is closed after the working day and shows as "not clocked out" until corrected.
+          Days on approved leave are not counted as days not in. A clock-in nobody closed is closed after the working day and shows as "not clocked out" until corrected.
         </div>
       </Card>
 

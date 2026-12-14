@@ -14,6 +14,7 @@
  *   PUT   /api/attendance/settings      (attendance.manage)
  */
 import { pool } from './db.js';
+import { leaveDaysIn } from './leave.js';
 
 const DEFAULTS = { officeStart: '08:00', officeSaturdayStart: '09:00', fieldStart: '08:00', graceMinutes: 10, dayHours: 9, lateWarnAfter: 3 };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -176,6 +177,14 @@ export function registerAttendance(app, { requirePermission, hasPermission, wrap
         order by st.name`, [req.tenant.id]).catch(() => ({ rows: [] }));
     for (const st of everyone) {
       if (!people.has(st.id)) summary.push({ staffId: st.id, name: st.name, role: st.role, daysPresent: 0, daysMissed: wd.n, lates: 0, lateMinutes: 0, minutes: 0, overtimeMinutes: 0, autoClosed: 0, onNow: false, warn: false });
+    }
+    // Approved leave is not a missed day.
+    const leave = await leaveDaysIn(req.tenant.id, from, to, tz);
+    for (const x of summary) {
+      const l = leave.get(x.staffId);
+      x.leaveDays = l?.n ?? 0;
+      x.onLeave = !!l?.on_leave_now;
+      x.daysMissed = Math.max(0, x.daysMissed - x.leaveDays);
     }
     res.json({ from, to, workingDays: wd.n, settings: s, summary, records: rows });
   }));
