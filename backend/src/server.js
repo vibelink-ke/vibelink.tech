@@ -3249,6 +3249,18 @@ app.get('/portal/wifi', wrap(async (req, res) => {
   const t = await wifiTarget(s.tenant_id, s.subscriber_id);
   res.json({ available: !!t, ssid: t?.ssid ?? null });
 }));
+/** The devices connected to the customer's own router (phones, TVs, laptops), when their router reports to our TR-069 ACS. ?fresh=1 re-reads it. */
+app.get('/portal/devices', wrap(async (req, res) => {
+  const s = await portalSession(req);
+  if (!s) return res.status(401).json({ error: 'not signed in' });
+  const { customerDevices } = await import('./wifi.js');
+  try {
+    res.json(await customerDevices(s.tenant_id, s.subscriber_id, { fresh: req.query.fresh === '1' }));
+  } catch (e) {
+    console.warn('portal devices:', e.message);
+    res.status(502).json({ error: 'Your router could not be reached right now. Try again in a few minutes.' });
+  }
+}));
 /** The customer changes their own WiFi name and password. */
 app.post('/portal/wifi', loginLimiter, wrap(async (req, res) => {
   const s = await portalSession(req);
@@ -10336,6 +10348,11 @@ app.post('/api/tr069/unmatched/:genieacsId/claim', requirePermission('tr069.mana
   const subscriberId = req.body?.subscriberId;
   if (!subscriberId) return res.status(400).json({ error: 'Choose a client.' });
   try { await m.claimUnmatched(req.tenant.id, req.params.genieacsId, subscriberId); res.json({ ok: true }); } catch (e) { tr069Fail(res, e, 400); }
+}));
+
+app.get('/api/tr069/devices/:id/hosts', requirePermission('tr069.view'), wrap(async (req, res) => {
+  const m = await tr069();
+  try { res.json(await m.connectedHosts(req.tenant.id, req.params.id, { fresh: req.query.fresh === '1' })); } catch (e) { tr069Fail(res, e, 400); }
 }));
 
 app.post('/api/tr069/devices/:id/wifi', requirePermission('tr069.manage'), wrap(async (req, res) => {

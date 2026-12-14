@@ -12,6 +12,43 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, Screen, Table, Toggle 
  * device has actually called in. Once matched, its WiFi name/password, PPPoE login, reboot and factory reset
  * can all be set from here, and it appears with its own status: last seen, WAN address, WiFi clients.
  */
+/** The devices on a customer's router, read over TR-069. */
+function ConnectedHosts({ id }) {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const read = async (fresh) => {
+    setBusy(true); setErr('');
+    try { setData(await api.tr069Hosts(id, fresh)); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  useEffect(() => { read(false); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hosts = data?.hosts ?? [];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 13, fontWeight: 600 }}>Connected devices</span>
+        <span style={{ fontSize: 12, color: color.muted }}>{data ? `${hosts.filter((h) => h.active !== false).length} on now · read ${ago(data.readAt ?? data.lastInform)}` : ''}</span>
+        <span onClick={() => !busy && read(true)} style={{ fontSize: 12.5, color: color.green, cursor: 'pointer', fontWeight: 600 }}>{busy ? 'Reading…' : 'Read again'}</span>
+      </div>
+      {err && <span style={{ fontSize: 12.5, color: color.rust }}>{err}</span>}
+      {data && !hosts.length && <span style={{ fontSize: 12.5, color: color.muted }}>The router has not reported any devices yet. Press Read again.</span>}
+      {hosts.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', border: `1px solid ${color.line}`, borderRadius: 8, overflow: 'hidden' }}>
+          {hosts.map((h) => (
+            <div key={h.mac} style={{ display: 'flex', gap: 10, padding: '7px 10px', borderTop: `1px solid ${color.line}`, fontSize: 12.5, alignItems: 'center', opacity: h.active === false ? 0.55 : 1 }}>
+              <span style={{ flex: 1, fontWeight: 600 }}>{h.name ?? 'Unnamed device'}</span>
+              <span style={{ fontFamily: font.mono, color: color.muted }}>{h.ip ?? ''}</span>
+              <span style={{ fontFamily: font.mono, color: color.muted }}>{h.mac}</span>
+              <span style={{ width: 54, color: color.muted }}>{h.via === 'wifi' ? 'WiFi' : h.via === 'cable' ? 'Cable' : ''}</span>
+              <Badge tone={h.active === false ? 'default' : 'active'}>{h.active === false ? 'Away' : 'On'}</Badge>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const ago = (iso) => {
   if (!iso) return 'never';
   const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -177,7 +214,9 @@ export default function Tr069() {
               <span onClick={refresh} style={{ color: color.green, cursor: 'pointer', fontWeight: 600 }}>Refresh status</span>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <ConnectedHosts id={detail.id} />
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: `1px solid ${color.line}`, paddingTop: 14 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>WiFi</span>
               <Field label="WiFi name"><Input value={wifi.ssid} onChange={(e) => setWifiForm((f) => ({ ...f, ssid: e.target.value }))} maxLength={32} /></Field>
               <Field label="WiFi password" hint="8 or more characters"><Input value={wifi.password} onChange={(e) => setWifiForm((f) => ({ ...f, password: e.target.value }))} /></Field>

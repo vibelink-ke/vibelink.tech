@@ -179,9 +179,8 @@ export function registerField(app, { pool, requirePermission, hasPermission, wra
       `${JOB_SELECT}
         where t.tenant_id=$1 and t.status <> 'resolved'
           and (t.assigned_to = $2 or t.assigned_to is null)
+        -- First come, first served: their own jobs first, then oldest raised first. Priority is shown, it does not jump the queue.
         order by (t.assigned_to = $2) desc nulls last,
-                 t.scheduled_at nulls last,
-                 case t.priority when 'critical' then 0 when 'high' then 1 when 'medium' then 2 else 3 end,
                  t.created_at`,
       [req.tenant.id, me(req)]);
     res.json(rows.map((j) => ({ ...j, mine: j.assigned_to === me(req) })));

@@ -31,6 +31,7 @@ const api = {
   requestPlanChange: (planId) => api.call('POST', '/portal/request-plan-change', { planId }),
   recover: (phone) => api.call('POST', '/portal/recover', { phone }),
   wifi: () => api.call('GET', '/portal/wifi'),
+  devices: (fresh) => api.call('GET', `/portal/devices${fresh ? '?fresh=1' : ''}`),
   refreshNetwork: () => api.call('POST', '/portal/refresh-network'),
   setWifi: (ssid, password, band5) => api.call('POST', '/portal/wifi', { ssid, password, band5 }),
   changePassword: (currentPassword, newPassword) =>
@@ -496,6 +497,19 @@ export default function CustomerPortal() {
     }
   };
   const [wifiOpen, setWifiOpen] = useState(false);
+  // The devices on the customer's own router (phones, TVs, laptops), when the router reports to us.
+  const [devs, setDevs] = useState(null);          // { available, hosts, readAt, lastInform }
+  const [devsBusy, setDevsBusy] = useState(false);
+  const [devsMsg, setDevsMsg] = useState('');
+  const [devsAll, setDevsAll] = useState(false);
+  const readDevices = async (fresh) => {
+    setDevsBusy(true); setDevsMsg('');
+    try { setDevs(await api.devices(fresh)); } catch (e) { setDevsMsg(e.message); } finally { setDevsBusy(false); }
+  };
+  useEffect(() => {
+    if (!me) return;
+    api.devices(false).then(setDevs).catch(() => setDevs({ available: false }));
+  }, [!!me]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!me) return;
     api.wifi().then((w) => { setWifiInfo(w); setWifiForm((f) => ({ ...f, ssid: f.ssid || w.ssid || '' })); }).catch(() => setWifiInfo({ available: false }));
@@ -1074,6 +1088,42 @@ export default function CustomerPortal() {
           {netMsg && <span style={{ fontSize: 12.5, color: netMsg.startsWith('Done') ? pc.teal : pc.rust }}>{netMsg}</span>}
           <button style={button(false)} onClick={refreshNetwork} disabled={netBusy}>{netBusy ? 'Refreshing…' : 'Refresh network'}</button>
         </div>
+
+        {devs?.available && (() => {
+          const list = devs.hosts ?? [];
+          const on = list.filter((h) => h.active !== false);
+          const shown = devsAll ? list : on;
+          const when = devs.readAt ?? devs.lastInform;
+          const mins = when ? Math.max(0, Math.round((Date.now() - new Date(when).getTime()) / 60000)) : null;
+          const age = mins == null ? '' : mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.floor(mins / 60)} h ago` : `${Math.floor(mins / 1440)} day(s) ago`;
+          return (
+            <div style={card}>
+              <span style={{ fontSize: 14, fontWeight: 700 }}>Devices on your WiFi</span>
+              <span style={{ fontSize: 13, color: pc.muted }}>
+                {on.length} connected now{age ? `, as your router reported ${age}` : ''}. See a device you do not know? Change your WiFi password below.
+              </span>
+              {shown.map((h) => (
+                <div key={h.mac} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 0', borderTop: `1px solid ${pc.line}`, opacity: h.active === false ? 0.6 : 1 }}>
+                  <span style={{ fontSize: 13.5, fontWeight: 600 }}>
+                    {h.name ?? 'Unnamed device'}
+                    <span style={{ fontWeight: 400, fontSize: 12, color: h.active === false ? pc.muted : pc.teal }}>{h.active === false ? '  · not connected now' : '  · connected'}</span>
+                  </span>
+                  <span style={{ fontSize: 12, color: pc.muted }}>
+                    {[h.via === 'wifi' ? 'WiFi' : h.via === 'cable' ? 'Cable' : null, h.ip, h.mac.toUpperCase()].filter(Boolean).join('  ·  ')}
+                  </span>
+                </div>
+              ))}
+              {!list.length && <span style={{ fontSize: 12.5, color: pc.muted }}>Your router has not sent its device list yet. Tap Check again.</span>}
+              {list.length > on.length && (
+                <button style={button(false)} onClick={() => setDevsAll((v) => !v)}>
+                  {devsAll ? 'Show only connected devices' : `Also show ${list.length - on.length} recently connected`}
+                </button>
+              )}
+              {devsMsg && <span style={{ fontSize: 12.5, color: pc.rust }}>{devsMsg}</span>}
+              <button style={button(false)} onClick={() => readDevices(true)} disabled={devsBusy}>{devsBusy ? 'Asking your router…' : 'Check again'}</button>
+            </div>
+          );
+        })()}
 
         {wifi?.available && (
           <div style={card}>

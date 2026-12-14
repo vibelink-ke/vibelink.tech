@@ -295,3 +295,53 @@ export async function autoProvisionNew(tenantId) {
   }
   return { provisioned: done };
 }
+
+/**
+ * The devices connected to a customer's router: its LAN host table (TR-181 Device.Hosts.Host.*, TR-098
+ * InternetGatewayDevice.LANDevice.1.Hosts.Host.*). `fresh` asks the router to read the table again first; a router
+ * that does not answer within the connection timeout is left with the task queued, and what it last reported is
+ * returned with the time it was read.
+ */
+const HOST_BASES = { tr181: 'Device.Hosts.Host', tr098: 'InternetGatewayDevice.LANDevice.1.Hosts.Host' };
+export async function connectedHosts(tenantId, id, { fresh = false } = {}) {
+  const d = await deviceRow(tenantId, id);
+  const bases = d.data_model ? [HOST_BASES[d.data_model]] : Object.values(HOST_BASES);
+  let refreshed = false;
+  if (fresh) {
+    for (const b of bases) {
+      try { await runTask(d.genieacs_id, { name: 'refreshObject', objectName: `${b}.` }); refreshed = true; break; } catch { /* try the other shape, or use what is stored */ }
+    }
+  }
+  const [doc] = (await nbi('GET', '/devices', {
+    params: { query: JSON.stringify({ _id: d.genieacs_id }), projection: [...bases, '_lastInform'].join(',') },
+  })) ?? [];
+  if (!doc) return { hosts: [], readAt: null, lastInform: d.last_inform ?? null, refreshed };
+  let table = null;
+  for (const b of bases) {
+    const node = b.split('.').reduce((o, k) => (o == null ? o : o[k]), doc);
+    if (node) { table = node; break; }
+  }
+  const val = (o, k) => (o?.[k]?._value !== undefined ? o[k]._value : null);
+  let readAt = null;
+  const hosts = [];
+  for (const [k, h] of Object.entries(table ?? {})) {
+    if (!/^\d+$/.test(k) || !h || typeof h !== 'object') continue;
+    const mac = String(val(h, 'MACAddress') ?? '').toLowerCase();
+    if (!mac) continue;
+    for (const f of Object.values(h)) {
+      const t = f?._timestamp ? new Date(f._timestamp).getTime() : 0;
+      if (t && (!readAt || t > readAt)) readAt = t;
+    }
+    const how = `${val(h, 'InterfaceType') ?? ''} ${val(h, 'Layer1Interface') ?? ''} ${val(h, 'Layer2Interface') ?? ''}`;
+    const active = val(h, 'Active');
+    hosts.push({
+      name: String(val(h, 'HostName') ?? '').trim() || null,
+      mac,
+      ip: val(h, 'IPAddress') || null,
+      via: /802\.11|wifi|wlan|ssid/i.test(how) ? 'wifi' : /ethernet|lan/i.test(how) ? 'cable' : null,
+      active: active == null ? null : active === true || String(active).toLowerCase() === 'true' || String(active) === '1',
+    });
+  }
+  hosts.sort((a, b) => (b.active === true) - (a.active === true) || String(a.name ?? '~').localeCompare(String(b.name ?? '~')));
+  return { hosts, readAt: readAt ? new Date(readAt).toISOString() : null, lastInform: doc._lastInform ?? d.last_inform ?? null, refreshed };
+}

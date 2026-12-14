@@ -37,10 +37,8 @@ export default function FieldTech() {
     return (store.tickets ?? [])
       .filter((t) => t.assigned_to === myId && t.status !== 'resolved')
       .map((t) => ({ ...t, client: clientById[t.subscriber_id] }))
-      .sort((a, b) => {
-        const order = { critical: 0, high: 1, medium: 2, low: 3 };
-        return (order[a.priority] ?? 9) - (order[b.priority] ?? 9);
-      });
+      // First come, first served: oldest raised first.
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   }, [store.tickets, store.session, clientById]);
 
   const setStatus = async (t, status) => {

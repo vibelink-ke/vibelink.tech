@@ -63,3 +63,24 @@ export async function changeWifi(tenantId, subscriberId, input, by = 'staff') {
     [tenantId, subscriberId, s?.account_code ?? null, by, `WiFi name set to "${ssid}"${band5 ? ' (and 5 GHz)' : ''} by ${by}`]).catch(() => {});
   return { ok: true, kind: target.kind };
 }
+
+// A fresh read of the router's device list is asked for at most once a minute per account; in between the last list is shown.
+const lastRead = new Map();
+/**
+ * The devices on the customer's own router, for their page: { available, hosts, readAt, lastInform }. Only a router that calls our
+ * own TR-069 ACS can be read; an ONU that is only managed through SmartOLT, or a business (shared building) line, has no list here.
+ */
+export async function customerDevices(tenantId, subscriberId, { fresh = false } = {}) {
+  const { rows: [kind] } = await pool.query('select category from subscribers where tenant_id=$1 and id=$2', [tenantId, subscriberId]).catch(() => ({ rows: [] }));
+  if (/^business/i.test(kind?.category ?? '')) return { available: false };
+  const { rows: [dev] } = await pool.query(
+    'select id from tr069_devices where tenant_id=$1 and subscriber_id=$2 order by last_inform desc nulls last, updated_at desc nulls last limit 1',
+    [tenantId, subscriberId]).catch(() => ({ rows: [] }));
+  if (!dev) return { available: false };
+  const key = `${tenantId}:${subscriberId}`;
+  const now = Date.now();
+  const mayRefresh = fresh && now - (lastRead.get(key) ?? 0) > 60000;
+  if (mayRefresh) lastRead.set(key, now);
+  const { connectedHosts } = await import('./tr069.js');
+  return { available: true, ...(await connectedHosts(tenantId, dev.id, { fresh: mayRefresh })) };
+}

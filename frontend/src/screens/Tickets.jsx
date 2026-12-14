@@ -20,6 +20,13 @@ const barTone = (s) => (s === 'resolved' ? color.mint : s === 'in_progress' ? co
 const pctFor = (s) => (s === 'resolved' ? 100 : s === 'in_progress' ? 55 : 10);
 const when = (d) => (d ? new Date(d).toLocaleString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 
+/** How long a ticket has been waiting, short. */
+const waited = (iso) => {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 60) return `${mins} min`;
+  if (mins < 1440) return `${Math.floor(mins / 60)} h`;
+  return `${Math.floor(mins / 1440)} d`;
+};
 const overdue = (t) => t.due_at && t.status !== 'resolved' && new Date(t.due_at) < new Date();
 
 export default function Tickets() {
@@ -45,9 +52,15 @@ export default function Tickets() {
     overdue: tickets.filter(overdue).length,
   };
 
+  // First come, first served: work still to do is listed oldest raised first, and each open ticket shows its place in the queue.
+  // Resolved and All stay newest first (history, not a queue).
+  const queue = tickets.filter((t) => t.status !== 'resolved').sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const place = new Map(queue.map((t, i) => [t.id, i + 1]));
   const visible = tickets.filter((t) =>
     filter === 'all' ? true : filter === 'open' ? t.status !== 'resolved' : filter === 'overdue' ? overdue(t) : t.status === filter
-  );
+  ).sort((a, b) => (filter === 'resolved' || filter === 'all'
+    ? new Date(b.created_at) - new Date(a.created_at)
+    : new Date(a.created_at) - new Date(b.created_at)));
 
   const create = async () => {
     if (!f.subject.trim()) return store.toast('Give the ticket a subject');
@@ -212,7 +225,20 @@ export default function Tickets() {
           empty={tickets.length ? 'Nothing in this view' : 'No tickets — nothing is broken right now'}
           rows={visible}
           columns={[
-            { key: 'number', label: 'Ref', render: (t) => <span style={{ fontFamily: font.mono, fontSize: 12 }}>{t.number}</span> },
+            {
+              key: 'number',
+              label: 'Ref',
+              render: (t) => (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  <span style={{ fontFamily: font.mono, fontSize: 12 }}>{t.number}</span>
+                  {place.has(t.id) && (
+                    <span title="First come, first served: its place in the queue of tickets still to do" style={{ fontSize: 11, color: place.get(t.id) === 1 ? color.green : color.muted, fontWeight: place.get(t.id) === 1 ? 700 : 400 }}>
+                      #{place.get(t.id)} in line · {waited(t.created_at)}
+                    </span>
+                  )}
+                </div>
+              ),
+            },
             {
               key: 'subject',
               label: 'Subject',

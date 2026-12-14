@@ -537,6 +537,7 @@ export const api = {
   tr069Reboot: (id) => post(`/api/tr069/devices/${id}/reboot`, {}),
   tr069FactoryReset: (id) => post(`/api/tr069/devices/${id}/factory-reset`, {}),
   tr069Refresh: (id) => post(`/api/tr069/devices/${id}/refresh`, {}),
+  tr069Hosts: (id, fresh) => get(`/api/tr069/devices/${id}/hosts${fresh ? '?fresh=1' : ''}`),
   setTr069Serial: (subscriberId, serial) => put(`/api/subscribers/${subscriberId}/tr069-serial`, { serial }),
   mapConfig: () => get('/api/map-config'),
   createNetNode: (b) => post('/api/network/nodes', b),
