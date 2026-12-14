@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { color, font, radius } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
+import { downloadIdCard } from './leave/idCardPdf';
 import { Badge, Button, Card, Field, Grid, Input, Modal, Screen, Select, Stat, Table, Tabs, Toggle } from '../ui/primitives';
 
 // The five roles the backend actually understands (requirePermission,
@@ -471,7 +472,8 @@ export default function Staff() {
         footer={
           <>
             <Button onClick={() => setIdCard(null)}>Close</Button>
-            <Button variant="primary" onClick={() => window.print()}>Print</Button>
+            <Button onClick={() => window.print()}>Print</Button>
+            <Button variant="primary" onClick={() => downloadIdCard(idCard)}>Download card PDF</Button>
           </>
         }
       >

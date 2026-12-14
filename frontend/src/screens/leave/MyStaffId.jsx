@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../../api/client';
+import { downloadIdCard } from './idCardPdf';
 
 /**
  * The staff member's own ID, on their phone: what they show a customer at the door. The QR code opens the public
@@ -57,6 +58,13 @@ export default function MyStaffId({ compact = false }) {
         <div style={{ fontSize: 12, color: '#6b7269', lineHeight: 1.45 }}>
           Customers: scan to check I work for {id.company}.{id.companyPhone ? ` Or call ${id.companyPhone}.` : ''}
         </div>
+        <button
+          type="button"
+          onClick={() => downloadIdCard(id)}
+          style={{ marginTop: 6, padding: '10px 14px', borderRadius: 10, border: '1px solid #d6d9d3', background: '#fff', color: '#1652d9', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
+        >
+          Download printable ID (PDF)
+        </button>
         {compact && <button type="button" onClick={() => setOpen(false)} style={{ border: 0, background: 'none', color: '#1652d9', fontWeight: 600, fontSize: 14, cursor: 'pointer', marginTop: 4 }}>Hide</button>}
       </div>
     </div>
