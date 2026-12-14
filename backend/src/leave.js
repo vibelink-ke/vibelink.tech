@@ -82,7 +82,7 @@ export function registerLeave(app, { requirePermission, hasPermission, wrap }) {
   app.get('/api/leave/colleagues', ask, wrap(async (req, res) => {
     const { rows } = await pool.query(
       `select st.id, st.name, st.role from staff st left join hr_profiles h on h.staff_id = st.id
-        where st.tenant_id=$1 and st.id <> $2 and not coalesce(st.is_super_admin, false) and coalesce(h.employment_status, 'active') = 'active'
+        where st.tenant_id=$1 and st.id <> $2 and not coalesce(st.is_super_admin, false) and st.role <> 'platform_admin' and coalesce(h.employment_status, 'active') = 'active'
         order by st.name`, [req.tenant.id, me(req) ?? '00000000-0000-0000-0000-000000000000']);
     res.json(rows);
   }));

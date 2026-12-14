@@ -116,7 +116,7 @@ export function registerStaffDocs(app, { requirePermission, hasPermission, wrap 
         where d.tenant_id=$1 and d.active order by d.updated_at desc`, [req.tenant.id]);
     const { rows: [{ n }] } = await pool.query(
       `select count(*)::int as n from staff st left join hr_profiles h on h.staff_id = st.id
-        where st.tenant_id=$1 and not coalesce(st.is_super_admin, false) and coalesce(h.employment_status, 'active') = 'active'`, [req.tenant.id]);
+        where st.tenant_id=$1 and not coalesce(st.is_super_admin, false) and st.role <> 'platform_admin' and coalesce(h.employment_status, 'active') = 'active'`, [req.tenant.id]);
     res.json(rows.map((d) => ({ ...d, expected: d.staff_id ? 1 : n })));
   }));
 
@@ -168,7 +168,7 @@ export function registerStaffDocs(app, { requirePermission, hasPermission, wrap 
          from staff st left join hr_profiles h on h.staff_id = st.id
          left join lateral (select id, version, signed_at from staff_signatures x where x.document_id = $2 and x.staff_id = st.id
                              order by signed_at desc limit 1) s on true
-        where st.tenant_id=$1 and not coalesce(st.is_super_admin, false) and coalesce(h.employment_status, 'active') = 'active'
+        where st.tenant_id=$1 and not coalesce(st.is_super_admin, false) and st.role <> 'platform_admin' and coalesce(h.employment_status, 'active') = 'active'
           and ($3::uuid is null or st.id = $3::uuid)
         order by (s.version = $4) nulls first, st.name`, [req.tenant.id, d.id, d.staff_id, d.version]);
     res.json({ id: d.id, title: d.title, version: d.version, body: d.body, required: d.required, staffId: d.staff_id, people: rows.map((r) => ({ ...r, current: r.signed_version === d.version })) });

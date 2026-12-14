@@ -16,7 +16,7 @@
 import { pool } from './db.js';
 import { leaveDaysIn } from './leave.js';
 
-const DEFAULTS = { officeStart: '08:00', officeSaturdayStart: '09:00', fieldStart: '08:00', graceMinutes: 10, dayHours: 9, lateWarnAfter: 3, requireClockIn: true, notifyClock: 'sms' };
+const DEFAULTS = { defaultContractEnd: null, officeStart: '08:00', officeSaturdayStart: '09:00', fieldStart: '08:00', graceMinutes: 10, dayHours: 9, lateWarnAfter: 3, requireClockIn: true, notifyClock: 'sms' };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const tzOf = (tenant) => String(tenant?.timezone || 'Africa/Nairobi').split(' ')[0];
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -38,6 +38,7 @@ export async function attendanceSettings(tenantId) {
     lateWarnAfter: Number(s.late_warn_after ?? DEFAULTS.lateWarnAfter),
     requireClockIn: s.require_clock_in !== false,
     notifyClock: ['sms', 'push', 'off'].includes(s.notify_clock) ? s.notify_clock : DEFAULTS.notifyClock,
+    defaultContractEnd: s.default_contract_end ? new Date(s.default_contract_end).toISOString().slice(0, 10) : null,
   };
 }
 
@@ -47,7 +48,7 @@ export async function attendanceSettings(tenantId) {
  * Called after every clock-in, here and from the field app's shift start.
  */
 /** Whether this login has to be clocked in to work: every staff member except the owner, unless the tenant turned it off. */
-export const mustClockIn = (session, settings) => !!session?.staff_id && !session.is_super_admin && session.role !== 'owner' && settings.requireClockIn;
+export const mustClockIn = (session, settings) => !!session?.staff_id && !session.is_super_admin && !['owner', 'platform_admin'].includes(session.role) && settings.requireClockIn;
 
 /**
  * Tells the admins (owner and managers) that someone clocked in or out: a push notification to each of their devices and,
@@ -272,7 +273,7 @@ export function registerAttendance(app, { requirePermission, hasPermission, wrap
     // Staff who never clocked in at all in the range still belong on the list.
     const { rows: everyone } = await pool.query(
       `select st.id, st.name, st.role from staff st left join hr_profiles h on h.staff_id = st.id
-        where st.tenant_id=$1 and not coalesce(st.is_super_admin, false) and coalesce(h.employment_status, 'active') <> 'terminated'
+        where st.tenant_id=$1 and not coalesce(st.is_super_admin, false) and st.role <> 'platform_admin' and coalesce(h.employment_status, 'active') <> 'terminated'
         order by st.name`, [req.tenant.id]).catch(() => ({ rows: [] }));
     for (const st of everyone) {
       if (!people.has(st.id)) summary.push({ staffId: st.id, name: st.name, role: st.role, daysPresent: 0, daysMissed: wd.n, lates: 0, lateMinutes: 0, minutes: 0, overtimeMinutes: 0, autoClosed: 0, onNow: false, warn: false });
@@ -357,16 +358,30 @@ export function registerAttendance(app, { requirePermission, hasPermission, wrap
       dayHours: n(b.dayHours, cur.dayHours, 1, 16), lateWarnAfter: n(b.lateWarnAfter, cur.lateWarnAfter, 1, 31),
       requireClockIn: b.requireClockIn === undefined ? cur.requireClockIn : !!b.requireClockIn,
       notifyClock: b.notifyClock === undefined ? cur.notifyClock : (['sms', 'push', 'off'].includes(b.notifyClock) ? b.notifyClock : 'bad'),
+      defaultContractEnd: b.defaultContractEnd === undefined ? cur.defaultContractEnd : (!b.defaultContractEnd ? null : /^\d{4}-\d{2}-\d{2}$/.test(String(b.defaultContractEnd)) ? String(b.defaultContractEnd) : 'bad'),
     };
     if (Object.values(next).includes('bad')) return res.status(400).json({ error: 'Times are HH:MM (e.g. 08:00); grace 0–120 minutes, working day 1–16 hours, warning after 1–31 lates.' });
     await pool.query(
-      `insert into attendance_settings (tenant_id, office_start, office_saturday_start, field_start, grace_minutes, day_hours, late_warn_after, require_clock_in, notify_clock, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9, now())
+      `insert into attendance_settings (tenant_id, office_start, office_saturday_start, field_start, grace_minutes, day_hours, late_warn_after, require_clock_in, notify_clock, default_contract_end, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
        on conflict (tenant_id) do update set office_start=excluded.office_start, office_saturday_start=excluded.office_saturday_start,
          field_start=excluded.field_start, grace_minutes=excluded.grace_minutes, day_hours=excluded.day_hours,
-         late_warn_after=excluded.late_warn_after, require_clock_in=excluded.require_clock_in, notify_clock=excluded.notify_clock, updated_at=now()`,
-      [req.tenant.id, next.officeStart, next.officeSaturdayStart, next.fieldStart, next.graceMinutes, next.dayHours, next.lateWarnAfter, next.requireClockIn, next.notifyClock]);
+         late_warn_after=excluded.late_warn_after, require_clock_in=excluded.require_clock_in, notify_clock=excluded.notify_clock, default_contract_end=excluded.default_contract_end, updated_at=now()`,
+      [req.tenant.id, next.officeStart, next.officeSaturdayStart, next.fieldStart, next.graceMinutes, next.dayHours, next.lateWarnAfter, next.requireClockIn, next.notifyClock, next.defaultContractEnd]);
     res.json(next);
+  }));
+
+  app.post('/api/attendance/apply-contract-end', requirePermission('hr.edit'), wrap(async (req, res) => {
+    const date = String(req.body?.date ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Choose the date first.' });
+    const { rows } = await pool.query(
+      `insert into hr_profiles (staff_id, tenant_id, contract_ends_at, badge_expires_at)
+       select st.id, st.tenant_id, $2::date, $2::date from staff st
+        where st.tenant_id = $1 and st.role not in ('owner', 'manager', 'platform_admin') and not coalesce(st.is_super_admin, false)
+       on conflict (staff_id) do update set contract_ends_at = excluded.contract_ends_at, badge_expires_at = excluded.badge_expires_at
+       where hr_profiles.employment_status <> 'terminated'
+       returning staff_id`, [req.tenant.id, date]);
+    res.json({ ok: true, updated: rows.length });
   }));
 
   /** Starting work on a ticket needs the person to be clocked in (the owner, working from anywhere, is exempt). */

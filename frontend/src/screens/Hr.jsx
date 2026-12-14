@@ -20,7 +20,7 @@ function StaffPay() {
     payoutMethod: r.payout_method ?? 'manual', payoutPhone: r.payout_phone ?? '', employmentStatus: r.employment_status ?? 'active',
     employeeNo: r.employee_no ?? '', hiredAt: r.hired_at ? String(r.hired_at).slice(0, 10) : '',
     badgeExpiresAt: r.badge_expires_at ? String(r.badge_expires_at).slice(0, 10) : '',
-    contractEndsAt: r.contract_ends_at ? String(r.contract_ends_at).slice(0, 10) : '',
+    contractEndsAt: r.contract_ends_at ? String(r.contract_ends_at).slice(0, 10) : r.badge_expires_at ? String(r.badge_expires_at).slice(0, 10) : '',
   });
 
   const [genBusy, setGenBusy] = useState(false);
@@ -43,7 +43,6 @@ function StaffPay() {
         baseSalary: Number(editing.baseSalary) || 0, salaryFrequency: editing.salaryFrequency,
         payoutMethod: editing.payoutMethod, payoutPhone: editing.payoutPhone || null, employmentStatus: editing.employmentStatus,
         employeeNo: editing.employeeNo.trim() || null, hiredAt: editing.hiredAt || null,
-        badgeExpiresAt: editing.badgeExpiresAt || null,
         contractEndsAt: editing.contractEndsAt || '',
       });
       await load();
@@ -98,12 +97,10 @@ function StaffPay() {
             <Field label="Hired date" hint="Shown as 'Staff since' on their badge and verification page">
               <Input type="date" value={editing.hiredAt} onChange={(e) => setEditing((s) => ({ ...s, hiredAt: e.target.value }))} />
             </Field>
-            <Field label="Badge expiry" hint="The verify page flags an expired badge even if they're still employed">
+            <Field label="Contract and badge end" hint="One date for both: after it the badge shows as expired and they can no longer sign in. Empty = open-ended.">
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <Input type="date" value={editing.badgeExpiresAt} onChange={(e) => setEditing((s) => ({ ...s, badgeExpiresAt: e.target.value }))} />
-                <Button onClick={() => setEditing((s) => ({ ...s, badgeExpiresAt: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10) }))}>
-                  +1 year
-                </Button>
+                <Input type="date" value={editing.contractEndsAt} onChange={(e) => setEditing((s) => ({ ...s, contractEndsAt: e.target.value }))} />
+                <Button onClick={() => setEditing((s) => ({ ...s, contractEndsAt: `${new Date().getFullYear()}-12-31` }))}>End of year</Button>
               </div>
             </Field>
             <Field label={`Base salary (${cur()})`}>
@@ -128,9 +125,6 @@ function StaffPay() {
                 <Input value={editing.payoutPhone} onChange={(e) => setEditing((s) => ({ ...s, payoutPhone: e.target.value }))} placeholder="07xx xxx xxx" />
               </Field>
             )}
-            <Field label="Contract ends" hint="After this day they can no longer sign in. Empty for an open-ended contract.">
-              <Input type="date" value={editing.contractEndsAt} onChange={(e) => setEditing((s) => ({ ...s, contractEndsAt: e.target.value }))} />
-            </Field>
             <Field label="Employment status" hint="Suspended or terminated staff are signed out at once and cannot sign in.">
               <Select
                 value={editing.employmentStatus}

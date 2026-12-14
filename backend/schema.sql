@@ -4073,3 +4073,7 @@ alter table attendance_settings add column if not exists notify_clock text not n
 -- The last step of a ticket its customer was told about by SMS (ticket-updates.js).
 alter table tickets add column if not exists customer_stage text;
 alter table tickets add column if not exists customer_stage_at timestamptz;
+
+-- The contract end (and so the badge expiry) new staff get, owners and managers excepted. Set per company in
+-- Attendance → Start times; "Apply to current staff" sets it on everyone already there.
+alter table attendance_settings add column if not exists default_contract_end date;

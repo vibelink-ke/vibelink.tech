@@ -5955,6 +5955,8 @@ app.get('/api/hr/profiles/new-employee-no', requirePermission('hr.edit'), wrap(a
 app.put('/api/hr/profiles/:staffId', requirePermission('hr.edit'), wrap(async (req, res) => {
   const { employeeNo, baseSalary, salaryFrequency, payoutMethod, payoutPhone, employmentStatus, hiredAt, badgeExpiresAt, contractEndsAt } = req.body ?? {};
   if (contractEndsAt && !/^\d{4}-\d{2}-\d{2}$/.test(String(contractEndsAt))) return res.status(400).json({ error: 'The contract end date must be a date.' });
+  // The badge and the contract end together: one date, whichever of the two was sent.
+  const endsAt = contractEndsAt !== undefined ? (contractEndsAt || null) : badgeExpiresAt !== undefined ? (badgeExpiresAt || null) : undefined;
   const { rowCount: exists } = await pool.query(
     'select 1 from staff where id=$1 and tenant_id=$2', [req.params.staffId, req.tenant.id]);
   if (!exists) return res.status(404).json({ error: 'No such staff member' });
@@ -5982,9 +5984,10 @@ app.put('/api/hr/profiles/:staffId', requirePermission('hr.edit'), wrap(async (r
      salaryFrequency ?? null, payoutMethod ?? null, payoutPhone ?? null, employmentStatus ?? null, hiredAt ?? null,
      badgeExpiresAt ?? null]);
   // The contract's last day can also be cleared (an open-ended contract), so it is set on its own, not coalesced.
-  if (contractEndsAt !== undefined) {
-    await pool.query('update hr_profiles set contract_ends_at=$2 where staff_id=$1', [req.params.staffId, contractEndsAt || null]);
-    hp.contract_ends_at = contractEndsAt || null;
+  if (endsAt !== undefined) {
+    await pool.query('update hr_profiles set contract_ends_at=$2, badge_expires_at=$2 where staff_id=$1', [req.params.staffId, endsAt]);
+    hp.contract_ends_at = endsAt;
+    hp.badge_expires_at = endsAt;
   }
   if (employmentStatus && employmentStatus !== 'active') {
     await pool.query('delete from admin_sessions where staff_id=$1', [req.params.staffId]);
@@ -14239,6 +14242,16 @@ app.post('/api/staff', requirePermission('staff.create'), wrap(async (req, res) 
     throw e;
   }
 
+  if (!['owner', 'manager'].includes(s.role)) {
+    const { attendanceSettings } = await import('./attendance.js');
+    const { defaultContractEnd } = await attendanceSettings(req.tenant.id);
+    if (defaultContractEnd) {
+      await pool.query(
+        `insert into hr_profiles (staff_id, tenant_id, contract_ends_at, badge_expires_at, hired_at) values ($1,$2,$3,$3, current_date)
+         on conflict (staff_id) do update set contract_ends_at=excluded.contract_ends_at, badge_expires_at=excluded.badge_expires_at`,
+        [s.id, req.tenant.id, defaultContractEnd]).catch((e) => console.error('default contract end', e.message));
+    }
+  }
   // Every staff member is a referrer from the moment they exist — see ensureStaffReferrer's own comment.
   await ensureStaffReferrer(req.tenant.id, s.id, s.name, s.phone).catch((e) => console.error('ensureStaffReferrer', e.message));
 

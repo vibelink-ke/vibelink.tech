@@ -390,6 +390,7 @@ export const api = {
   attendanceReport: ({ from, to } = {}) => get(`/api/attendance/report?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`),
   attendanceEdit: (id, body) => patch(`/api/attendance/${id}`, body),
   saveAttendanceSettings: (body) => put('/api/attendance/settings', body),
+  applyContractEnd: (date) => post('/api/attendance/apply-contract-end', { date }),
   hrProfiles: () => get('/api/hr/profiles'),
   saveHrProfile: (staffId, profile) => put(`/api/hr/profiles/${staffId}`, profile),
   newEmployeeNo: () => get('/api/hr/profiles/new-employee-no'),

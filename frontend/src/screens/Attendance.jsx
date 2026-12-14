@@ -213,6 +213,21 @@ export default function Attendance() {
                 ]}
               />
             </Field>
+            <Field label="Default contract and badge end for new staff (owners and managers excepted)" span={2}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Input type="date" value={settings.defaultContractEnd ?? ''} onChange={(e) => setSettings((x) => ({ ...x, defaultContractEnd: e.target.value }))} style={{ maxWidth: 180 }} />
+                <Button
+                  size="sm"
+                  disabled={!settings.defaultContractEnd}
+                  onClick={async () => {
+                    if (!window.confirm(`Set the contract and badge end of every current staff member (not owners or managers) to ${settings.defaultContractEnd}? After that day they cannot sign in until HR extends it.`)) return;
+                    try { const out = await api.applyContractEnd(settings.defaultContractEnd); store.toast(`Set for ${out.updated} staff`); await load(); } catch (e) { store.toast(e.message); }
+                  }}
+                >
+                  Apply to current staff
+                </Button>
+              </div>
+            </Field>
             <label style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, fontSize: 13, alignItems: 'flex-start', cursor: 'pointer' }}>
               <input type="checkbox" checked={settings.requireClockIn} onChange={(e) => setSettings((x) => ({ ...x, requireClockIn: e.target.checked }))} style={{ marginTop: 3 }} />
               <span>Everyone must clock in before working. Until they do, they see a Clock in screen and cannot change anything (the owner is never held to this).</span>

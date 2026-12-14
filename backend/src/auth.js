@@ -42,7 +42,7 @@ export async function verifyPassword(plain, stored) {
  * Returns the reason to show, or null.
  */
 export function accessBlock(row) {
-  if (!row || row.is_super_admin || row.role === 'owner') return null;
+  if (!row || row.is_super_admin || row.role === 'owner' || row.role === 'platform_admin') return null;
   if (row.employment_status === 'suspended') return 'Your account is suspended. Speak to your manager.';
   if (row.employment_status === 'terminated') return 'Your employment has ended, so this account is closed.';
   if (row.contract_ended) return `Your contract ended on ${String(row.contract_ends_at).slice(0, 10)}, so this account is closed. Speak to your manager if it is being renewed.`;
