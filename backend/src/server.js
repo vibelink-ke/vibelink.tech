@@ -669,6 +669,9 @@ app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
   let redirectTo = null;
   const root = process.env.ROOT_DOMAIN?.trim();
   if (root && req.hostname !== `${sub}.${root}`) {
+    // The browser goes straight to the new portal, and its first visit used to land on Cloudflare's "525 SSL handshake
+    // failed" for ten seconds or so while Caddy fetched the new name's certificate. Ask for it now, before answering.
+    await warmPortalCertificate(`${sub}.${root}`);
     const handoff = await auth.createHandoff(token);
     redirectTo = `https://${sub}.${root}/api/auth/handoff?token=${encodeURIComponent(handoff)}`;
   }
@@ -677,6 +680,20 @@ app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
 
   res.json({ ...(await auth.publicSession(s)), redirectTo });
 }));
+
+/**
+ * Get Caddy (the `web` container, PORTAL_TLS_HOST to override) to issue a new portal's certificate now: a TLS handshake with that
+ * name makes on-demand TLS fetch it, and the handshake waits until it has. Never fails the sign-up: at worst the portal is slow once.
+ */
+async function warmPortalCertificate(host, timeoutMs = 25000) {
+  const tls = await import('node:tls');
+  await new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); sock.destroy(); resolve(); };
+    const sock = tls.connect({ host: process.env.PORTAL_TLS_HOST || 'web', port: 443, servername: host, rejectUnauthorized: false }, done);
+    sock.on('error', (e) => { console.warn('portal certificate warm-up:', host, e.message); done(); });
+    const timer = setTimeout(() => { console.warn('portal certificate warm-up timed out:', host); done(); }, timeoutMs);
+  });
+}
 
 /**
  * The welcome a new tenant gets the moment they sign up, by email and by SMS, so they have their portal address and
