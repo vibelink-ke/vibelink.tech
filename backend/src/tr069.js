@@ -97,6 +97,11 @@ async function listDevices() {
     .map(readDevice);
 }
 
+/** A check-in that is not a real device: shell characters or non-printing bytes in its id, serial or names. */
+const JUNK = /[`;|&$<>\\{}"'\x00-\x1f\x7f-\uffff]/;
+export const isJunk = (d) => [d.genieacsId ?? d.genieacs_id, d.serial ?? d.serial_number, d.manufacturer, d.productClass ?? d.product_class, d.modelName ?? d.model_name, d.oui]
+  .some((v) => v != null && JUNK.test(String(v)));
+
 /** Pull GenieACS's device list into our own table, tenant-unaware (see matchDevices for that half). */
 export async function syncDevices() {
   // Rows written before listDevices() started filtering the discovery-service placeholder out — a plain
@@ -106,6 +111,13 @@ export async function syncDevices() {
   const devices = await listDevices();
   for (const d of devices) {
     if (!d.genieacsId) continue;
+    // The ACS port is open to the internet so customers' routers can reach it, and bots knock on it with fake check-ins whose
+    // "serial" is a shell command (`wget … | sh`). Nothing here runs them, but they are not devices: drop them from GenieACS too.
+    if (isJunk(d)) {
+      await nbi('DELETE', `/devices/${encodeURIComponent(d.genieacsId)}`).catch(() => {});
+      await pool.query('delete from tr069_devices where genieacs_id=$1', [d.genieacsId]);
+      continue;
+    }
     await pool.query(
       `insert into tr069_devices (genieacs_id, serial_number, oui, product_class, manufacturer, model_name,
                                    software_version, last_inform, ssid, wan_ip, connected_clients, data_model, updated_at)
@@ -157,12 +169,41 @@ export async function tenantDevices(tenantId) {
   return rows;
 }
 
-/** Devices GenieACS has heard from that belong to no tenant yet — the other side of matchDevices. */
-export async function unmatchedDevices() {
+/**
+ * Devices GenieACS has heard from that belong to no tenant yet — the other side of matchDevices.
+ *
+ * One ACS serves every ISP on the platform, so an ISP sees only the waiting devices that are on its own network: the device's WAN
+ * address is one this platform's RADIUS gave one of that ISP's PPPoE clients in the last 7 days. Without that, every ISP saw (and
+ * could link, then reboot or re-WiFi) every other ISP's unlinked routers. `all` (the platform owner; a single-ISP server) sees them all.
+ */
+const ON_THEIR_NETWORK = `exists (
+  select 1 from radacct a join subscribers s on s.pppoe_user = a.username and s.tenant_id = $1
+   where a.framedipaddress = (case when d.wan_ip ~ '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$' then d.wan_ip::inet end)
+     and coalesce(a.acctstoptime, a.acctupdatetime, a.acctstarttime) > now() - interval '7 days')`;
+export async function unmatchedDevices(tenantId, { all = false } = {}) {
   const { rows } = await pool.query(
-    `select genieacs_id, serial_number, manufacturer, model_name, last_inform
-       from tr069_devices where tenant_id is null order by last_inform desc nulls last limit 200`);
-  return rows;
+    `select d.genieacs_id, d.serial_number, d.manufacturer, d.model_name, d.last_inform, d.wan_ip
+       from tr069_devices d
+      where d.tenant_id is null and ($2::boolean or ${ON_THEIR_NETWORK})
+      order by d.last_inform desc nulls last limit 200`, [tenantId, !!all]);
+  return rows.filter((r) => !isJunk(r));
+}
+
+/** Delete one of this ISP's devices: from GenieACS and from here. A device still pointed at the ACS comes back at its next check-in. */
+export async function deleteDevice(tenantId, id) {
+  const d = await deviceRow(tenantId, id);
+  await nbi('DELETE', `/devices/${encodeURIComponent(d.genieacs_id)}`).catch((e) => { if (!/404|not found/i.test(e.message)) throw e; });
+  await pool.query('delete from tr069_devices where id=$1 and tenant_id=$2', [id, tenantId]);
+}
+
+/** Delete a waiting (unlinked) device this ISP can see (or any, with `all`). */
+export async function deleteUnmatched(tenantId, genieacsId, { all = false } = {}) {
+  const { rows: [d] } = await pool.query(
+    `select d.genieacs_id from tr069_devices d where d.genieacs_id = $3 and d.tenant_id is null and ($2::boolean or ${ON_THEIR_NETWORK})`,
+    [tenantId, !!all, genieacsId]);
+  if (!d) throw new Error('No such device waiting.');
+  await nbi('DELETE', `/devices/${encodeURIComponent(d.genieacs_id)}`).catch((e) => { if (!/404|not found/i.test(e.message)) throw e; });
+  await pool.query('delete from tr069_devices where genieacs_id=$1 and tenant_id is null', [d.genieacs_id]);
 }
 
 async function deviceRow(tenantId, id) {
@@ -179,13 +220,14 @@ export async function linkDevice(tenantId, id, subscriberId) {
   await pool.query('update tr069_devices set tenant_id=$2, subscriber_id=$3 where id=$1', [id, tenantId, subscriberId]);
 }
 
-export async function claimUnmatched(tenantId, genieacsId, subscriberId) {
+export async function claimUnmatched(tenantId, genieacsId, subscriberId, { all = false } = {}) {
   const { rows: [s] } = await pool.query('select id from subscribers where id=$1 and tenant_id=$2', [subscriberId, tenantId]);
   if (!s) throw new Error('No such client.');
   const { rowCount } = await pool.query(
-    'update tr069_devices set tenant_id=$2, subscriber_id=$3 where genieacs_id=$1 and tenant_id is null',
-    [genieacsId, tenantId, subscriberId]);
-  if (!rowCount) throw new Error('That device has already been claimed.');
+    `update tr069_devices d set tenant_id=$1, subscriber_id=$4
+      where d.genieacs_id=$3 and d.tenant_id is null and ($2::boolean or ${ON_THEIR_NETWORK})`,
+    [tenantId, !!all, genieacsId, subscriberId]);
+  if (!rowCount) throw new Error('That device is not waiting on your network (or it has already been linked).');
 }
 
 /** One task, with a connection request so it is tried at once rather than waiting for the device's own next check-in. */

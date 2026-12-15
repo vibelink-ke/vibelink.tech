@@ -10448,7 +10448,8 @@ app.get('/api/tr069/devices', requirePermission('tr069.view'), wrap(async (req, 
 
 app.get('/api/tr069/unmatched', requirePermission('tr069.manage'), wrap(async (req, res) => {
   const m = await tr069();
-  try { res.json(await m.unmatchedDevices()); } catch (e) { tr069Fail(res, e); }
+  // Only the waiting devices on this ISP's own network (the platform owner: all of them). See tr069.js unmatchedDevices.
+  try { res.json(await m.unmatchedDevices(req.tenant.id, { all: !!req.session?.is_super_admin })); } catch (e) { tr069Fail(res, e); }
 }));
 
 app.post('/api/tr069/match', requirePermission('tr069.manage'), wrap(async (req, res) => {
@@ -10467,7 +10468,17 @@ app.post('/api/tr069/unmatched/:genieacsId/claim', requirePermission('tr069.mana
   const m = await tr069();
   const subscriberId = req.body?.subscriberId;
   if (!subscriberId) return res.status(400).json({ error: 'Choose a client.' });
-  try { await m.claimUnmatched(req.tenant.id, req.params.genieacsId, subscriberId); res.json({ ok: true }); } catch (e) { tr069Fail(res, e, 400); }
+  try { await m.claimUnmatched(req.tenant.id, req.params.genieacsId, subscriberId, { all: !!req.session?.is_super_admin }); res.json({ ok: true }); } catch (e) { tr069Fail(res, e, 400); }
+}));
+
+app.delete('/api/tr069/unmatched/:genieacsId', requirePermission('tr069.manage'), wrap(async (req, res) => {
+  const m = await tr069();
+  try { await m.deleteUnmatched(req.tenant.id, req.params.genieacsId, { all: !!req.session?.is_super_admin }); res.json({ ok: true }); } catch (e) { tr069Fail(res, e, 400); }
+}));
+
+app.delete('/api/tr069/devices/:id', requirePermission('tr069.manage'), wrap(async (req, res) => {
+  const m = await tr069();
+  try { await m.deleteDevice(req.tenant.id, req.params.id); res.json({ ok: true }); } catch (e) { tr069Fail(res, e, 400); }
 }));
 
 app.get('/api/tr069/devices/:id/hosts', requirePermission('tr069.view'), wrap(async (req, res) => {

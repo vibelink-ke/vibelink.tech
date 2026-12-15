@@ -543,6 +543,8 @@ export const api = {
   tr069Reboot: (id) => post(`/api/tr069/devices/${id}/reboot`, {}),
   tr069FactoryReset: (id) => post(`/api/tr069/devices/${id}/factory-reset`, {}),
   tr069Refresh: (id) => post(`/api/tr069/devices/${id}/refresh`, {}),
+  tr069Delete: (id) => del(`/api/tr069/devices/${id}`),
+  tr069DeleteUnmatched: (genieacsId) => del(`/api/tr069/unmatched/${encodeURIComponent(genieacsId)}`),
   tr069Hosts: (id, fresh) => get(`/api/tr069/devices/${id}/hosts${fresh ? '?fresh=1' : ''}`),
   setTr069Serial: (subscriberId, serial) => put(`/api/subscribers/${subscriberId}/tr069-serial`, { serial }),
   mapConfig: () => get('/api/map-config'),

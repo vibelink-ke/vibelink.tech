@@ -142,6 +142,19 @@ export default function Tr069() {
   const factoryReset = () => { if (window.confirm('Factory reset this device? Everything on it — WiFi, PPPoE, everything — is wiped, and it may need re-linking afterwards.')) doAction(() => api.tr069FactoryReset(detail.id), 'Factory reset sent'); };
   const refresh = () => doAction(() => api.tr069Refresh(detail.id), 'Asked the device for its current status');
 
+  const remove = async (d, waiting) => {
+    const name = d.serial_number ?? d.genieacs_id;
+    if (!window.confirm(`Delete ${name}?${waiting ? '' : d.subscriber_name ? ` It is unlinked from ${d.subscriber_name}.` : ''} It is removed from the ACS too. A real device still set to call in comes back at its next check-in.`)) return;
+    try {
+      await (waiting ? api.tr069DeleteUnmatched(d.genieacs_id) : api.tr069Delete(d.id));
+      store.toast('Device deleted');
+      if (detail?.id === d.id) setDetail(null);
+      load();
+    } catch (e) {
+      store.toast(e.message);
+    }
+  };
+
   const claim = async (subscriberId) => {
     try {
       await api.tr069Claim(claiming.genieacs_id, subscriberId);
@@ -173,13 +186,18 @@ export default function Tr069() {
             { key: 'wan', label: 'WAN IP', render: (d) => d.wan_ip ?? '—' },
             { key: 'ssid', label: 'WiFi name', render: (d) => d.ssid ?? '—' },
             { key: 'seen', label: 'Last seen', render: (d) => ago(d.last_inform) },
-            { key: 'a', label: '', align: 'right', render: (d) => canManage && <span onClick={() => openDetail(d)} style={{ color: color.green, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Manage</span> },
+            { key: 'a', label: '', align: 'right', render: (d) => canManage && (
+              <span style={{ display: 'inline-flex', gap: 12 }}>
+                <span onClick={() => openDetail(d)} style={{ color: color.green, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Manage</span>
+                <span onClick={() => remove(d, false)} style={{ color: color.rust, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Delete</span>
+              </span>
+            ) },
           ]}
         />
       </Card>
 
       {canManage && (
-        <Card title="Waiting to be linked" subtitle="Devices the ACS has heard from that match no client's saved serial yet">
+        <Card title="Waiting to be linked" subtitle="Devices on your network that the ACS has heard from and that match no client's saved serial yet">
           {!unmatched ? <Empty>Loading…</Empty> : !unmatched.length ? <Empty>Nothing waiting</Empty> : (
             <Table
               rowKey={(d) => d.genieacs_id}
@@ -188,7 +206,13 @@ export default function Tr069() {
                 { key: 'model', label: 'Device', render: (d) => `${d.manufacturer ?? ''} ${d.model_name ?? ''}`.trim() || '—' },
                 { key: 'serial', label: 'Serial', render: (d) => <span style={{ fontFamily: font.mono, fontSize: 12.5 }}>{d.serial_number ?? '—'}</span> },
                 { key: 'seen', label: 'Last seen', render: (d) => ago(d.last_inform) },
-                { key: 'a', label: '', align: 'right', render: (d) => <span onClick={() => setClaiming(d)} style={{ color: color.green, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Link to a client</span> },
+                { key: 'wan', label: 'WAN IP', render: (d) => d.wan_ip ?? '—' },
+                { key: 'a', label: '', align: 'right', render: (d) => (
+                  <span style={{ display: 'inline-flex', gap: 12 }}>
+                    <span onClick={() => setClaiming(d)} style={{ color: color.green, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Link to a client</span>
+                    <span onClick={() => remove(d, true)} style={{ color: color.rust, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Delete</span>
+                  </span>
+                ) },
               ]}
             />
           )}
