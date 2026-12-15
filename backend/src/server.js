@@ -612,7 +612,7 @@ app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
     const pwProblem = passwordProblem(password);
     if (pwProblem) return res.status(400).json({ error: pwProblem });
   }
-  if (!terms) return res.status(400).json({ error: 'Accept the terms to continue.' });
+  // No terms box on the sign-up form since 2026-09-30 (the form never sends `terms`): requiring it refused every sign-up.
 
   const { rows: [dupeEmail] } = await pool.query('select 1 from staff where lower(email)=lower($1)', [String(email).trim()]);
   if (dupeEmail) return res.status(409).json({ error: 'That email already has an account — sign in instead.' });

@@ -521,7 +521,8 @@
     "date": "2026-12-15",
     "title": "All packages in the sales app",
     "items": [
-      "The sales app now shows every package: home, business and hotspot, with prices, on the Today screen. Share packages on WhatsApp sends all three groups, and a lead's package can be any home or business package, including ones not shown on the sign-up page."
+      "The sales app now shows every package: home, business and hotspot, with prices, on the Today screen. Share packages on WhatsApp sends all three groups, and a lead's package can be any home or business package, including ones not shown on the sign-up page.",
+      "New ISPs can register again: the sign-up was refusing every new account since 30 September."
     ]
   }
 ]
