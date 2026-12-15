@@ -36,10 +36,41 @@ const isDue = (l) => l.next_follow_up && new Date(l.next_follow_up) < new Date(D
 const inputStyle = { font: 'inherit', fontSize: 15, padding: '11px 12px', border: `1px solid ${color.line}`, borderRadius: 10, width: '100%', boxSizing: 'border-box', background: '#fff' };
 const label = { display: 'grid', gap: 5, fontSize: 13, fontWeight: 600, color: '#4a524c' };
 
-/** The packages message a rep sends: who we are, each home package with its speed and price, and the rep's sign-up link. */
+/** Packages grouped as the customer thinks of them: home and business lines (PPPoE), and hotspot packages. */
+const isLine = (p) => (p.service ?? 'pppoe') === 'pppoe';
+function planGroups(plans) {
+  const all = plans ?? [];
+  return [
+    { key: 'home', title: 'Home internet', items: all.filter((p) => isLine(p) && p.audience !== 'fttb') },
+    { key: 'business', title: 'Business internet', items: all.filter((p) => isLine(p) && p.audience === 'fttb') },
+    { key: 'hotspot', title: 'Hotspot', items: all.filter((p) => !isLine(p)) },
+  ].filter((g) => g.items.length);
+}
+/** A hotspot package's length in words: 30 min, 1 hour, 1 day, 1 week, 30 days. */
+function lengthOf(min) {
+  const m = Number(min);
+  if (!m) return '';
+  if (m < 60) return `${m} min`;
+  if (m < 1440) return `${+(m / 60).toFixed(1)} hour${m === 60 ? '' : 's'}`;
+  if (m % 10080 === 0 && m < 43200) return `${m / 10080} week${m === 10080 ? '' : 's'}`;
+  return `${+(m / 1440).toFixed(1)} day${m === 1440 ? '' : 's'}`;
+}
+/** The speed or length, unless the package's own name already says it ("Home 10 Mbps", "1 hour"). */
+const named = (p, text) => !!text && String(p.title ?? '').toLowerCase().replace(/\s+/g, '').includes(String(text).toLowerCase().replace(/\s+/g, ''));
+const speedOf = (p) => (p.mbps && !named(p, `${p.mbps} Mbps`) ? `${p.mbps} Mbps` : '');
+const timeOf = (p) => (!isLine(p) && p.minutes && !named(p, lengthOf(p.minutes)) ? lengthOf(p.minutes) : '');
+const planLine = (p, currency) => (isLine(p)
+  ? `${p.title}${speedOf(p) ? ` (${speedOf(p)})` : ''}: ${currency ?? 'KES'} ${kes(p.price)} a month`
+  : `${p.title}: ${currency ?? 'KES'} ${kes(p.price)}${timeOf(p) ? ` for ${timeOf(p)}` : ''}`);
+const planOption = (p) => `${p.title} · ${p.price}${speedOf(p) ? ` · ${speedOf(p)}` : ''}${p.audience === 'fttb' ? ' · business' : ''}`;
+
+/** The packages message a rep sends: who we are, every package with its speed and price, and the rep's sign-up link. */
 function pitchText({ company, plans, link, currency, to }) {
-  const lines = [`${to ? `Hi ${String(to).split(' ')[0]}, here` : 'Here'} are ${company || 'our'} home internet packages:`, ''];
-  for (const p of plans ?? []) lines.push(`• ${p.title}${p.mbps ? ` (${p.mbps} Mbps)` : ''}: ${currency ?? 'KES'} ${kes(p.price)} a month`);
+  const lines = [`${to ? `Hi ${String(to).split(' ')[0]}, here` : 'Here'} are ${company || 'our'} internet packages:`];
+  for (const g of planGroups(plans)) {
+    lines.push('', `*${g.title}*`);
+    for (const p of g.items) lines.push(`• ${planLine(p, currency)}`);
+  }
   if (link?.open && link.url) lines.push('', `Check your area and sign up here: ${link.url}`);
   lines.push('', 'Reply here and I will help you get connected.');
   return lines.join('\n');
@@ -105,6 +136,23 @@ function Today({ me, leads, reload, link, plans }) {
       </div>
 
       <MyLink link={link} plans={plans} currency={me.currency} />
+
+      {planGroups(plans).length > 0 && (
+        <div style={panel}>
+          <div style={{ fontWeight: 700 }}>Our packages</div>
+          {planGroups(plans).map((g) => (
+            <div key={g.key} style={{ display: 'grid', gap: 4 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: color.muted, textTransform: 'uppercase', letterSpacing: '.03em' }}>{g.title}</div>
+              {g.items.map((p) => (
+                <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 14 }}>
+                  <span>{p.title}{speedOf(p) || timeOf(p) ? <span style={{ color: color.muted }}> · {speedOf(p) || timeOf(p)}</span> : null}</span>
+                  <b style={{ whiteSpace: 'nowrap' }}>{me.currency} {kes(p.price)}{isLine(p) ? <span style={{ fontWeight: 400, color: color.muted }}>/mo</span> : null}</b>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div style={panel}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -380,12 +428,12 @@ function LeadDetail({ leads, plans, reload, link, currency }) {
             <input type="datetime-local" value={follow} onChange={(e) => setFollow(e.target.value)} style={inputStyle} />
           </label>
           {follow && <Btn tone="quiet" busy={busy} onClick={() => save({ nextFollowUp: new Date(follow).toISOString() }, `Follow-up set for ${day(follow)}`)}>Set follow-up</Btn>}
-          {plans.length > 0 && (
+          {plans.some(isLine) && (
             <label style={label}>
               Package they want
               <select value={l.interested_plan_id ?? ''} onChange={(e) => save({ planId: e.target.value || null }, 'Package saved')} style={inputStyle}>
                 <option value="">Not decided</option>
-                {plans.map((p) => <option key={p.id} value={p.id}>{p.title}{p.price ? ` · ${p.price}` : ''}</option>)}
+                {plans.filter(isLine).map((p) => <option key={p.id} value={p.id}>{planOption(p)}</option>)}
               </select>
             </label>
           )}
@@ -468,7 +516,7 @@ function NewLead({ reload }) {
             Package they want
             <select value={f.planId} onChange={set('planId')} style={inputStyle}>
               <option value="">Not decided</option>
-              {cov.plans.map((p) => <option key={p.id} value={p.id}>{p.title} · {p.price}{p.mbps ? ` · ${p.mbps} Mbps` : ''}</option>)}
+              {cov.plans.map((p) => <option key={p.id} value={p.id}>{planOption(p)}</option>)}
             </select>
           </label>
         )}

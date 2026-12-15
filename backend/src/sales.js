@@ -112,12 +112,21 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
     res.json(rows);
   }));
 
-  /** The home packages a rep can offer, for the lead's package picker. */
+  /**
+   * Every package a rep can talk about: all active home and business (PPPoE) packages, and the hotspot packages guests can see.
+   * `service` (pppoe | hotspot), `audience` (all | ftth | fttb) and `minutes` (a hotspot package's length) let the app group them.
+   */
+  const planOut = (p) => ({
+    id: p.id, title: p.title, price: Number(p.price), mbps: p.rate_down ? Math.round(Number(p.rate_down) / 100) / 10 : null,
+    service: p.service ?? 'pppoe', audience: p.audience ?? 'all', minutes: p.duration_min != null ? Number(p.duration_min) : null,
+  });
   app.get('/api/sales/plans', use, wrap(async (req, res) => {
     const { rows } = await pool.query(
-      "select id, title, price, rate_down from plans where tenant_id=$1 and service='pppoe' and active and coalesce(visible, true) order by price limit 50",
+      `select id, title, price, rate_down, service, audience, duration_min from plans
+        where tenant_id=$1 and active and (service = 'pppoe' or coalesce(visible, true))
+        order by service desc, price limit 200`,
       [req.tenant.id]).catch(() => ({ rows: [] }));
-    res.json(rows.map((p) => ({ id: p.id, title: p.title, price: Number(p.price), mbps: p.rate_down ? Math.round(Number(p.rate_down) / 100) / 10 : null })));
+    res.json(rows.map(planOut));
   }));
 
   /** Is this spot covered, and what can be sold there. */
@@ -126,12 +135,12 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
     if (!okLat(lat) || !okLng(lng)) return res.status(400).json({ error: 'No location yet. Allow location, or wait for the GPS.' });
     const cov = await coverageAt(pool, req.tenant.id, { lat, lng }, await signupSettings(pool, req.tenant.id));
     const { rows: plans } = await pool.query(
-      `select id, title, price, rate_down from plans p
-        where tenant_id=$1 and service='pppoe' and active and coalesce(visible, true)
+      `select id, title, price, rate_down, service, audience, duration_min from plans p
+        where tenant_id=$1 and service='pppoe' and active
           and (not exists (select 1 from plan_sites ps where ps.plan_id = p.id)
                or exists (select 1 from plan_sites ps where ps.plan_id = p.id and ps.router_id::text = $2))
-        order by price limit 20`, [req.tenant.id, cov.routerId ? String(cov.routerId) : '']).catch(() => ({ rows: [] }));
-    res.json({ ...cov, plans: plans.map((p) => ({ id: p.id, title: p.title, price: Number(p.price), mbps: p.rate_down ? Math.round(Number(p.rate_down) / 100) / 10 : null })) });
+        order by price limit 100`, [req.tenant.id, cov.routerId ? String(cov.routerId) : '']).catch(() => ({ rows: [] }));
+    res.json({ ...cov, plans: plans.map(planOut) });
   }));
 
   app.post('/api/sales/leads', use, requirePermission('leads.create'), wrap(async (req, res) => {

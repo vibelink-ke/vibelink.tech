@@ -516,5 +516,12 @@
       "Customers can see the phones, TVs and laptops connected to their router on their own page (Devices on your WiFi), with a Check again button; staff see the same list in TR-069 → Manage. Works for routers that report to our TR-069 server. Tickets are now first come, first served: open work is listed oldest first with its place in line and how long it has waited, and the technician app orders jobs the same way.",
       "Technicians work one job at a time, oldest first: a new ticket cannot be started or taken while another of theirs is in progress, or while an older ticket assigned to them is still waiting. Owners, managers and support are not held to it; give or remove this under Staff → permissions (Tickets: Start a ticket while another is in progress)."
     ]
+  },
+  {
+    "date": "2026-12-15",
+    "title": "All packages in the sales app",
+    "items": [
+      "The sales app now shows every package: home, business and hotspot, with prices, on the Today screen. Share packages on WhatsApp sends all three groups, and a lead's package can be any home or business package, including ones not shown on the sign-up page."
+    ]
   }
 ]
