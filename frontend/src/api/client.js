@@ -126,8 +126,9 @@ export const api = {
   search: (q) => get(`/api/search?q=${encodeURIComponent(q)}`),
   today: () => get('/api/today'),
   experience: () => get('/api/experience'),
-  signup: () => get('/api/signup'),
-  saveSignup: (b) => put('/api/signup', b),
+  // Not `signup`: that name is the ISP registration above, and a second key of the same name silently replaced it.
+  onlineSignup: () => get('/api/signup'),
+  saveOnlineSignup: (b) => put('/api/signup', b),
   subscriberExperience: (id) => get(`/api/subscribers/${id}/experience`),
   subscriberQueue: (id) => get(`/api/subscribers/${id}/queue`),
   subscriberLiveTraffic: (id) => get(`/api/subscribers/${id}/live-traffic`),

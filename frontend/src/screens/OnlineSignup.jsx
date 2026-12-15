@@ -17,13 +17,13 @@ export default function OnlineSignup() {
   const [d, setD] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
-  const load = () => api.signup().then((x) => { setD(x); setForm({ enabled: x.enabled, installFee: String(x.installFee), wirelessM: String(x.wirelessM), fibreM: String(x.fibreM), note: x.note ?? '' }); }).catch((e) => store.toast(e.message));
+  const load = () => api.onlineSignup().then((x) => { setD(x); setForm({ enabled: x.enabled, installFee: String(x.installFee), wirelessM: String(x.wirelessM), fibreM: String(x.fibreM), note: x.note ?? '' }); }).catch((e) => store.toast(e.message));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     setBusy(true);
     try {
-      await api.saveSignup({ ...form, installFee: Number(form.installFee) || 0, wirelessM: Number(form.wirelessM), fibreM: Number(form.fibreM) });
+      await api.saveOnlineSignup({ ...form, installFee: Number(form.installFee) || 0, wirelessM: Number(form.wirelessM), fibreM: Number(form.fibreM) });
       store.toast(form.enabled ? 'Online sign-up is open' : 'Online sign-up is closed');
       await load();
     } catch (e) { store.toast(e.message); } finally { setBusy(false); }
