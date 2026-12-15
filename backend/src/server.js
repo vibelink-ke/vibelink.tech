@@ -768,15 +768,46 @@ app.get('/api/auth/handoff', wrap(async (req, res) => {
  * customer version does: which emails/usernames exist is not a free list to
  * hand back through this door.
  */
+/**
+ * The staff account a "forgot password" is for: by email or username, or by phone number (the last 9 digits) for someone who
+ * no longer knows which email they used. A phone is matched within the ISP whose address this is; on the main site only when
+ * exactly one account has it, since two ISPs can have staff on the same number.
+ */
+async function resetAccountFor(req, who) {
+  const cols = `st.id, st.name, st.email, st.username, st.phone, st.tenant_id, t.subdomain, t.name as tenant_name`;
+  const digits = who.replace(/[^0-9]/g, '');
+  if (/^[+0-9\s()-]+$/.test(who) && digits.length >= 9) {
+    const host = await tenantByHost(req.hostname).catch(() => null);
+    const { rows } = await pool.query(
+      `select ${cols} from staff st join tenants t on t.id = st.tenant_id
+        where right(regexp_replace(coalesce(st.phone, ''), '[^0-9]', '', 'g'), 9) = $1 and ($2::uuid is null or st.tenant_id = $2)
+        limit 2`, [digits.slice(-9), host?.id ?? null]);
+    return rows.length === 1 ? rows[0] : null;
+  }
+  const { rows: [acct] } = await pool.query(
+    `select ${cols} from staff st join tenants t on t.id = st.tenant_id
+     where lower(st.email) = lower($1) or lower(st.username) = lower($1)`, [who]);
+  return acct ?? null;
+}
+const resetCodeHash = (staffId, code) => crypto.createHash('sha256').update(`${staffId}:${code}`).digest('hex');
+
+/** An account text (reset code): the ISP's own SMS gateway first, then the platform's, so an ISP with no SMS credit is not locked out. */
+async function textAccountMessage(tenantId, phone, body) {
+  const sms = await import('./sms.js');
+  const r = await sms.send(tenantId, phone, 'custom', { body }).catch(() => null);
+  if (r?.ok || typeof sms.sendViaPlatformGateway !== 'function') return;
+  const digits = String(phone).replace(/[^0-9]/g, '');
+  let to = digits.replace(/^0/, '254');
+  try { const { normaliseMsisdn, tenantCountry } = await import('./phone.js'); to = normaliseMsisdn(phone, await tenantCountry(tenantId)) ?? to; } catch { /* no phone.js here: Kenyan numbers */ }
+  await sms.sendViaPlatformGateway(to, body).catch(() => {});
+}
+
 app.post('/api/auth/forgot', loginLimiter, wrap(async (req, res) => {
   const who = String(req.body?.identifier ?? '').trim();
-  const generic = { ok: true, message: 'If that account exists, a reset link has been sent to it.' };
+  const generic = { ok: true, message: 'If that account exists, a reset code has been sent to its phone and a reset link to its email.' };
   if (!who) return res.json(generic);
 
-  const { rows: [acct] } = await pool.query(
-    `select st.id, st.name, st.email, st.phone, st.tenant_id, t.subdomain, t.name as tenant_name from staff st
-     join tenants t on t.id = st.tenant_id
-     where lower(st.email) = lower($1) or lower(st.username) = lower($1)`, [who]);
+  const acct = await resetAccountFor(req, who);
   if (!acct) return res.json(generic);
 
   const token = await auth.createLoginToken(acct.id, 'reset');
@@ -794,12 +825,46 @@ app.post('/api/auth/forgot', loginLimiter, wrap(async (req, res) => {
     email.sendSystem(acct.tenant_id, acct.email, email.fill(t.subject, vars), email.fill(t.body, vars)).catch(() => {});
   }
   if (acct.phone) {
-    const sms = await import('./sms.js');
-    sms.send(acct.tenant_id, acct.phone, 'custom',
-      { body: `${brand} password reset: ${link} (valid 30 min)` }).catch(() => {});
+    // A 6-digit code to type on the sign-in page, and the name they sign in with (for someone who forgot which email it was).
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    await pool.query(
+      `insert into staff_reset_codes (staff_id, code_hash, expires_at, attempts) values ($1, $2, now() + interval '15 minutes', 0)
+       on conflict (staff_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`,
+      [acct.id, resetCodeHash(acct.id, code)]).catch((e) => console.warn('reset code:', e.message));
+    const signIn = acct.username || acct.email || acct.phone;
+    textAccountMessage(acct.tenant_id, acct.phone,
+      `${brand}: your password reset code is ${code} (valid 15 min). You sign in as ${signIn}. Never share this code.`).catch(() => {});
   }
   auth.pruneLoginTokens();
   res.json(generic);
+}));
+
+/** Set a new password with the code texted by /api/auth/forgot: the same email, username or phone, the code, and the new password. */
+app.post('/api/auth/reset-code', loginLimiter, wrap(async (req, res) => {
+  const who = String(req.body?.identifier ?? '').trim();
+  const code = String(req.body?.code ?? '').replace(/[^0-9]/g, '');
+  const password = req.body?.password;
+  if (!who || code.length !== 6) return res.status(400).json({ error: 'Enter the 6-digit code from the text message.' });
+  const pwProblem = passwordProblem(password);
+  if (pwProblem) return res.status(400).json({ error: pwProblem });
+  const wrong = { error: 'That code is not right, or it has expired. Ask for a new one with Forgot password.' };
+  const acct = await resetAccountFor(req, who);
+  if (!acct) return res.status(400).json(wrong);
+  const { rows: [row] } = await pool.query(
+    'select code_hash, attempts, expires_at > now() as live from staff_reset_codes where staff_id=$1', [acct.id]);
+  if (!row || !row.live) return res.status(400).json(wrong);
+  if (row.attempts >= 5) return res.status(429).json({ error: 'Too many wrong codes. Ask for a new one with Forgot password.' });
+  const given = Buffer.from(resetCodeHash(acct.id, code));
+  const stored = Buffer.from(String(row.code_hash));
+  if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) {
+    await pool.query('update staff_reset_codes set attempts = attempts + 1 where staff_id=$1', [acct.id]);
+    return res.status(400).json(wrong);
+  }
+  await pool.query('update staff set password_hash=$2 where id=$1', [acct.id, await auth.hashPassword(password)]);
+  await pool.query('delete from staff_reset_codes where staff_id=$1', [acct.id]);
+  // As with the emailed link: nothing signed in with the old password stays signed in.
+  await pool.query('delete from admin_sessions where staff_id=$1', [acct.id]);
+  res.json({ ok: true, signIn: acct.username || acct.email });
 }));
 
 app.post('/api/auth/reset', wrap(async (req, res) => {

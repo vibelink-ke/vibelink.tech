@@ -4132,3 +4132,11 @@ alter table subscribers add column if not exists expired_notice_for timestamptz;
 -- (SmartOLT → Connection); wan_tr069_at is when an ONU was done.
 alter table smartolt_config add column if not exists auto_tr069 boolean not null default false;
 alter table smartolt_onus add column if not exists wan_tr069_at timestamptz;
+
+-- Forgot password by SMS: one live 6-digit code per staff member (hashed), 15 minutes, 5 tries (server.js /api/auth/forgot, /api/auth/reset-code).
+create table if not exists staff_reset_codes (
+  staff_id   uuid primary key references staff on delete cascade,
+  code_hash  text not null,
+  expires_at timestamptz not null,
+  attempts   int not null default 0
+);

@@ -102,6 +102,7 @@ export const api = {
   signup: (form) => post('/api/auth/signup', form),
   logout: () => post('/api/auth/logout', {}),
   forgotPassword: (identifier) => post('/api/auth/forgot', { identifier }),
+  resetWithCode: (identifier, code, password) => post('/api/auth/reset-code', { identifier, code, password }),
   resetPassword: (token, password) => post('/api/auth/reset', { token, password }),
   inviteInfo: (token) => get(`/api/auth/invite-info?token=${encodeURIComponent(token)}`),
   acceptInvite: (token, username, password) => post('/api/auth/accept-invite', { token, username, password }),

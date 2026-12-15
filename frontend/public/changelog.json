@@ -525,7 +525,8 @@
       "New ISPs can register again: the sign-up was refusing every new account since 30 September.",
       "A new ISP's portal opens straight after sign-up, instead of a security error for the first few seconds.",
       "Clients now get a text when their internet is cut off for not paying, with the Paybill and account to reconnect (Settings → Templates: Internet expired; switch it off under Automation: Expired notice). Clients with an email address also get the expiry reminder and the expired notice by email.",
-      "SmartOLT: a new switch moves your ONUs' PPPoE setup from OMCI to TR069 automatically, a batch every 5 hours (SmartOLT → Connection). Off until you turn it on."
+      "SmartOLT: a new switch moves your ONUs' PPPoE setup from OMCI to TR069 automatically, a batch every 5 hours (SmartOLT → Connection). Off until you turn it on.",
+      "Forgot your password? Type your email, username or phone number and press Forgot password: a 6-digit code comes by SMS (with the name you sign in as), and you set a new password right on the sign-in page. The emailed link still works too."
     ]
   }
 ]

@@ -115,6 +115,9 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
   });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  // Forgot password by phone: after asking, the code from the text and a new password, right here.
+  const [resetStep, setResetStep] = useState(false);
+  const [reset, setReset] = useState({ code: '', password: '', password2: '' });
   // Set when the password was right but the account also wants a code from its authenticator app.
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState('');
@@ -227,13 +230,35 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
   };
 
   const forgotPassword = async () => {
-    if (!f.identifier) return setError('Enter your email or username first, then click Forgot password.');
+    if (!f.identifier) return setError('Enter your email, username or phone number first, then click Forgot password.');
     setBusy(true);
     setError('');
     setNotice('');
     try {
       const r = await api.forgotPassword(f.identifier);
-      setNotice(r.message || 'If that account exists, a reset link has been sent to it.');
+      setNotice(r.message || 'If that account exists, a reset code has been sent to its phone and a reset link to its email.');
+      setReset({ code: '', password: '', password2: '' });
+      setResetStep(true);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetWithCode = async () => {
+    if (reset.code.replace(/[^0-9]/g, '').length !== 6) return setError('Enter the 6-digit code from the text message.');
+    const pwProblem = passwordProblem(reset.password);
+    if (pwProblem) return setError(pwProblem);
+    if (reset.password !== reset.password2) return setError('The two passwords do not match.');
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.resetWithCode(f.identifier, reset.code, reset.password);
+      setResetStep(false);
+      setReset({ code: '', password: '', password2: '' });
+      setF((x) => ({ ...x, identifier: r.signIn || x.identifier, password: '' }));
+      setNotice('Password changed. Sign in with your new password.');
     } catch (e) {
       setError(e.message);
     } finally {
@@ -434,12 +459,12 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                 </span>
               </div>
 
-              <Field text="Work email or username">
+              <Field text="Work email, username or phone">
                 <input
                   value={f.identifier}
                   onChange={set('identifier')}
                   onKeyDown={onKey}
-                  placeholder="you@yourisp.co.ke or your username"
+                  placeholder="you@yourisp.co.ke, your username or 07xx xxx xxx"
                   autoComplete="username"
                   style={input}
                 />
@@ -475,6 +500,28 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                   </span>
                 </div>
               </div>
+
+              {resetStep && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 12, border: `1px solid ${color.line}`, borderRadius: 9 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Reset with the code from your phone</span>
+                  <Field text="6-digit code">
+                    <input value={reset.code} onChange={(e) => { setReset((x) => ({ ...x, code: e.target.value.replace(/[^0-9]/g, '').slice(0, 6) })); setError(''); }}
+                      inputMode="numeric" autoComplete="one-time-code" placeholder="123456" style={input} />
+                  </Field>
+                  <Field text="New password">
+                    <input type="password" value={reset.password} onChange={(e) => { setReset((x) => ({ ...x, password: e.target.value })); setError(''); }}
+                      autoComplete="new-password" placeholder="8+ characters, upper & lower case, number, symbol" style={input} />
+                  </Field>
+                  <Field text="Confirm new password">
+                    <input type="password" value={reset.password2} onChange={(e) => { setReset((x) => ({ ...x, password2: e.target.value })); setError(''); }}
+                      autoComplete="new-password" placeholder="Repeat it" style={input} />
+                  </Field>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                    <button type="button" onClick={resetWithCode} disabled={busy} style={{ ...cta, padding: 9, flex: 1, opacity: busy ? 0.7 : 1 }}>{busy ? 'Saving…' : 'Set new password'}</button>
+                    <span onClick={() => { setResetStep(false); setError(''); }} style={{ fontSize: 12.5, fontWeight: 600, color: color.green, cursor: 'pointer' }}>Cancel</span>
+                  </div>
+                </div>
+              )}
 
               {notice && (
                 <div
