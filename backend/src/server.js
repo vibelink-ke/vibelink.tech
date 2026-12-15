@@ -667,7 +667,9 @@ app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
   // resolves its tenant from the hostname, so staying here would leave them
   // looking at whichever tenant owns the apex.
   let redirectTo = null;
-  const root = process.env.ROOT_DOMAIN?.trim();
+  // ROOT_DOMAIN, or else the address the sign-up was made on (the apex): with it empty in the API's environment no link
+  // came back, and the browser stayed on the filled-in form with the account already made.
+  const root = process.env.ROOT_DOMAIN?.trim() || String(req.hostname ?? '').toLowerCase().replace(/^www\./, '');
   if (root && req.hostname !== `${sub}.${root}`) {
     // The browser goes straight to the new portal, and its first visit used to land on Cloudflare's "525 SSL handshake
     // failed" for ten seconds or so while Caddy fetched the new name's certificate. Ask for it now, before answering.

@@ -278,6 +278,11 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
         window.location.assign(session.redirectTo);
         return;   // leave the spinner up; the page is on its way out
       }
+      // No link back (an older server): the account exists, so go to its own portal to sign in rather than stay on this form.
+      if (session.subdomain && !window.location.hostname.startsWith(`${session.subdomain}.`)) {
+        window.location.assign(`https://${session.subdomain}.${window.location.hostname.replace(/^www\./, '')}/`);
+        return;
+      }
 
       onSignedIn(
         session,
