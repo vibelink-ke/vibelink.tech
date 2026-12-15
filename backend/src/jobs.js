@@ -2016,7 +2016,7 @@ export async function expireTenantLicences() {
     const body = `${t.name}: your Vibelink licence expired on ${fmtNairobiDate(t.licence_ends)}. Your account `
       + 'is switching to read-only — customers and hotspot visitors are not affected, but staff cannot make '
       + 'changes until you renew. Pay under Licence & billing to switch back on.';
-    if (owner?.email) await email.sendSystem(t.id, owner.email, `${t.name}: your licence has expired`, body).catch(() => {});
+    if (owner?.email) await email.sendSystem(t.id, owner.email, `${t.name}: your licence has expired`, body, { purpose: 'billing' }).catch(() => {});
     if (owner?.phone) await sendViaPlatformGateway(owner.phone, body).catch(() => {});
   }
 

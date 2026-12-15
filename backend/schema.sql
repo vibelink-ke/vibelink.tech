@@ -4100,3 +4100,26 @@ create table if not exists platform_email_config (
   updated_at   timestamptz not null default now(),
   constraint platform_email_config_singleton check (id)
 );
+
+-- Two platform mail gateways: 'support' (password resets, sign-in links, welcome and staff invites) and 'billing' (reminders and
+-- receipts for ISPs without their own email, licence notices). Either one sends everything when the other is not set.
+-- The single platform_email_config row above is copied into both once; it is no longer read.
+create table if not exists platform_email_gateways (
+  purpose      text primary key,
+  host         text not null,
+  port         int  not null default 587,
+  secure       boolean not null default false,
+  username     text,
+  password_enc text,
+  from_name    text,
+  from_email   text not null,
+  enabled      boolean not null default true,
+  last_error   text,
+  last_sent_at timestamptz,
+  updated_at   timestamptz not null default now(),
+  constraint platform_email_gateways_purpose check (purpose in ('support', 'billing'))
+);
+insert into platform_email_gateways (purpose, host, port, secure, username, password_enc, from_name, from_email, enabled, last_sent_at)
+  select v.p, c.host, c.port, c.secure, c.username, c.password_enc, c.from_name, c.from_email, c.enabled, c.last_sent_at
+    from platform_email_config c cross join (values ('support'), ('billing')) v(p)
+on conflict (purpose) do nothing;

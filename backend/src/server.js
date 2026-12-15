@@ -12368,44 +12368,57 @@ app.post('/api/platform/tenant-payments', superAdminOnly, wrap(async (req, res) 
  */
 app.get('/api/platform/email', superAdminOnly, wrap(async (_req, res) => {
   const mail = await import('./email.js');
-  const { rows: [c] } = await pool.query(
-    `select host, port, secure, username, from_name, from_email, enabled, last_error, last_sent_at, updated_at,
-            password_enc is not null as has_password from platform_email_config where id`).catch(() => ({ rows: [] }));
-  res.json({ config: c ?? null, envSet: !!process.env.PLATFORM_SMTP_HOST, dailyLimit: mail.PLATFORM_DAILY_LIMIT });
+  const { rows } = await pool.query(
+    `select purpose, host, port, secure, username, from_name, from_email, enabled, last_error, last_sent_at, updated_at,
+            password_enc is not null as has_password from platform_email_gateways`).catch(() => ({ rows: [] }));
+  const gateways = Object.fromEntries(mail.PLATFORM_PURPOSES.map((p) => [p, rows.find((r) => r.purpose === p) ?? null]));
+  res.json({ gateways, envSet: !!process.env.PLATFORM_SMTP_HOST, dailyLimit: mail.PLATFORM_DAILY_LIMIT });
 }));
-app.put('/api/platform/email', superAdminOnly, wrap(async (req, res) => {
+const platformPurpose = async (req, res) => {
+  const mail = await import('./email.js');
+  if (mail.PLATFORM_PURPOSES.includes(req.params.purpose)) return req.params.purpose;
+  res.status(404).json({ error: 'Unknown gateway.' });
+  return null;
+};
+app.put('/api/platform/email/:purpose', superAdminOnly, wrap(async (req, res) => {
+  const purpose = await platformPurpose(req, res);
+  if (!purpose) return;
   const secrets = await import('./secrets.js');
   const f = req.body ?? {};
   const host = String(f.host ?? '').trim();
   const fromEmail = String(f.from_email ?? '').trim();
-  if (!host) return res.status(400).json({ error: 'Enter the SMTP host, e.g. smtp.gmail.com.' });
-  if (!/^\S+@\S+\.\S+$/.test(fromEmail)) return res.status(400).json({ error: 'Enter the from address, e.g. no-reply@vibelink.tech.' });
+  if (!host) return res.status(400).json({ error: 'Enter the SMTP host, e.g. mail.vibelink.tech.' });
+  if (!/^\S+@\S+\.\S+$/.test(fromEmail)) return res.status(400).json({ error: 'Enter the from address, e.g. support@vibelink.tech.' });
   if (f.password && !secrets.configured()) {
     return res.status(400).json({ error: 'APP_SECRET_KEY is not set on the server, so the SMTP password cannot be stored safely.' });
   }
   const port = Number(f.port) || 587;
   const enc = f.password ? secrets.encrypt(String(f.password)) : null;
   const { rows: [c] } = await pool.query(
-    `insert into platform_email_config (id, host, port, secure, username, password_enc, from_name, from_email, enabled, updated_at)
-     values (true, $1, $2, $3, $4, $5, $6, $7, coalesce($8, true), now())
-     on conflict (id) do update set host=excluded.host, port=excluded.port, secure=excluded.secure, username=excluded.username,
-       password_enc=coalesce($5, platform_email_config.password_enc), from_name=excluded.from_name, from_email=excluded.from_email,
+    `insert into platform_email_gateways (purpose, host, port, secure, username, password_enc, from_name, from_email, enabled, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9, true), now())
+     on conflict (purpose) do update set host=excluded.host, port=excluded.port, secure=excluded.secure, username=excluded.username,
+       password_enc=coalesce($6, platform_email_gateways.password_enc), from_name=excluded.from_name, from_email=excluded.from_email,
        enabled=excluded.enabled, last_error=null, updated_at=now()
-     returning host, port, secure, username, from_name, from_email, enabled, last_error, last_sent_at, updated_at,
+     returning purpose, host, port, secure, username, from_name, from_email, enabled, last_error, last_sent_at, updated_at,
                password_enc is not null as has_password`,
-    [host, port, port === 465, String(f.username ?? '').trim() || null, enc, String(f.from_name ?? '').trim() || null, fromEmail,
+    [purpose, host, port, port === 465, String(f.username ?? '').trim() || null, enc, String(f.from_name ?? '').trim() || null, fromEmail,
       typeof f.enabled === 'boolean' ? f.enabled : null]);
-  res.json({ config: c });
+  res.json({ gateway: c });
 }));
-app.delete('/api/platform/email', superAdminOnly, wrap(async (_req, res) => {
-  await pool.query('delete from platform_email_config where id');
+app.delete('/api/platform/email/:purpose', superAdminOnly, wrap(async (req, res) => {
+  const purpose = await platformPurpose(req, res);
+  if (!purpose) return;
+  await pool.query('delete from platform_email_gateways where purpose=$1', [purpose]);
   res.json({ ok: true });
 }));
-app.post('/api/platform/email/test', superAdminOnly, wrap(async (req, res) => {
+app.post('/api/platform/email/:purpose/test', superAdminOnly, wrap(async (req, res) => {
+  const purpose = await platformPurpose(req, res);
+  if (!purpose) return;
   const to = String(req.body?.to ?? '').trim();
   if (!/^\S+@\S+\.\S+$/.test(to)) return res.status(400).json({ error: 'Enter an address to send the test to.' });
   const mail = await import('./email.js');
-  const out = await mail.sendPlatformTest(to);
+  const out = await mail.sendPlatformTest(to, purpose);
   if (!out.ok) return res.status(502).json({ error: out.error });
   res.json({ ok: true, sent: to });
 }));
