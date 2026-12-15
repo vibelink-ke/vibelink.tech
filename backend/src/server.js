@@ -774,7 +774,7 @@ app.get('/api/auth/handoff', wrap(async (req, res) => {
  * exactly one account has it, since two ISPs can have staff on the same number.
  */
 async function resetAccountFor(req, who) {
-  const cols = `st.id, st.name, st.email, st.username, st.phone, st.tenant_id, t.subdomain, t.name as tenant_name`;
+  const cols = `st.id, st.name, st.email, st.username, st.phone, st.role, st.tenant_id, t.subdomain, t.name as tenant_name`;
   const digits = who.replace(/[^0-9]/g, '');
   if (/^[+0-9\s()-]+$/.test(who) && digits.length >= 9) {
     const host = await tenantByHost(req.hostname).catch(() => null);
@@ -802,6 +802,36 @@ async function textAccountMessage(tenantId, phone, body) {
   await sms.sendViaPlatformGateway(to, body).catch(() => {});
 }
 
+/**
+ * A password-reset step in the ISP's audit log. Nobody is signed in when it happens, so the automatic audit (audit.js) skips it:
+ * it is written here, under the staff member it is about.
+ */
+async function auditPasswordReset(req, acct, action, detail = {}) {
+  const ip = String(req.headers['x-forwarded-for'] ?? req.ip ?? '').split(',')[0].trim() || null;
+  await pool.query(
+    `insert into audit_log (tenant_id, tenant_name, actor_id, actor, role, method, path, action, status, ip, detail)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 200, $9, $10::jsonb)`,
+    [acct.tenant_id, acct.tenant_name ?? null, acct.id, acct.name || acct.email || acct.username || 'unknown', acct.role ?? null,
+      req.method, String(req.path).slice(0, 200), action, ip, JSON.stringify(detail)]).catch((e) => console.warn('audit password reset:', e.message));
+}
+
+/** After a staff password is reset (code or link): the audit entry, and a text to the ISP's owners so a reset nobody asked for is noticed. */
+async function afterPasswordReset(req, staffId, via) {
+  const { rows: [acct] } = await pool.query(
+    `select st.id, st.name, st.email, st.username, st.role, st.tenant_id, t.name as tenant_name
+       from staff st join tenants t on t.id = st.tenant_id where st.id = $1`, [staffId]).catch(() => ({ rows: [] }));
+  if (!acct) return;
+  await auditPasswordReset(req, acct, `Password reset (${via})`, { via });
+  const { rows: owners } = await pool.query(
+    `select phone from staff where tenant_id = $1 and role = 'owner' and id <> $2 and coalesce(phone, '') <> ''
+        and not coalesce(is_super_admin, false)`, [acct.tenant_id, acct.id]).catch(() => ({ rows: [] }));
+  const when = new Date().toLocaleString('en-GB', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  for (const o of owners) {
+    textAccountMessage(acct.tenant_id, o.phone,
+      `${acct.tenant_name || 'Vibelink'}: ${acct.name || acct.username || acct.email} reset their password (${via}) at ${when}. If they did not, reset it again under Staff and check the audit log.`).catch(() => {});
+  }
+}
+
 app.post('/api/auth/forgot', loginLimiter, wrap(async (req, res) => {
   const who = String(req.body?.identifier ?? '').trim();
   const generic = { ok: true, message: 'If that account exists, a reset code has been sent to its phone and a reset link to its email.' };
@@ -809,6 +839,8 @@ app.post('/api/auth/forgot', loginLimiter, wrap(async (req, res) => {
 
   const acct = await resetAccountFor(req, who);
   if (!acct) return res.json(generic);
+  await auditPasswordReset(req, acct, 'Asked for a password reset', {
+    typed: /@/.test(who) ? 'email' : /^[+0-9\s()-]+$/.test(who) ? 'phone' : 'username', sms: !!acct.phone, email: !!acct.email });
 
   const token = await auth.createLoginToken(acct.id, 'reset');
   const root = (process.env.ROOT_DOMAIN ?? 'vibelink.tech').toLowerCase();
@@ -858,12 +890,14 @@ app.post('/api/auth/reset-code', loginLimiter, wrap(async (req, res) => {
   const stored = Buffer.from(String(row.code_hash));
   if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) {
     await pool.query('update staff_reset_codes set attempts = attempts + 1 where staff_id=$1', [acct.id]);
+    await auditPasswordReset(req, acct, 'Wrong password reset code', { attempt: Number(row.attempts) + 1 });
     return res.status(400).json(wrong);
   }
   await pool.query('update staff set password_hash=$2 where id=$1', [acct.id, await auth.hashPassword(password)]);
   await pool.query('delete from staff_reset_codes where staff_id=$1', [acct.id]);
   // As with the emailed link: nothing signed in with the old password stays signed in.
   await pool.query('delete from admin_sessions where staff_id=$1', [acct.id]);
+  await afterPasswordReset(req, acct.id, 'code by SMS');
   res.json({ ok: true, signIn: acct.username || acct.email });
 }));
 
@@ -880,6 +914,7 @@ app.post('/api/auth/reset', wrap(async (req, res) => {
   await pool.query('update staff set password_hash=$2 where id=$1', [staffId, await auth.hashPassword(password)]);
   // A password reset is also a reason nothing signed in with the old one should stay signed in.
   await pool.query('delete from admin_sessions where staff_id=$1', [staffId]);
+  await afterPasswordReset(req, staffId, 'email link');
   res.json({ ok: true });
 }));
 
