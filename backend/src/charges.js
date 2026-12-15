@@ -86,7 +86,7 @@ export function previousMonthKey(key) {
  * start with the first full month after activation). Set TENANT_ACTIVATION_FEE
  * in the environment to change the amount; 500 by default.
  */
-export const ACTIVATION_FEE = Number(process.env.TENANT_ACTIVATION_FEE ?? 500);
+export const ACTIVATION_FEE = Number(process.env.TENANT_ACTIVATION_FEE ?? 1000);
 export const ACTIVATION_DAYS = 30;
 
 /**

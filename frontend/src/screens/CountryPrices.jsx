@@ -70,6 +70,73 @@ function Row({ row, onSaved }) {
   );
 }
 
+/**
+ * The one-off activation fee per country, on its own: what an ISP pays once when its free period ends. "Fill from Kenya"
+ * converts the Kenya amount at the rates the defaults were set with (Dec 2026) and rounds it; every figure stays editable.
+ * Saving keeps each country's other prices as they are. Applies to every ISP that has not paid its activation yet.
+ */
+const PER_KES = { UG: 32.96, TZ: 20.63, RW: 11.35, GH: 0.0917, NG: 10.63, ZM: 0.163, ZA: 0.134, MW: 13.32, ET: 1.26, CM: 4.43, CI: 4.43, SN: 4.43 };
+const roundNice = (n) => {
+  if (n >= 10000) return Math.round(n / 1000) * 1000;
+  if (n >= 1000) return Math.round(n / 100) * 100;
+  if (n >= 100) return Math.round(n / 10) * 10;
+  return Math.round(n);
+};
+
+function ActivationFees({ rows, onSaved }) {
+  const store = useStore();
+  const [v, setV] = useState(() => Object.fromEntries(rows.map((r) => [r.country, String(r.activation ?? '')])));
+  const [busy, setBusy] = useState(false);
+  const changed = rows.filter((r) => String(r.activation ?? '') !== v[r.country] && v[r.country] !== '');
+  const fillFromKenya = () => {
+    const kes = Number(v.KE);
+    if (!(kes > 0)) return store.toast('Enter the Kenya amount first');
+    setV((x) => ({ ...x, ...Object.fromEntries(Object.entries(PER_KES).filter(([c]) => c in x).map(([c, rate]) => [c, String(roundNice(kes * rate))])) }));
+  };
+  const save = async () => {
+    const bad = changed.find((r) => !(Number(v[r.country]) >= 0));
+    if (bad) return store.toast(`${bad.name}: enter a number`);
+    setBusy(true);
+    let done = 0;
+    try {
+      for (const r of changed) {
+        const body = Object.fromEntries(FIELDS.map(([k]) => [k, Number(r[k])]));
+        await api.saveCountryPrice(r.country, { ...body, activation: Number(v[r.country]), currency: r.currency, applyToExisting: false });
+        done += 1;
+      }
+      store.toast(`Activation fee saved for ${done} countr${done === 1 ? 'y' : 'ies'}`);
+      onSaved();
+    } catch (e) {
+      store.toast(`Saved ${done}; then: ${e.message}`);
+      onSaved();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sorted = rows.slice().sort((a, b) => (a.country === 'KE' ? -1 : b.country === 'KE' ? 1 : (b.tenants - a.tenants) || a.name.localeCompare(b.name)));
+  return (
+    <Card
+      title="Activation fee"
+      subtitle="Paid once by a new ISP when its free period ends, in its own currency. A change applies to every ISP that has not paid its activation yet."
+      actions={(
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button onClick={fillFromKenya} disabled={busy}>Fill other countries from Kenya</Button>
+          <Button variant="primary" onClick={save} disabled={busy || !changed.length}>{busy ? 'Saving…' : `Save${changed.length ? ` (${changed.length})` : ''}`}</Button>
+        </div>
+      )}
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10 }}>
+        {sorted.map((r) => (
+          <Field key={r.country} label={`${r.name} (${String(r.currency).trim()})`} hint={r.tenants ? `${r.tenants} ISP${r.tenants === 1 ? '' : 's'}` : undefined}>
+            <Input type="number" min="0" value={v[r.country] ?? ''} onChange={(e) => setV((x) => ({ ...x, [r.country]: e.target.value }))}
+                   style={{ fontFamily: font.mono, borderColor: String(r.activation ?? '') !== v[r.country] ? color.green : undefined }} />
+          </Field>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 function RecordPayment() {
   const store = useStore();
   const [tenants, setTenants] = useState([]);
@@ -121,6 +188,7 @@ export default function CountryPrices() {
   const sorted = (rows ?? []).slice().sort((a, b) => (b.tenants - a.tenants) || (Number(b.set) - Number(a.set)) || a.name.localeCompare(b.name));
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {rows && <ActivationFees key={rows.map((r) => `${r.country}:${r.activation}`).join(',')} rows={rows} onSaved={load} />}
       <Card
         title="Licence pricing by country"
         subtitle="What ISPs pay you, in their own currency. Pay by use = per PPPoE customer + hotspot %; the flat tier is picked from what they collect in the month: below band 1, up to band 2, or above it. The activation fee is paid once when the free period ends."

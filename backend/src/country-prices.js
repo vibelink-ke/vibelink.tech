@@ -5,7 +5,7 @@ import { COUNTRIES } from './phone.js';
  * What the platform charges an ISP for its licence, per country and in that country's own currency.
  *
  * Kenya's figures are the long-standing ones (KES 15 per active PPPoE customer, 3% of hotspot sales, tiers of
- * 1,000 / 2,000 / 3,000 on under 10,000 / up to 20,000 / over 20,000 collected, KES 500 activation). Every other
+ * 1,000 / 2,000 / 3,000 on under 10,000 / up to 20,000 / over 20,000 collected, KES 1,000 activation). Every other
  * country uses its own row in platform_country_prices once the platform owner saves one (admin console → Licence
  * pricing); until then it falls back to the same numbers read in its own currency, and the console flags it as unset.
  *
@@ -15,7 +15,7 @@ import { COUNTRIES } from './phone.js';
 const kenya = () => ({
   pppoeRate: 15, hotspotPct: 3,
   tier1UpTo: 10000, tier1Fee: 1000, tier2UpTo: 20000, tier2Fee: 2000, tier3Fee: 3000,
-  activation: Number(process.env.TENANT_ACTIVATION_FEE ?? 500),
+  activation: Number(process.env.TENANT_ACTIVATION_FEE ?? 1000),
 });
 
 /**
@@ -25,18 +25,18 @@ const kenya = () => ({
  * the console replaces these.
  */
 const LOCAL = {
-  UG: { pppoeRate: 500, tier1UpTo: 330000, tier1Fee: 33000, tier2UpTo: 660000, tier2Fee: 66000, tier3Fee: 100000, activation: 16500 },
-  TZ: { pppoeRate: 330, tier1UpTo: 200000, tier1Fee: 20000, tier2UpTo: 400000, tier2Fee: 40000, tier3Fee: 60000, activation: 10000 },
-  RW: { pppoeRate: 180, tier1UpTo: 115000, tier1Fee: 11500, tier2UpTo: 230000, tier2Fee: 23000, tier3Fee: 35000, activation: 5500 },
-  GH: { pppoeRate: 1.5, tier1UpTo: 900, tier1Fee: 90, tier2UpTo: 1800, tier2Fee: 180, tier3Fee: 270, activation: 45 },
-  NG: { pppoeRate: 170, tier1UpTo: 105000, tier1Fee: 10500, tier2UpTo: 210000, tier2Fee: 21000, tier3Fee: 32000, activation: 5300 },
-  ZM: { pppoeRate: 2.6, tier1UpTo: 1600, tier1Fee: 160, tier2UpTo: 3200, tier2Fee: 320, tier3Fee: 480, activation: 80 },
-  ZA: { pppoeRate: 2.1, tier1UpTo: 1350, tier1Fee: 135, tier2UpTo: 2700, tier2Fee: 270, tier3Fee: 400, activation: 65 },
-  MW: { pppoeRate: 210, tier1UpTo: 135000, tier1Fee: 13500, tier2UpTo: 270000, tier2Fee: 27000, tier3Fee: 40000, activation: 6500 },
-  ET: { pppoeRate: 20, tier1UpTo: 12500, tier1Fee: 1250, tier2UpTo: 25000, tier2Fee: 2500, tier3Fee: 3750, activation: 650 },
-  CM: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 2200 },
-  CI: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 2200 },
-  SN: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 2200 },
+  UG: { pppoeRate: 500, tier1UpTo: 330000, tier1Fee: 33000, tier2UpTo: 660000, tier2Fee: 66000, tier3Fee: 100000, activation: 33000 },
+  TZ: { pppoeRate: 330, tier1UpTo: 200000, tier1Fee: 20000, tier2UpTo: 400000, tier2Fee: 40000, tier3Fee: 60000, activation: 20000 },
+  RW: { pppoeRate: 180, tier1UpTo: 115000, tier1Fee: 11500, tier2UpTo: 230000, tier2Fee: 23000, tier3Fee: 35000, activation: 11000 },
+  GH: { pppoeRate: 1.5, tier1UpTo: 900, tier1Fee: 90, tier2UpTo: 1800, tier2Fee: 180, tier3Fee: 270, activation: 90 },
+  NG: { pppoeRate: 170, tier1UpTo: 105000, tier1Fee: 10500, tier2UpTo: 210000, tier2Fee: 21000, tier3Fee: 32000, activation: 10600 },
+  ZM: { pppoeRate: 2.6, tier1UpTo: 1600, tier1Fee: 160, tier2UpTo: 3200, tier2Fee: 320, tier3Fee: 480, activation: 160 },
+  ZA: { pppoeRate: 2.1, tier1UpTo: 1350, tier1Fee: 135, tier2UpTo: 2700, tier2Fee: 270, tier3Fee: 400, activation: 130 },
+  MW: { pppoeRate: 210, tier1UpTo: 135000, tier1Fee: 13500, tier2UpTo: 270000, tier2Fee: 27000, tier3Fee: 40000, activation: 13000 },
+  ET: { pppoeRate: 20, tier1UpTo: 12500, tier1Fee: 1250, tier2UpTo: 25000, tier2Fee: 2500, tier3Fee: 3750, activation: 1300 },
+  CM: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 4400 },
+  CI: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 4400 },
+  SN: { pppoeRate: 70, tier1UpTo: 45000, tier1Fee: 4500, tier2UpTo: 90000, tier2Fee: 9000, tier3Fee: 13500, activation: 4400 },
 };
 
 let cache = null;
