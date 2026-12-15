@@ -655,7 +655,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                 disabled={busy}
                 style={{ ...cta, padding: 11, flex: '0 0 auto', opacity: busy ? 0.7 : 1 }}
               >
-                {busy ? 'Creating…' : 'Create account'}
+                {busy ? 'Setting up your portal… up to 30 seconds' : 'Create account'}
               </button>
 
               {/* No "sign in" here. Registration happens on the platform domain
