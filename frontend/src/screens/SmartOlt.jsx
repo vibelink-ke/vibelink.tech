@@ -554,7 +554,7 @@ function Authorise() {
 
 function Connection({ st, reload }) {
   const store = useStore();
-  const [f, setF] = useState({ subdomain: st?.subdomain ?? '', apiKey: '', enabled: st?.enabled ?? true, autoDisable: !!st?.auto_disable });
+  const [f, setF] = useState({ subdomain: st?.subdomain ?? '', apiKey: '', enabled: st?.enabled ?? true, autoDisable: !!st?.auto_disable, autoTr069: !!st?.auto_tr069 });
   const [busy, setBusy] = useState('');
   const [result, setResult] = useState(null);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -594,6 +594,8 @@ function Connection({ st, reload }) {
           <Toggle checked={f.enabled} onChange={(v) => setF((x) => ({ ...x, enabled: v }))} label="SmartOLT is on" detail="Off stops all syncing and hides the ONU tab and map layer" />
           <Toggle checked={f.autoDisable} onChange={(v) => setF((x) => ({ ...x, autoDisable: v }))} label="Disable the ONU of a client who has not paid"
             detail="An expired, suspended or paused client's ONU is disabled at the OLT, and enabled again when they are active. Only linked ONUs are touched, and only ones this switched off are switched back on." />
+          <Toggle checked={f.autoTr069} onChange={(v) => setF((x) => ({ ...x, autoTr069: v }))} label="Move ONUs' PPPoE to TR069 automatically"
+            detail={`Every 5 hours, up to 60 online ONUs linked to a client with a PPPoE login get their WAN config method changed from OMCI to TR069, each once. Turn on only when your ONUs already show under TR-069: an ONU that cannot reach it loses its PPPoE login.${st?.onus_tr069 ? ` Done so far: ${st.onus_tr069}.` : ''}`} />
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           <Button onClick={test} disabled={!!busy || !f.subdomain}>{busy === 'test' ? 'Testing…' : 'Test connection'}</Button>

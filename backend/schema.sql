@@ -4127,3 +4127,8 @@ on conflict (purpose) do nothing;
 -- The "your internet has expired" notice (jobs.js notifyExpired): the expiry date it was sent for, so it goes once per expiry
 -- and again after the next renewal runs out.
 alter table subscribers add column if not exists expired_notice_for timestamptz;
+
+-- SmartOLT: the job that moves each ONU's PPPoE WAN from OMCI to TR069 (smartolt.js wanToTr069). Off until an ISP turns it on
+-- (SmartOLT → Connection); wan_tr069_at is when an ONU was done.
+alter table smartolt_config add column if not exists auto_tr069 boolean not null default false;
+alter table smartolt_onus add column if not exists wan_tr069_at timestamptz;

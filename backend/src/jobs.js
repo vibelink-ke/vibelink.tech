@@ -121,6 +121,7 @@ export function startJobs() {
   cron.schedule('*/5 * * * *', safely('smartoltStatuses', () => import('./smartolt.js').then((m) => m.syncAll('statuses'))));
   cron.schedule('7 * * * *', safely('smartoltDetails', () => import('./smartolt.js').then((m) => m.syncAll('full'))));
   cron.schedule('* * * * *', safely('smartoltEnforce', () => import('./smartolt.js').then((m) => m.enforceOnus())));
+  cron.schedule('20 */5 * * *', safely('smartoltWanTr069', () => import('./smartolt.js').then((m) => m.wanToTr069())));
   cron.schedule('*/10 * * * *', safely('healRouters', healRouters));
   // Router log rules (no red RADIUS error lines): shortly after start, then hourly.
   cron.schedule('17 * * * *', safely('quietRouterLogs', quietRouterLogs));

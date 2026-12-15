@@ -10081,11 +10081,12 @@ app.get('/api/smartolt/status', requirePermission('smartolt.view'), wrap(async (
   const { rows: [c] } = await pool.query('select * from smartolt_config where tenant_id=$1', [req.tenant.id]);
   if (!c) return res.json({ configured: false, enabled: false });
   const { rows: [n] } = await pool.query(
-    "select count(*)::int as total, count(*) filter (where status='online')::int as online from smartolt_onus where tenant_id=$1", [req.tenant.id]);
+    "select count(*)::int as total, count(*) filter (where status='online')::int as online, count(*) filter (where wan_tr069_at is not null)::int as tr069 from smartolt_onus where tenant_id=$1", [req.tenant.id]);
   res.json({
     configured: true, enabled: c.enabled, subdomain: c.subdomain, key_last4: c.api_key_last4, auto_disable: c.auto_disable,
     last_statuses_at: c.last_statuses_at, last_details_at: c.last_details_at, last_error: c.last_error, last_error_at: c.last_error_at,
     onus: n.total, online: n.online, sample_onu: c.sample_onu ?? null, tr069_profile: c.tr069_profile ?? null,
+    auto_tr069: !!c.auto_tr069, onus_tr069: n.tr069 ?? 0,
   });
 }));
 
@@ -10099,12 +10100,12 @@ app.put('/api/smartolt/config', requirePermission('smartolt.manage'), wrap(async
   if (!key && !have?.api_key_enc) return res.status(400).json({ error: 'Paste the API key from SmartOLT (Settings → API).' });
   if (key && !secrets.configured()) return res.status(500).json({ error: 'This server has no APP_SECRET_KEY, so it cannot store the key safely.' });
   await pool.query(
-    `insert into smartolt_config (tenant_id, subdomain, api_key_enc, api_key_last4, enabled, auto_disable)
-     values ($1,$2,$3,$4,$5,$6)
+    `insert into smartolt_config (tenant_id, subdomain, api_key_enc, api_key_last4, enabled, auto_disable, auto_tr069)
+     values ($1,$2,$3,$4,$5,$6,$7)
      on conflict (tenant_id) do update set subdomain=excluded.subdomain,
        api_key_enc = coalesce($3, smartolt_config.api_key_enc), api_key_last4 = coalesce($4, smartolt_config.api_key_last4),
-       enabled=excluded.enabled, auto_disable=excluded.auto_disable, last_error=null`,
-    [req.tenant.id, sub, key ? secrets.encrypt(key) : null, key ? key.slice(-4) : null, req.body?.enabled !== false, !!req.body?.autoDisable]);
+       enabled=excluded.enabled, auto_disable=excluded.auto_disable, auto_tr069=excluded.auto_tr069, last_error=null`,
+    [req.tenant.id, sub, key ? secrets.encrypt(key) : null, key ? key.slice(-4) : null, req.body?.enabled !== false, !!req.body?.autoDisable, !!req.body?.autoTr069]);
   res.json({ ok: true });
 }));
 

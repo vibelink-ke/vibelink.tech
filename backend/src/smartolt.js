@@ -813,6 +813,42 @@ export async function enforceOnus() {
   }
 }
 
+/**
+ * Move ONUs' PPPoE WAN from OMCI to TR069 (SmartOLT > ONU > WAN setup mode > Config method), for tenants that turned smartolt_config.auto_tr069 on.
+ * Only ONUs that are online, linked to a client with a PPPoE login SmartOLT accepts, and not done before (wan_tr069_at is null); a bridged ONU is included
+ * too. 60 a run, 1.5 s apart, and it stops after 5 refusals in a row; whatever is left is picked up the next run.
+ * With TR069 the ONU's WAN is set by our ACS (GenieACS): an ONU that cannot reach it loses its PPPoE login, so an ISP turns this on only once its ONUs show in TR-069.
+ */
+export async function wanToTr069() {
+  const { rows: tenants } = await pool.query(
+    `select tenant_id from smartolt_config c where enabled and auto_tr069 and tenant_id in (${enabledTenants})`, ['smartoltWanTr069']);
+  for (const { tenant_id: tenantId } of tenants) {
+    const cfg = await loadConfig(tenantId);
+    if (!cfg?.apiKey) continue;
+    const { rows: onus } = await pool.query(
+      `select o.external_id, o.name, s.pppoe_user, s.pppoe_pass
+         from smartolt_onus o join subscribers s on s.id = o.subscriber_id
+        where o.tenant_id=$1 and o.status='online' and o.wan_tr069_at is null
+          and s.pppoe_user ~ '^[A-Za-z0-9]{1,64}$' and s.pppoe_pass ~ '^[A-Za-z0-9]{1,64}$'
+        order by o.name limit 60`, [tenantId]);
+    let done = 0, refused = 0;
+    for (const o of onus) {
+      try {
+        await call(cfg, 'POST', `/onu/set_onu_wan_mode_pppoe/${encodeURIComponent(o.external_id)}`, { form: { username: o.pppoe_user, password: o.pppoe_pass, configuration_method: 'TR069', ip_protocol: 'ipv4' } });
+        await pool.query('update smartolt_onus set wan_tr069_at=now() where tenant_id=$1 and external_id=$2', [tenantId, o.external_id]);
+        done += 1; refused = 0;
+      } catch (e) {
+        refused += 1;
+        console.warn('smartolt wan to tr069', o.name, '—', e.message);
+        if (/too many requests/i.test(e.message)) break;
+        if (refused >= 5) { await setState(tenantId, { last_error: `Could not move ONUs to TR069: ${String(e.message).slice(0, 300)}`, last_error_at: new Date() }).catch(() => {}); break; }
+      }
+      await sleep(1500);
+    }
+    if (done) console.log(`smartolt: ${done} ONUs moved to TR069 for ${tenantId}`);
+  }
+}
+
 /** The scheduled jobs' entry: one pass over every tenant that has it on. */
 export async function syncAll(mode) {
   const { rows } = await pool.query(
