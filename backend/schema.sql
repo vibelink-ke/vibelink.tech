@@ -4081,3 +4081,22 @@ alter table attendance_settings add column if not exists default_contract_end da
 -- The company's logo (Settings → Company logo): on staff ID cards, printed and on the phone.
 alter table tenants add column if not exists logo bytea;
 alter table tenants add column if not exists logo_mime text;
+
+-- The platform's own mail gateway (vibelink.tech/admin → Platform email): sends for tenants with no SMTP of their own
+-- (reminders, receipts, up to the free daily limit) and the account mail (password resets, sign-in links) when a tenant's own fails.
+-- PLATFORM_SMTP_* in the server env is used only when this row is not set.
+create table if not exists platform_email_config (
+  id           boolean primary key default true,
+  host         text not null,
+  port         int  not null default 587,
+  secure       boolean not null default false,
+  username     text,
+  password_enc text,
+  from_name    text,
+  from_email   text not null,
+  enabled      boolean not null default true,
+  last_error   text,
+  last_sent_at timestamptz,
+  updated_at   timestamptz not null default now(),
+  constraint platform_email_config_singleton check (id)
+);

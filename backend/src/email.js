@@ -112,8 +112,9 @@ export const PLATFORM_DAILY_LIMIT = 50;
  * under the tenant with via='platform', and that log is what the daily limit counts.
  */
 async function sendViaPlatform(tenantId, to, subject, body, { html = false } = {}) {
-  const transport = platformTransport();
-  if (!transport) return { ok: false, error: 'No email gateway configured' };
+  const p = await platformTransport();
+  if (!p) return { ok: false, error: 'No email gateway configured' };
+  const { transport } = p;
   let used = 0;
   try {
     const { rows: [n] } = await pool.query(
@@ -128,33 +129,80 @@ async function sendViaPlatform(tenantId, to, subject, body, { html = false } = {
   try {
     const { rows: [t] } = await pool.query(
       "select t.name, a.prefs->>'supportEmail' as reply from tenants t left join app_settings a on a.tenant_id = t.id where t.id=$1", [tenantId]);
-    const fromAddr = (/<([^>]+)>/.exec(process.env.PLATFORM_SMTP_FROM || '')?.[1]) || process.env.PLATFORM_SMTP_FROM || 'no-reply@vibelink.tech';
+    const fromAddr = p.c.fromEmail;
     const name = String(t?.name ?? 'Vibelink').replace(/["<>\r\n]/g, '').slice(0, 60);
     await transport.sendMail({
       from: `"${name}" <${fromAddr}>`, to, subject, [html ? 'html' : 'text']: body,
-      ...(t?.reply && /^S+@S+$/.test(t.reply) ? { replyTo: t.reply } : {}),
+      ...(t?.reply && /^\S+@\S+$/.test(t.reply) ? { replyTo: t.reply } : {}),
     });
     await pool.query('insert into email_log (tenant_id, to_email, subject, status, via) values ($1,$2,$3,$4,$5)', [tenantId, to, subject, 'sent', 'platform'])
       .catch(() => pool.query('insert into email_log (tenant_id, to_email, subject, status) values ($1,$2,$3,$4)', [tenantId, to, subject, 'sent']).catch(() => {}));
+    await platformResult(p.c);
     return { ok: true, via: 'platform', left: Math.max(0, PLATFORM_DAILY_LIMIT - used - 1) };
   } catch (e) {
+    await platformResult(p.c, e.message);
     await pool.query('insert into email_log (tenant_id, to_email, subject, status, error, via) values ($1,$2,$3,$4,$5,$6)', [tenantId, to, subject, 'failed', e.message.slice(0, 300), 'platform']).catch(() => {});
     return { ok: false, error: e.message };
   }
 }
 
-function platformTransport() {
+/**
+ * The platform's own SMTP account: the one set in /admin → Platform email (platform_email_config), or else PLATFORM_SMTP_* from the
+ * server's environment. { host, port, secure, username, password, fromEmail, fromName, source } or null when neither is set.
+ */
+export async function platformConfig() {
+  try {
+    const { rows: [c] } = await pool.query('select * from platform_email_config where id');
+    if (c?.host && c.enabled) {
+      let password = null;
+      if (c.password_enc) { try { password = secrets.decrypt(c.password_enc); } catch { password = null; } }
+      return { host: c.host, port: c.port, secure: c.secure, username: c.username, password, fromEmail: c.from_email, fromName: c.from_name || 'Vibelink', source: 'admin' };
+    }
+  } catch { /* table not created yet: fall back to the environment */ }
   if (!process.env.PLATFORM_SMTP_HOST) return null;
-  return nodemailer.createTransport({
+  const raw = process.env.PLATFORM_SMTP_FROM || '';
+  return {
     host: process.env.PLATFORM_SMTP_HOST,
     port: Number(process.env.PLATFORM_SMTP_PORT) || 587,
     secure: process.env.PLATFORM_SMTP_SECURE === 'true',
-    auth: process.env.PLATFORM_SMTP_USER
-      ? { user: process.env.PLATFORM_SMTP_USER, pass: process.env.PLATFORM_SMTP_PASS ?? '' }
-      : undefined,
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
-  });
+    username: process.env.PLATFORM_SMTP_USER || null,
+    password: process.env.PLATFORM_SMTP_PASS ?? '',
+    fromEmail: /<([^>]+)>/.exec(raw)?.[1] || raw || 'no-reply@vibelink.tech',
+    fromName: (/^\s*"?([^"<]*?)"?\s*</.exec(raw)?.[1] || 'Vibelink').trim() || 'Vibelink',
+    source: 'env',
+  };
+}
+
+async function platformTransport() {
+  const c = await platformConfig();
+  if (!c) return null;
+  return { c, transport: transportFor(c) };
+}
+
+/** Record how the platform gateway's last send went, for the admin page. */
+async function platformResult(c, error = null) {
+  if (c?.source !== 'admin') return;
+  await pool.query(
+    error ? 'update platform_email_config set last_error=$1 where id' : 'update platform_email_config set last_sent_at=now(), last_error=null where id',
+    error ? [String(error).slice(0, 300)] : []).catch(() => {});
+}
+
+/** A test message through the platform gateway, from /admin. */
+export async function sendPlatformTest(to) {
+  const p = await platformTransport();
+  if (!p) return { ok: false, error: 'No platform email gateway is set.' };
+  try {
+    await p.transport.sendMail({
+      from: `"${String(p.c.fromName).replace(/["<>\r\n]/g, '')}" <${p.c.fromEmail}>`, to,
+      subject: 'Vibelink platform email test',
+      text: 'This is a test from the Vibelink platform mail gateway. If you are reading it, password resets and reminders for ISPs without their own email will be sent.',
+    });
+    await platformResult(p.c);
+    return { ok: true };
+  } catch (e) {
+    await platformResult(p.c, e.message);
+    return { ok: false, error: e.message };
+  }
 }
 
 /**
@@ -164,7 +212,7 @@ function platformTransport() {
  * Tries the tenant's own gateway first so it arrives from a recognised
  * address, but a brand-new tenant (or one that's locked itself out precisely
  * because nobody remembers the SMTP password) has no working gateway to try.
- * PLATFORM_SMTP_* is the fallback so "I forgot my password" still works then.
+ * The platform gateway (/admin → Platform email, or PLATFORM_SMTP_*) is the fallback so "I forgot my password" still works then.
  */
 export async function sendSystem(tenantId, to, subject, body) {
   const c = await config(tenantId);
@@ -172,15 +220,17 @@ export async function sendSystem(tenantId, to, subject, body) {
     const r = await send(tenantId, to, subject, body);
     if (r.ok) return r;
   }
-  const transport = platformTransport();
-  if (!transport) return { ok: false, error: 'No email gateway configured' };
+  const p = await platformTransport();
+  if (!p) return { ok: false, error: 'No email gateway configured' };
   try {
-    await transport.sendMail({
-      from: process.env.PLATFORM_SMTP_FROM || 'Vibelink <no-reply@vibelink.tech>',
+    await p.transport.sendMail({
+      from: `"${String(p.c.fromName).replace(/["<>\r\n]/g, '')}" <${p.c.fromEmail}>`,
       to, subject, text: body,
     });
+    await platformResult(p.c);
     return { ok: true };
   } catch (e) {
+    await platformResult(p.c, e.message);
     return { ok: false, error: e.message };
   }
 }

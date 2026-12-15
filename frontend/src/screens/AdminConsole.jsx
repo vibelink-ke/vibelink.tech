@@ -13,6 +13,7 @@ const Gateways = lazy(() => import('./settings/Gateways'));
 const WebClients = lazy(() => import('./WebClients'));
 const SiteEditor = lazy(() => import('./SiteEditor'));
 const CountryPrices = lazy(() => import('./CountryPrices'));
+const PlatformEmail = lazy(() => import('./PlatformEmail'));
 
 /**
  * The platform owner's console, at <root domain>/admin.
@@ -31,6 +32,8 @@ const TABS = [
   { to: '/admin/history', label: 'Payout & pay-in history', view: PlatformHistory },
   { to: '/admin/web-clients', label: 'Website clients', view: WebClients },
   { to: '/admin/website', label: 'Website', view: SiteEditor },
+  { to: '/admin/email', label: 'Platform email', view: PlatformEmail,
+    note: 'The platform\'s own mailbox. It sends for ISPs that have not set up their own email (reminders and receipts, up to the free daily limit each) and sends password resets and sign-in links whenever an ISP\'s own email is missing or fails.' },
   { to: '/admin/gateways', label: 'Payment gateways', view: Gateways, props: { platform: true },
     note: 'The platform\'s own accounts. The paybill takes Kenyan ISPs\' fees and the payments of ISPs who collect through it; a Flutterwave or Paystack gateway takes licence payments from ISPs in other countries (its code is the country it serves, or ALL). None of it appears in any ISP\'s own settings.' },
 ];
