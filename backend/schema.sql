@@ -4123,3 +4123,7 @@ insert into platform_email_gateways (purpose, host, port, secure, username, pass
   select v.p, c.host, c.port, c.secure, c.username, c.password_enc, c.from_name, c.from_email, c.enabled, c.last_sent_at
     from platform_email_config c cross join (values ('support'), ('billing')) v(p)
 on conflict (purpose) do nothing;
+
+-- The "your internet has expired" notice (jobs.js notifyExpired): the expiry date it was sent for, so it goes once per expiry
+-- and again after the next renewal runs out.
+alter table subscribers add column if not exists expired_notice_for timestamptz;

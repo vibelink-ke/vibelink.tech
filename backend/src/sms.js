@@ -191,6 +191,8 @@ export const DEFAULTS = {
   ticket_assigned: '{company}: {tech} ({tech_phone}) is handling your request {number}.{visit_line} Check they are our staff: {verify_link}',
   ticket_started: '{company}: {tech} has started work on your request {number}. Call {tech_phone} if you need them.',
   ticket_resolved: '{company}: your request {number} is resolved. If anything is still wrong, call {support_phone} and quote {number}.',
+  // Sent once when a line is cut off for not paying (jobs.js notifyExpired). Clear it to blank in Settings → Templates to stop it.
+  expired: '{company}: Hi {name}, your internet expired on {expires}. Pay Paybill {paybill} acc {account} to reconnect.',
 };
 
 const render = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');

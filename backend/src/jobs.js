@@ -106,6 +106,7 @@ export function startJobs() {
   cron.schedule('15 6 * * *', safely('webServiceBilling', webServiceBilling));
   cron.schedule('0 8,12,18 * * *', safely('autoCharge', autoCharge));
   cron.schedule('0 9 * * *',  safely('remind', remind));
+  cron.schedule('*/5 * * * *', safely('notifyExpired', notifyExpired));
   cron.schedule('*/1 * * * *', safely('watchdog', watchdog));
   // A clock-in nobody closed is closed after a working day (+6 h) and marked for a manager (attendance.js).
   // Customers are told by SMS when their ticket is opened, assigned (with the technician's details), started and resolved.
@@ -877,7 +878,7 @@ async function autoCharge() {
 
 async function remind() {
   const { rows } = await pool.query(`
-    select s.tenant_id, s.name, s.phone, s.account_code, s.expires_at, s.service, s.router_id, s.connection_type
+    select s.tenant_id, s.name, s.phone, s.email, s.account_code, s.expires_at, s.service, s.router_id, s.connection_type
     from subscribers s join tenants t on t.id = s.tenant_id
     where s.status='active' and s.expires_at between now() and now() + interval '8 days'
       and s.tenant_id in (${enabledTenants})
@@ -893,9 +894,54 @@ async function remind() {
     if (!orgCache.has(orgKey)) orgCache.set(orgKey, await orgVars(s.tenant_id, s.router_id ?? null, s.connection_type ?? null));
     const org = orgCache.get(orgKey);
     const paybill = s.service === 'hotspot' ? org.paybillHotspot : org.paybillPppoe;
-    await send(s.tenant_id, s.phone, 'reminder',
-      { name: s.name.split(' ')[0], expires: fmtNairobi(s.expires_at), account: `${org.accountPrefix ?? ''}${s.account_code}`,
-        paybill: paybill ?? '', company: org.company ?? '' });
+    const vars = { name: s.name.split(' ')[0], expires: fmtNairobi(s.expires_at), account: `${org.accountPrefix ?? ''}${s.account_code}`,
+      paybill: paybill ?? '', company: org.company ?? '' };
+    await send(s.tenant_id, s.phone, 'reminder', vars);
+    await emailCustomer(s.tenant_id, s.email, 'reminder', vars);
+  }
+}
+
+/** The same notice by email, for a customer who has an address. A blank subject or body in Settings → Templates stops it. */
+async function emailCustomer(tenantId, to, key, vars) {
+  if (!to || !/^\S+@\S+\.\S+$/.test(String(to).trim())) return;
+  try {
+    const t = await email.template(tenantId, key);
+    if (!String(t.subject ?? '').trim() || !String(t.body ?? '').trim()) return;
+    await email.send(tenantId, String(to).trim(), email.fill(t.subject, vars), email.fill(t.body, vars));
+  } catch (e) {
+    console.warn(`${key} email:`, e.message);
+  }
+}
+
+/**
+ * "Your internet has expired": once, when a line is cut off for not paying (expireAndSuspend moves it to 'expired' 24 hours
+ * after its date). Only lines that expired in the last 2 days, so switching this on never texts everyone who lapsed long ago.
+ * expired_notice_for records the date it was sent for: a renewal moves expires_at, so the next lapse gets its own notice.
+ * The SMS template 'expired' (and the email of the same name) set to blank stops it; so does switching the job off under Automation.
+ */
+export async function notifyExpired() {
+  const { rows } = await pool.query(`
+    select s.id, s.tenant_id, s.name, s.phone, s.email, s.account_code, s.expires_at, s.service, s.router_id, s.connection_type,
+           t.sms_templates->>'expired' as sms_override
+      from subscribers s join tenants t on t.id = s.tenant_id
+     where s.status = 'expired' and s.expires_at > now() - interval '2 days'
+       and s.expired_notice_for is distinct from s.expires_at
+       and s.tenant_id in (${enabledTenants})
+     order by s.expires_at limit 300`, ['notifyExpired']);
+  const orgCache = new Map();
+  for (const s of rows) {
+    // Claimed first, so two overlapping runs (or a slow gateway) never send it twice.
+    const { rowCount } = await pool.query(
+      'update subscribers set expired_notice_for = expires_at where id = $1 and expired_notice_for is distinct from expires_at', [s.id]);
+    if (!rowCount) continue;
+    const orgKey = `${s.tenant_id}:${s.router_id ?? ''}:${s.connection_type ?? ''}`;
+    if (!orgCache.has(orgKey)) orgCache.set(orgKey, await orgVars(s.tenant_id, s.router_id ?? null, s.connection_type ?? null));
+    const org = orgCache.get(orgKey);
+    const paybill = s.service === 'hotspot' ? org.paybillHotspot : org.paybillPppoe;
+    const vars = { name: String(s.name ?? '').split(' ')[0], expires: fmtNairobi(s.expires_at), account: `${org.accountPrefix ?? ''}${s.account_code}`,
+      paybill: paybill ?? '', company: org.company ?? '' };
+    if (s.sms_override !== '') await send(s.tenant_id, s.phone, 'expired', vars).catch((e) => console.warn('expired sms:', e.message));
+    await emailCustomer(s.tenant_id, s.email, 'expired', vars);
   }
 }
 

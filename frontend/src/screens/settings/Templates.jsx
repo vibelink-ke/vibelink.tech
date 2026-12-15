@@ -22,6 +22,7 @@ const SMS_LABELS = {
   receipt: { label: 'Payment receipt', hint: 'Sent right after a payment is applied' },
   voucher: { label: 'Hotspot voucher code', hint: 'Sent when a hotspot bundle is bought' },
   reminder: { label: 'Expiry reminder', hint: 'Sent before a subscription runs out' },
+  expired: { label: 'Internet expired', hint: 'Sent once when a line is cut off for not paying. Clear it to stop sending.' },
   partial: { label: 'Partial payment received', hint: "Sent when a payment doesn't cover the full amount owed" },
   outage: { label: 'Outage notice', hint: 'Sent to affected clients when an outage is logged' },
   brief: { label: 'Daily summary', hint: 'Sent to staff, not customers — the daily automation digest' },
@@ -41,6 +42,8 @@ const EMAIL_LABELS = {
   password_reset: { label: 'Password reset', hint: 'Sent to a staff member who asked to reset their password' },
   magic_link: { label: 'Sign-in link', hint: 'Sent to a staff member who asked to sign in by email link' },
   customer_credentials: { label: 'Customer portal login details', hint: "Sent when a customer's portal password is (re)generated" },
+  reminder: { label: 'Expiry reminder (email)', hint: 'Emailed with the reminder SMS to clients who have an email address. Clear the subject or body to stop it.' },
+  expired: { label: 'Internet expired (email)', hint: 'Emailed once when a line is cut off for not paying. Clear the subject or body to stop it.' },
   staff_invite: { label: "New staff member's invite", hint: 'Sent once, when a staff member is added' },
   staff_password_reset: { label: "Staff password reset", hint: "Sent when an admin presses Reset password on a staff member (the text message goes out with it)" },
 };

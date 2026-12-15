@@ -523,7 +523,8 @@
     "items": [
       "The sales app now shows every package: home, business and hotspot, with prices, on the Today screen. Share packages on WhatsApp sends all three groups, and a lead's package can be any home or business package, including ones not shown on the sign-up page.",
       "New ISPs can register again: the sign-up was refusing every new account since 30 September.",
-      "A new ISP's portal opens straight after sign-up, instead of a security error for the first few seconds."
+      "A new ISP's portal opens straight after sign-up, instead of a security error for the first few seconds.",
+      "Clients now get a text when their internet is cut off for not paying, with the Paybill and account to reconnect (Settings → Templates: Internet expired; switch it off under Automation: Expired notice). Clients with an email address also get the expiry reminder and the expired notice by email."
     ]
   }
 ]

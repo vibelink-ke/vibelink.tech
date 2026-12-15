@@ -282,6 +282,15 @@ export const DEFAULTS = {
     subject: 'Your {company} password has been reset',
     body: 'Hello {name},\n\nAn administrator reset your password.\n\nSign in: {link}\nUsername: {username}\nNew password: {password}\n\nChange it after you sign in. If you were not expecting this, tell your administrator.',
   },
+  // Customers with an email address get these alongside the SMS (jobs.js remind and notifyExpired). Clear the subject or body to stop them.
+  reminder: {
+    subject: '{company}: your internet expires {expires}',
+    body: 'Hello {name},\n\nYour {company} internet expires {expires}.\n\nTo stay connected, pay through M-Pesa Paybill {paybill}, account {account}.\n\nThank you.',
+  },
+  expired: {
+    subject: '{company}: your internet has expired',
+    body: 'Hello {name},\n\nYour {company} internet expired on {expires} and has been disconnected.\n\nTo reconnect, pay through M-Pesa Paybill {paybill}, account {account}. You are back online within a minute of paying.\n\nThank you.',
+  },
   staff_invite: {
     subject: "You've been invited to {company}",
     body: 'Set up your login: {link}\n\nThis link expires in 3 days. If this wasn\'t expected, ignore it.',
@@ -295,6 +304,8 @@ export const PLACEHOLDERS = [
   { token: 'account',  desc: "The customer's account number" },
   { token: 'password', desc: 'A freshly generated password' },
   { token: 'username', desc: "The staff member's sign-in name (their username, else email or phone)" },
+  { token: 'expires',  desc: 'When the customer\'s service runs out (reminder and expired emails)' },
+  { token: 'paybill',  desc: 'The Paybill number to pay (reminder and expired emails)' },
 ];
 
 const render = (tpl, vars) => String(tpl ?? '').replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
