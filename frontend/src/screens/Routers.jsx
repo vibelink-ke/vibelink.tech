@@ -2635,6 +2635,11 @@ Revoke anyway?`
                 {importing.preview.noPassword.length > 5 ? '…' : ''}
               </span>
             )}
+            {wantHs(importing) && !!importing.preview.hotspotShort && (
+              <span style={{ color: color.muted }}>
+                {importing.preview.hotspotShort} active hotspot device(s) have under 20 minutes left and are left out.
+              </span>
+            )}
             {wantHs(importing) && !!importing.preview.hotspotImportable.length && (
               <>
                 <span style={{ color: color.green }}>
@@ -2758,7 +2763,7 @@ Revoke anyway?`
                 Hotspot users left alone:{' '}
                 {[
                   importing.preview.hotspotUsers.already ? `${importing.preview.hotspotUsers.already} already here` : null,
-                  importing.preview.hotspotUsers.usedUp ? `${importing.preview.hotspotUsers.usedUp} with no time left` : null,
+                  importing.preview.hotspotUsers.usedUp ? `${importing.preview.hotspotUsers.usedUp} with under 20 minutes left` : null,
                   importing.preview.hotspotUsers.disabled ? `${importing.preview.hotspotUsers.disabled} switched off` : null,
                 ].filter(Boolean).join(' · ')}
               </span>

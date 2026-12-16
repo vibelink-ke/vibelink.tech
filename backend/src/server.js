@@ -8175,7 +8175,8 @@ function categorizeHotspotUsers(users, knownCodes) {
     const allowed = u.limitUptimeSec || u.profileLimitSec || durationFromName(u.profile);
     if (!allowed) { out.noLimit.push(u); continue; }                   // nothing says how long: sized by a plan the operator picks
     const left = allowed - u.uptimeSec;
-    if (left <= 0) { out.usedUp.push(u.name); continue; }
+    // Under 20 minutes left is not worth bringing across: it would run out before anyone noticed it had moved.
+    if (left < 20 * 60) { out.usedUp.push(u.name); continue; }
     out.importable.push({
       name: u.name, password: u.password, mac: u.mac, comment: u.comment, phone: phoneFromComment(u.comment), profile: u.profile,
       fresh: u.uptimeSec === 0,                                         // never used: the clock starts at first login
@@ -8267,8 +8268,12 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
     const knownPppoe = new Set(existingSubs.map((x) => x.pppoe_user).filter(Boolean));
     const knownMac = new Set(existingSubs.map((x) => x.locked_mac).filter(Boolean));
 
-    const { importable, already, noPassword, noPasswordActive, orphanActive, hotspotImportable, activeByUser } =
+    const { importable, already, noPassword, noPasswordActive, orphanActive, hotspotImportable: hotspotAll, activeByUser } =
       categorizeImport(found, sessions, knownPppoe, knownMac);
+    // Live hotspot guests with under 20 minutes of their session left are left out (same rule as the router's own users).
+    const shortSession = (x) => { const m = remaining.get(x.mac); return m != null && m < 20; };
+    const hotspotImportable = hotspotAll.filter((x) => !shortSession(x));
+    const hotspotShort = hotspotAll.length - hotspotImportable.length;
 
     const { rows: plans } = await pool.query(
       "select id, title, duration_min, service, rate_up, rate_down, radius_profile from plans where tenant_id=$1 and active", [req.tenant.id]);
@@ -8328,6 +8333,7 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
           plans: plans.filter((p) => p.service === 'hotspot').sort((a, b) => a.duration_min - b.duration_min)
             .map((p) => ({ id: p.id, title: p.title, durationMin: p.duration_min })),
         },
+        hotspotShort,
         hotspotImportable: hotspotImportable.map((s) => {
           const remainingMinutes = remaining.get(s.mac) ?? null;
           const plan = remainingMinutes != null ? closestHotspotPlan(plans, remainingMinutes) : null;

@@ -215,7 +215,7 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
     if (!plan || plan.service !== 'hotspot') throw new Error('no hotspot package chosen for it');
     const ends = await endOfDay(row.expiresOn);
     const left = ends ? Math.min(Math.floor((ends - Date.now()) / 1000), plan.duration_min * 60) : 0;
-    if (left < 60) return { status: 'skipped', note: 'no time left' };
+    if (left < 20 * 60) return { status: 'skipped', note: left > 0 ? 'under 20 minutes left' : 'no time left' };
 
     const { rows: [has] } = await pool.query(
       `select code from vouchers where tenant_id=$1 and mac=$2::macaddr and status='in_use' and expires_at > now() limit 1`, [tenant.id, mac]);

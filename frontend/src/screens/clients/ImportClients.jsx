@@ -237,7 +237,7 @@ export default function ImportClients({ file, onClose, onDone }) {
             <label style={{ cursor: 'pointer' }}>
               <input type="checkbox" checked={opt.hotspot} disabled={!counts.hotspotLive} onChange={(e) => setOpt((o) => ({ ...o, hotspot: e.target.checked }))} />{' '}
               Hotspot customers with time left ({counts.hotspotLive} of {counts.hotspot}) — each gets a voucher tied to their
-              device until the end of their expiry date (never longer than the package), on Hotspot → Vouchers
+              device until the end of their expiry date (never longer than the package), on Hotspot → Vouchers. Anyone with under 20 minutes left is skipped
             </label>
             {opt.pppoe && counts.balances > 0 && (
               <label style={{ cursor: 'pointer' }}>
