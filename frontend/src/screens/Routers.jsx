@@ -892,9 +892,14 @@ export default function Routers() {
 
   // The hotspot users that will become access codes: every valid one that has not been unticked.
   const accessPicked = (i) => (i?.preview?.hotspotUsers?.access ?? []).filter((u) => !u.problem && !(i.unticked ?? []).includes(u.name)).map((u) => u.name);
+  // What to bring in from the router: PPPoE, hotspot, or both (the default).
+  const wantPpp = (i) => (i?.what ?? 'both') !== 'hotspot';
+  const wantHs = (i) => (i?.what ?? 'both') !== 'pppoe';
   const importCount = (i) => {
     const p = i.preview;
-    const base = p.importable.length + p.importableActive.length + p.hotspotImportable.length;
+    const ppp = wantPpp(i) ? p.importable.length + p.importableActive.length : 0;
+    if (!wantHs(i)) return ppp;
+    const base = ppp + p.hotspotImportable.length;
     if (i.hotspotAs !== 'access') return base + (p.hotspotUsers?.importable.length ?? 0) + (i.noLimitPlanId ? (p.hotspotUsers?.noLimit.length ?? 0) : 0);
     return base + accessPicked(i).length;
   };
@@ -919,6 +924,7 @@ export default function Routers() {
         lockMac: !importing.noLock,
         autoPlan: !importing.noAutoPlan,
         pick: accessPicked(importing),
+        what: importing.what ?? 'both',
       });
       setImporting((i) => ({ ...i, result, busy: false }));
       store.setCollection('clients', await api.subscribers());
@@ -2570,11 +2576,21 @@ Revoke anyway?`
 
         {importing?.preview && !importing?.result && (
           <div style={{ display: 'grid', gap: 10, fontSize: 13 }}>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+              <strong>Import:</strong>
+              {[['pppoe', 'PPPoE only'], ['hotspot', 'Hotspot only'], ['both', 'Both']].map(([v, t]) => (
+                <label key={v} style={{ cursor: 'pointer' }}>
+                  <input type="radio" name="import-what" checked={(importing.what ?? 'both') === v} onChange={() => setImporting((i) => ({ ...i, what: v }))} />{' '}{t}
+                </label>
+              ))}
+            </div>
+            {wantPpp(importing) && (
             <span>
               <strong>{importing.preview.importable.length}</strong> new of{' '}
               {importing.preview.total} PPPoE account(s) on the router.
             </span>
-            {!!(importing.preview.importable.length + importing.preview.importableActive.length) && (
+            )}
+            {wantPpp(importing) && !!(importing.preview.importable.length + importing.preview.importableActive.length) && (
               <div style={{ border: `1px solid ${color.line}`, borderRadius: 8, padding: 10, display: 'grid', gap: 6 }}>
                 <span><strong>For the PPPoE clients being brought in:</strong></span>
                 <label style={{ cursor: 'pointer' }}>
@@ -2596,13 +2612,13 @@ Revoke anyway?`
                 </label>
               </div>
             )}
-            {!!importing.preview.already.length && (
+            {wantPpp(importing) && !!importing.preview.already.length && (
               <span style={{ color: color.muted }}>
                 {importing.preview.already.length} already exist here and are left alone — the
                 system is authoritative once a customer is billed from it.
               </span>
             )}
-            {!!importing.preview.importableActive.length && (
+            {wantPpp(importing) && !!importing.preview.importableActive.length && (
               <span style={{ color: color.green }}>
                 <strong>{importing.preview.importableActive.length}</strong> more are connected to
                 the router right now with no usable password on file (either an empty secret, or no
@@ -2611,7 +2627,7 @@ Revoke anyway?`
                 {importing.preview.importableActive.length > 5 ? '…' : ''}
               </span>
             )}
-            {!!importing.preview.noPassword.length && (
+            {wantPpp(importing) && !!importing.preview.noPassword.length && (
               <span style={{ color: color.amberInk }}>
                 {importing.preview.noPassword.length} have no password and are not currently
                 connected, so there is nothing to confirm they are still real customers —
@@ -2619,7 +2635,7 @@ Revoke anyway?`
                 {importing.preview.noPassword.length > 5 ? '…' : ''}
               </span>
             )}
-            {!!importing.preview.hotspotImportable.length && (
+            {wantHs(importing) && !!importing.preview.hotspotImportable.length && (
               <>
                 <span style={{ color: color.green }}>
                   <strong>{importing.preview.hotspotImportable.length}</strong> active hotspot
@@ -2642,7 +2658,7 @@ Revoke anyway?`
                 </div>
               </>
             )}
-            {importing.hotspotAs !== 'access' && !!importing.preview.hotspotUsers?.importable.length && (
+            {wantHs(importing) && importing.hotspotAs !== 'access' && !!importing.preview.hotspotUsers?.importable.length && (
               <>
                 <span style={{ color: color.green }}>
                   <strong>{importing.preview.hotspotUsers.importable.length}</strong> hotspot user(s) from the router's
@@ -2661,7 +2677,7 @@ Revoke anyway?`
                 </div>
               </>
             )}
-            {!!importing.preview.hotspotUsers?.access.length && (
+            {wantHs(importing) && !!importing.preview.hotspotUsers?.access.length && (
               <div style={{ border: `1px solid ${color.line}`, borderRadius: 8, padding: 10, display: 'grid', gap: 8 }}>
                 <span>
                   <strong>{importing.preview.hotspotUsers.access.length}</strong> hotspot user(s) are saved on the router. Bring them in as:
@@ -2708,15 +2724,15 @@ Revoke anyway?`
                 )}
               </div>
             )}
-            {!!importing.preview.hotspotUsers?.error && (
+            {wantHs(importing) && !!importing.preview.hotspotUsers?.error && (
               <span style={{ color: color.rust }}>
                 The router would not list its hotspot users: {importing.preview.hotspotUsers.error}
               </span>
             )}
-            {!!importing.preview.hotspotUsers && !importing.preview.hotspotUsers.error && importing.preview.hotspotUsers.total === 0 && (
+            {wantHs(importing) && !!importing.preview.hotspotUsers && !importing.preview.hotspotUsers.error && importing.preview.hotspotUsers.total === 0 && (
               <span style={{ color: color.muted }}>The router has no hotspot users in its list (IP → Hotspot → Users).</span>
             )}
-            {importing.hotspotAs !== 'access' && !!importing.preview.hotspotUsers?.noLimit.length && (
+            {wantHs(importing) && importing.hotspotAs !== 'access' && !!importing.preview.hotspotUsers?.noLimit.length && (
               <div style={{ border: `1px solid ${color.line}`, borderRadius: 8, padding: 10, display: 'grid', gap: 8 }}>
                 <span>
                   <strong>{importing.preview.hotspotUsers.noLimit.length}</strong> hotspot user(s) have no time limit of
@@ -2737,7 +2753,7 @@ Revoke anyway?`
                 </select>
               </div>
             )}
-            {!!importing.preview.hotspotUsers && (importing.preview.hotspotUsers.already > 0 || importing.preview.hotspotUsers.usedUp > 0 || importing.preview.hotspotUsers.disabled > 0) && (
+            {wantHs(importing) && !!importing.preview.hotspotUsers && (importing.preview.hotspotUsers.already > 0 || importing.preview.hotspotUsers.usedUp > 0 || importing.preview.hotspotUsers.disabled > 0) && (
               <span style={{ color: color.muted }}>
                 Hotspot users left alone:{' '}
                 {[
@@ -2747,7 +2763,7 @@ Revoke anyway?`
                 ].filter(Boolean).join(' · ')}
               </span>
             )}
-            {!!importing.preview.importable.length && (
+            {wantPpp(importing) && !!importing.preview.importable.length && (
               <div style={{ maxHeight: 180, overflow: 'auto', fontFamily: font.mono, fontSize: 12.5 }}>
                 {importing.preview.importable.slice(0, 100).map((x) => (
                   <div key={x.name}>

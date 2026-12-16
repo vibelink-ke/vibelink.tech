@@ -111,6 +111,7 @@ export const api = {
   // ── subscribers ──
   subscribers: () => get('/api/subscribers'),
   createSubscriber: (s) => post('/api/subscribers', s),
+  importClients: (body) => post('/api/subscribers/import', body),
   updateSubscriber: (id, patchBody) => patch(`/api/subscribers/${id}`, patchBody),
   adjustWallet: (id, body) => post(`/api/subscribers/${id}/wallet-adjustment`, body),
   deleteSubscriber: (id) => del(`/api/subscribers/${id}`),

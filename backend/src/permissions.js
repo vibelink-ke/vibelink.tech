@@ -16,6 +16,7 @@ export const DEFAULT_PERMISSIONS = {
   'clients.view':    { owner: true, cashier: true,  technician: true,  support: true,  sales: true },
   'clients.create':  { owner: true, cashier: true,  technician: false, support: false, sales: true },
   'clients.edit':    { owner: true, cashier: false, technician: false, support: true,  sales: false },
+  'clients.import':  { owner: true, cashier: false, technician: false, support: false, sales: false },
   'clients.suspend': { owner: true, cashier: true,  technician: false, support: false, sales: false },
   'clients.delete':  { owner: true, cashier: false, technician: false, support: false, sales: false },
   // Real money moving with no payment behind it — same trust level as
@@ -258,6 +259,7 @@ export const PERMISSION_META = [
   { key: 'clients.view',    page: 'Clients',          action: 'View' },
   { key: 'clients.create',  page: 'Clients',          action: 'Create' },
   { key: 'clients.edit',    page: 'Clients',          action: 'Edit' },
+  { key: 'clients.import',  page: 'Clients',          action: 'Import clients from a file (with their logins, expiry dates and balances)' },
   { key: 'clients.suspend', page: 'Clients',          action: 'Pause / suspend / resume' },
   { key: 'clients.delete',  page: 'Clients',          action: 'Delete' },
   { key: 'clients.wallet_adjust', page: 'Clients',    action: 'Adjust wallet balance' },

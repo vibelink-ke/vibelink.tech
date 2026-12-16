@@ -12,6 +12,7 @@ import { Signal, StatusBadge } from './SmartOlt';
 import ExpiryCalendar from './clients/ExpiryCalendar';
 import ClientInvoices from './clients/ClientInvoices';
 import Troubleshoot from './clients/Troubleshoot';
+import ImportClients from './clients/ImportClients';
 import { ActionMenu, Button, Empty, Field, Input, MenuItem, Modal, Screen, Select, useActionMenu } from '../ui/primitives';
 import { useTable, TableToolbar, TableFooter } from '../ui/paging';
 
@@ -411,50 +412,20 @@ export default function Clients() {
     store.toast(`Exported ${n} client${n === 1 ? '' : 's'}`);
   };
 
-  /** CSV import. Expected headers: name, phone, account_code, plan, static_ip. */
+  /**
+   * Import from a file: our own export, or another billing system's client list. The file is read and previewed in
+   * ImportClients (what to bring in, which package each becomes) before anything is saved.
+   */
+  const [importFile, setImportFile] = useState(null);
   const importCsv = () => {
     const picker = document.createElement('input');
     picker.type = 'file';
     picker.accept = '.csv,text/csv';
-    picker.onchange = async () => {
-      const file = picker.files?.[0];
-      if (!file) return;
-      const rows = parseCsv(await file.text());
-      if (!rows.length) return store.toast('That file had no rows');
-
-      const planByTitle = new Map((store.plans ?? []).map((p) => [p.title.toLowerCase(), p.id]));
-      const results = await Promise.allSettled(
-        rows.map((r) =>
-          api.createSubscriber({
-            name: r.name,
-            phone: r.phone,
-            accountCode: r.account_code || r.account || r.phone,
-            service: (r.service || 'pppoe').toLowerCase(),
-            planId: planByTitle.get(String(r.plan ?? '').toLowerCase()) ?? null,
-            staticIp: r.static_ip || null,
-          })
-        )
-      );
-      const made = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
-      store.setCollection('clients', (cs) => [...made, ...cs]);
-      const failed = results.filter((r) => r.status === 'rejected');
-
-      // A partial import is the normal case with a spreadsheet somebody
-      // maintained by hand, and "3 rejected" in a toast that disappears tells
-      // nobody which three or why.
-      action.run('Importing clients', async () => ({ made: made.length, rows: rows.length, failed }), {
-        describe: (r) => ({
-          lines: [
-            `${r.made} of ${r.rows} row(s) imported`,
-            ...(r.failed.length
-              ? [`${r.failed.length} rejected:`,
-                 ...r.failed.slice(0, 5).map((f) => f.reason?.message ?? 'unknown reason')]
-              : []),
-          ],
-        }),
-      });
-    };
+    picker.onchange = () => { const f = picker.files?.[0]; if (f) setImportFile(f); };
     picker.click();
+  };
+  const afterImport = async () => {
+    try { store.setCollection('clients', await api.subscribers()); } catch { /* the list refreshes on its own next visit */ }
   };
 
   const saveEdit = async () => {
@@ -560,7 +531,7 @@ export default function Clients() {
             label={count > 0 ? `Export ${count} selected` : 'Export'}
             title={count > 0 ? 'Export the ticked clients' : 'Export every client the current filter shows'}
           />
-          <Button onClick={importCsv} title="CSV headers: name, phone, account_code, plan, service, static_ip">
+          <Button onClick={importCsv} title="A CSV of clients: this system's own export, or another billing system's client list (PPPoE logins, packages, expiry dates, balances)">
             Bulk import CSV
           </Button>
           <Button variant="primary" onClick={() => navigate('/clients/new')}>
@@ -569,6 +540,7 @@ export default function Clients() {
         </>
       }
     >
+      {importFile && <ImportClients file={importFile} onClose={() => setImportFile(null)} onDone={afterImport} />}
       {view === 'calendar' && (
         <div style={{
           background: '#fff', border: `1px solid ${color.line}`,

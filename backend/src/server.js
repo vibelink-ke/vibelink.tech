@@ -8284,6 +8284,10 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
     // What the PPPoE clients being brought in get: new addresses from the billing pool, a MAC lock to the device they are on,
     // and the package their profile names. All on unless switched off in the dialog.
     const opts = { newIp: req.body?.newIp !== false, lockMac: req.body?.lockMac !== false, autoPlan: req.body?.autoPlan !== false };
+    // What to bring in: PPPoE accounts, hotspot users and guests, or both (the default).
+    const what = ['pppoe', 'hotspot'].includes(req.body?.what) ? req.body.what : 'both';
+    const wantPpp = what !== 'hotspot';
+    const wantHs = what !== 'pppoe';
     const planOf = (f) => (opts.autoPlan ? planForPpp(f.profile, pppProf.get(f.profile)?.rateLimit, plans) : null);
     const macOf = (f) => (opts.lockMac ? (activeByUser.get(f.name)?.mac ?? f.callerId ?? null) : null);
 
@@ -8352,7 +8356,7 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
       ...orphanActive.map((s) => ({ name: s.username, password: null, comment: null, profile: null, callerId: null, remoteAddress: null, address: s.address })),
     ];
     const reconnect = [];
-    for (const f of [...importable.map((x) => ({ ...x, address: activeByUser.get(x.name)?.address ?? null })), ...pppFresh]) {
+    for (const f of wantPpp ? [...importable.map((x) => ({ ...x, address: activeByUser.get(x.name)?.address ?? null })), ...pppFresh] : []) {
       try {
         const password = f.password || genPass();
         const plan = planOf(f);
@@ -8392,7 +8396,7 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
     // guest who paid for (say) 20 more minutes back to zero. Best-effort
     // per guest: one row failing to bind on the router must not undo every
     // other guest imported in the same run.
-    for (const s of hotspotImportable) {
+    for (const s of wantHs ? hotspotImportable : []) {
       try {
         const remainingMinutes = remaining.get(s.mac) ?? null;
         const plan = remainingMinutes != null ? closestHotspotPlan(plans, remainingMinutes) : null;
@@ -8417,7 +8421,7 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
     const hotspotUsersCreated = [];
     const accessCodesCreated = [];
     const asAccess = req.body?.hotspotAs === 'access';
-    if (asAccess) {
+    if (asAccess && wantHs) {
       // Permanent access codes (Hotspot → Access codes): the router user's own name and password, no end time, one device,
       // the speed of the closest bundle when its profile names a time, else the default access speed.
       const pick = new Set(Array.isArray(req.body?.pick) ? req.body.pick : []);
@@ -8448,7 +8452,7 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
       }
       if (accessCodesCreated.length) repushHotspotConfigToAllRouters(req.tenant.id);
     }
-    for (const u of asAccess ? [] : hsSorted.importable) {
+    for (const u of asAccess || !wantHs ? [] : hsSorted.importable) {
       try {
         const plan = hsPlanFor(u);
         if (!plan) throw new Error('No active hotspot plan long enough for the time this user has left.');
@@ -8466,7 +8470,7 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
     // Users with no time limit of their own (typical of ones typed in by hand): onto the plan the operator chose, with the
     // name and password they already have. The plan's own time runs from their first login.
     const noLimitPlan = plans.find((p) => p.service === 'hotspot' && p.id === req.body?.noLimitPlanId);
-    if (noLimitPlan && !asAccess) {
+    if (noLimitPlan && !asAccess && wantHs) {
       for (const u of hsSorted.noLimit) {
         try {
           const v = await radius.issueVoucherAccess(pool, req.tenant.id, noLimitPlan.id, phoneFromComment(u.comment), null, {
@@ -11507,6 +11511,29 @@ app.post('/api/subscribers', requirePermission('clients.create'), wrap(async (re
   // After responding: a customer is created whether or not their phone is
   // reachable, and the operator should not wait on an SMS gateway to find out.
   notifySubscriber(req.tenant.id, s.id, 'welcome', portalPassword ? { portal_password: portalPassword } : {}).catch(() => {});
+}));
+
+/**
+ * Clients → Import from a file: up to 100 rows a call, already read and matched in the browser (client-import.js has the
+ * row shape). PPPoE rows become clients with their own login, account number and expiry; hotspot rows with time left become
+ * a voucher tied to the device. Wallet balances come across only for someone who may edit clients.
+ */
+app.post('/api/subscribers/import', requirePermission('clients.import'), wrap(async (req, res) => {
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows : null;
+  const imp = await import('./client-import.js');
+  if (!rows?.length) return res.status(400).json({ error: 'No rows to import' });
+  if (rows.length > imp.MAX_ROWS) return res.status(400).json({ error: `At most ${imp.MAX_ROWS} rows at a time` });
+  const wallet = req.body?.wallet === true
+    && (req.session?.is_super_admin || await hasPermission(req.tenant.id, req.session?.role, 'clients.edit'));
+  const results = await imp.importClientRows({
+    pool, auth,
+    radius: await import('./radius.js'),
+    secrets: await import('./secrets.js'),
+    ros: await import('./routeros.js'),
+    allocateAccountCode,
+    logActivity: (id, account, action, detail) => logActivity(req, id, account, action, detail),
+  }, req.tenant, rows, { routerId: req.body?.routerId || null, wallet });
+  res.json({ results, wallet });
 }));
 
 /**

@@ -535,7 +535,8 @@
     "title": "Activation fee KES 1,000",
     "items": [
       "The one-off activation fee for a new ISP is now KES 1,000 (and the same in each country's own currency). Admin → Licence pricing has an Activation fee card to change it for every country at once.",
-      "Pasting M-Pesa messages to reconcile works again: codes were all ending as 'M-Pesa never answered' because Safaricom's answers were being turned away by the server."
+      "Pasting M-Pesa messages to reconcile works again: codes were all ending as 'M-Pesa never answered' because Safaricom's answers were being turned away by the server.",
+      "Clients → Bulk import now reads other billing systems' client lists as well as our own export: PPPoE clients come in with their username, password, account number, expiry date, location and wallet balance, and hotspot customers with time left get a voucher tied to their device. You see a preview first, match each package in the file to one of yours, and get a report of anything that could not come across. Nobody is texted, and importing the same file twice does not make doubles. Router → Import can now bring in PPPoE only, hotspot only, or both."
     ]
   }
 ]
