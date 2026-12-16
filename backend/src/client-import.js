@@ -125,7 +125,9 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
     const phone = normPhone(row.phone);
     const given = String(row.accountCode ?? '').trim();
     let account = null;
-    if (/^[A-Za-z0-9]{4,12}$/.test(given) && !/^\d{10,}$/.test(given)) {
+    // Short numbers (29, 144) are kept on import: customers already pay with them. Only a phone-number-looking one is refused.
+    const usable = /^[A-Za-z0-9]{1,12}$/.test(given) && !/^\d{10,}$/.test(given);
+    if (usable) {
       const { rows: [taken] } = await pool.query(
         'select name, phone from subscribers where tenant_id=$1 and account_code=$2 limit 1', [tenant.id, given]);
       if (taken && !user && phone && taken.phone === phone) return { status: 'already', account: given, note: `account ${given} is already here` };
@@ -141,7 +143,7 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
     if (!account) {
       account = await deps.allocateAccountCode(tenant.id, tenant.platform_collect_enabled);
       if (!account) throw new Error('could not find a free account number');
-      if (given) notes.push(`account ${given} could not be used (${/^[A-Za-z0-9]{4,12}$/.test(given) && !/^\d{10,}$/.test(given) ? 'already taken' : 'not 4-12 letters or digits'}), given ${account}`);
+      if (given) notes.push(`account ${given} could not be used (${usable ? 'already taken' : 'not letters or digits, or looks like a phone number'}), given ${account}`);
     }
 
     const expires = (await endOfDay(row.expiresOn)) ?? (await endOfDay(new Date().toLocaleDateString('en-CA', { timeZone: tz })));
