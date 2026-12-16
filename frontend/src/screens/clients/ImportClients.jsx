@@ -87,7 +87,7 @@ export default function ImportClients({ file, onClose, onDone }) {
   const [rows, setRows] = useState(null);         // parsed + sorted rows
   const [plans, setPlans] = useState([]);
   const [routers, setRouters] = useState([]);
-  const [opt, setOpt] = useState({ pppoe: true, hotspot: false, wallet: true, routerId: '', map: {} });
+  const [opt, setOpt] = useState({ pppoe: true, hotspot: false, wallet: true, routerId: '', map: {}, accountFrom: 'username' });
   const [run, setRun] = useState(null);           // { done, total, results, busy, error }
   const [error, setError] = useState(null);
 
@@ -148,6 +148,9 @@ export default function ImportClients({ file, onClose, onDone }) {
     };
   }, [rows]);
 
+  // A PPPoE row with both a username and an account number, to show what each choice gives.
+  const sample = useMemo(() => (rows ?? []).find((r) => r.service === 'pppoe' && r.username && r.accountCode && r.username !== r.accountCode), [rows]);
+
   const chosen = useMemo(() => (rows ?? []).filter((r) =>
     (r.service === 'pppoe' && opt.pppoe) || (r.service === 'hotspot' && opt.hotspot && r.live)), [rows, opt.pppoe, opt.hotspot]);
 
@@ -163,7 +166,8 @@ export default function ImportClients({ file, onClose, onDone }) {
 
   const start = async () => {
     const send = chosen.map((r) => ({
-      line: r.line, service: r.service, name: r.name, phone: r.phone, phoneAlt: r.phoneAlt, accountCode: r.accountCode,
+      line: r.line, service: r.service, name: r.name, phone: r.phone, phoneAlt: r.phoneAlt, // The account number: the PPPoE username (as most ISPs moving across had it), or the file's own account column.
+      accountCode: opt.accountFrom === 'username' && r.service === 'pppoe' ? (r.username || r.accountCode) : r.accountCode,
       planId: opt.map[`${r.service}|${r.planName}`] || null, username: r.username, password: r.password,
       expiresOn: r.expiresOn, location: r.location, email: r.email, balance: r.balance, staticIp: r.staticIp, mac: r.mac,
     }));
@@ -242,6 +246,17 @@ export default function ImportClients({ file, onClose, onDone }) {
               </label>
             )}
           </div>
+
+          {opt.pppoe && sample && (
+            <label style={{ display: 'grid', gap: 4 }}>
+              <strong>Account number</strong>
+              <select value={opt.accountFrom} onChange={(e) => setOpt((o) => ({ ...o, accountFrom: e.target.value }))}
+                style={{ padding: 8, borderRadius: 8, border: `1px solid ${color.line}`, fontSize: 13 }}>
+                <option value="username">Same as the PPPoE username (e.g. {sample.username})</option>
+                <option value="account">From the account number column (e.g. {sample.accountCode})</option>
+              </select>
+            </label>
+          )}
 
           <label style={{ display: 'grid', gap: 4 }}>
             <strong>Router</strong>
