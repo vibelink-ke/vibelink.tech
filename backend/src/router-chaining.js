@@ -9,7 +9,7 @@
  * their MAC, remembered, and watched: present on the bridge (or leased, or answering a ping) is up; two misses in a row is down, and the owner
  * is told once, summarised so a switch that dies with fifty extenders behind it is one message and not fifty.
  *
- * Reading a router is read-only. Nothing here changes a router.
+ * Reading a router is read-only. The one thing here that changes a router is restartPort, which an operator asks for by hand.
  */
 import { pool, enabledTenants } from './db.js';
 import { FAMILY_SPAN, makerOf, maybeOnuVendorOf, onuVendorOf, sameDevice, vendorOf } from './router-ouis.js';
@@ -355,6 +355,44 @@ export function analysePorts({ hosts, leases, nat = new Map(), arpOff = new Map(
 
 export const detectChained = (snap) => analysePorts(snap).found;
 
+/**
+ * Scan & Import: every device on the router's LAN cable ports that is not an ordinary guest. A guest's phone or laptop takes a hotspot address (a
+ * DHCP lease) or uses a private, randomised MAC; an extender or ONU in BRIDGE mode shows its own (maker-assigned) MAC on the bridge and takes no
+ * address; one in ROUTER mode names itself like a router, sends the embedded-firmware DHCP signature, or is translated by the hotspot (its own
+ * address differs from the one the hotspot gave it). A router's interfaces sit a few MACs apart, so those count once.
+ */
+export function importCandidates(snap) {
+  const lease = new Map(snap.leases.map((l) => [l.mac, l]));
+  const out = [];
+  for (const h of snap.hosts) {
+    if (h.local || !MAC.test(h.mac) || multicast(h.mac) || !universal(h.mac)) continue;
+    if (snap.wan.has(h.port) || (h.bridge && snap.wan.has(h.bridge))) continue;
+    if (snap.lanBridges && h.bridge && !snap.lanBridges.has(h.bridge)) continue;
+    if (!snap.wired.has(h.port)) continue;
+    if (out.some((o) => o.mac === h.mac || sameDevice(o.mac, h.mac))) continue;
+    const l = lease.get(h.mac);
+    const nt = snap.nat.get(h.mac);
+    const hostname = l?.hostname ?? '';
+    if (CLIENT_NAME.test(hostname) || CLIENT_DHCP.test(l?.classId ?? '')) continue;
+    const routerLike = !!nt || EXTENDER_NAME.test(hostname) || ONU_NAME.test(hostname) || EMBEDDED_DHCP.test(l?.classId ?? '');
+    if (l && !routerLike) continue;                                        // an ordinary guest with a hotspot address
+    const ips = [...new Set([l?.address, snap.arp.get(h.mac), nt?.to].filter(Boolean))];
+    out.push({
+      mac: h.mac, port: h.port, bridge: h.bridge, hostname, ip: ips[0] ?? null, ipCount: ips.length, mode: routerLike ? 'router' : 'bridge',
+      kind: ONU_NAME.test(hostname) || onuVendorOf(h.mac) ? 'onu' : 'router',
+    });
+  }
+  return out;
+}
+
+/** A line in a device's history (online, offline, port restarted …). Best effort: a missing table never stops a scan. */
+async function logEvent(tenantId, chainedId, event, note = null) {
+  try {
+    await pool.query('insert into chained_events (tenant_id, chained_id, event, note) values ($1,$2,$3,$4)',
+      [tenantId, chainedId, event, note ? String(note).slice(0, 300) : null]);
+  } catch { /* history is a courtesy */ }
+}
+
 /** The list with each router's maker (from the prefix of its MAC). */
 export async function listChained(tenantId) {
   return (await listChainedRaw(tenantId)).map((c) => ({ ...c, vendor: makerOf(c.mac) }));
@@ -474,9 +512,9 @@ async function pass(r, { ros, secrets, notify }) {
     // A router with no hotspot on it has no guest bridge to find extenders on; one whose hotspot could not be read (a PPPoE-only router has none) is
     // looked at only when its role says it has one.
     const learn = snap.hotspotOn.length > 0 || r.role !== 'pppoe' || !!r.allPorts;
-    const found = learn && !light ? analysis.found : [];
-    // What an all-ports scan finds was asked for by name: it is kept like one added by hand, and the automatic clean-ups never remove it.
-    if (r.allPorts) for (const f of found) f.confidence = 'manual';
+    // Nothing is added by itself: Scan & Import adds the devices on the cable ports (importCandidates). Every full read refreshes where the known
+    // ones are and whether each is in bridge or router mode.
+    const found = light ? [] : importCandidates(snap);
     const uplink = [...snap.wan];
     let cleaned = 0;
     if (uplink.length) {
@@ -503,21 +541,23 @@ async function pass(r, { ros, secrets, notify }) {
       const have = byMac.get(f.mac);
       if (have) {
         await pool.query(
-          `update chained_routers set port=$2, behind=$3, ip=coalesce($4, ip), hostname=coalesce(nullif($5,''), hostname),
-                  kind = case when confidence = 'manual' then kind else $6 end,
-                  confidence = case when $7 then 'manual' when confidence in ('likely','high') then $8 else confidence end where id=$1`,
-          [have.id, f.port, f.behind, f.ip, f.hostname, f.kind, !!r.allPorts, f.confidence]);
+          `update chained_routers set port=$2, bridge=$3, ip=coalesce($4, ip), ip_count=$5, mode=$6, hostname=coalesce(nullif($7,''), hostname) where id=$1`,
+          [have.id, f.port, f.bridge || null, f.ip, f.ipCount, f.mode, f.hostname]);
         continue;
       }
-      if (added >= MAX_NEW_PER_PASS) break;
+      if (!r.importAll || byMac.size >= MAX_PER_ROUTER) continue;
       const { rows: [made] } = await pool.query(
-        `insert into chained_routers (tenant_id, router_id, mac, ip, hostname, port, behind, confidence, status, last_seen, kind)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,'up', now(), $9)
-         on conflict (tenant_id, mac) do update set router_id = excluded.router_id, port = excluded.port, behind = excluded.behind
+        `insert into chained_routers (tenant_id, router_id, mac, ip, ip_count, hostname, port, bridge, mode, behind, confidence, status, last_seen, kind, subscriber_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,'high','up', now(), $10,
+                 (select id from subscribers where tenant_id=$1 and upper(locked_mac::text)=$3 limit 1))
+         on conflict (tenant_id, mac) do update set router_id = excluded.router_id, port = excluded.port, bridge = excluded.bridge, mode = excluded.mode
          returning *`,
-        [r.tenant_id, r.id, f.mac, f.ip, f.hostname || null, f.port, f.behind, f.confidence, f.kind]);
+        [r.tenant_id, r.id, f.mac, f.ip, f.ipCount, f.hostname || null, f.port, f.bridge || null, f.mode, f.kind]);
       added += 1;
-      if (made) byMac.set(made.mac, made);
+      if (made) {
+        byMac.set(made.mac, made);
+        await logEvent(r.tenant_id, made.id, 'Found by Scan & Import', `${f.mode === 'router' ? 'Router' : 'Bridge'} mode on ${f.bridge ? `${f.bridge} ` : ''}${f.port}`);
+      }
     }
 
     // ── watch: every chained router on this router that is not ignored ──
@@ -540,12 +580,14 @@ async function pass(r, { ros, secrets, notify }) {
       if (alive) {
         // A device seen online by its MAC on a LAN port (listed on the hotspot bridge, or holding a lease) is confirmed: Check turns to Found.
         await pool.query(`update chained_routers set status='up', last_seen=now(), ping_fails=0, offline_since=null, offline_notified=false, note=$2 where id=$1`, [c.id, why]);
+        if (c.status === 'down') await logEvent(c.tenant_id, c.id, 'Back online', why);
         if (c.offline_notified) recovered.push(c);
         continue;
       }
       const fails = Number(c.ping_fails) + 1;
       if (fails < 2) { await pool.query('update chained_routers set ping_fails=$2, note=$3 where id=$1', [c.id, fails, `${why} (missed once)`]); continue; }
       await pool.query(`update chained_routers set status='down', ping_fails=$2, offline_since=coalesce(offline_since, now()), note=$3 where id=$1`, [c.id, fails, why]);
+      if (c.status !== 'down') await logEvent(c.tenant_id, c.id, 'Offline', why);
       const since = c.offline_since ? new Date(c.offline_since) : new Date();
       // Only a device that is really known as a chained router (Found, or added by hand) is worth a message: a Check device is a guess and must not text anyone.
       if (!c.offline_notified && c.confidence !== 'likely' && (Date.now() - since) / 60000 >= OFFLINE_MINUTES) {
@@ -570,7 +612,7 @@ async function pass(r, { ros, secrets, notify }) {
     await recordScan(r, {
       ok: true, hosts: snap.hosts.length, found: found.length, watched: byMac.size,
       report: light ? null : { seen: analysis.report.slice(0, 80), hostsRead: snap.hosts.length, hotspotOn: snap.hotspotOn, lan: snap.lanBridges ? [...snap.lanBridges] : null, uplink },
-      note: light ? `Quick check of ${watching.length} watched device${watching.length === 1 ? '' : 's'} (the full scan of every port runs every 30 minutes, so a busy router is not loaded all day).` : `${r.allPorts ? 'Scanned ALL ports: every bridge port, including the uplink and the PPPoE ports. ' : snap.lanBridges ? `Looked at the hotspot bridge (${[...snap.lanBridges].join(', ')})` : 'Looked at every bridge except the uplink'}${uplink.length ? `, skipped the uplink (${uplink.join(', ')})` : ''}. ${learn ? '' : 'No hotspot on this router, so not looking for new ones. '}Read ${snap.hosts.length} device addresses.${pppMacs.size ? ` Left out ${pppMacs.size} PPPoE customer device${pppMacs.size === 1 ? '' : 's'}.` : ''}${snap.pppPorts?.size ? ` Skipped the PPPoE service port${snap.pppPorts.size === 1 ? '' : 's'} (${[...snap.pppPorts].join(', ')}).` : ''}${snap.bigPorts?.length ? ` Skipped ${snap.bigPorts.map((b) => `${b.port} (${b.count} devices)`).join(', ')}: too many devices to be one router.` : ''}`,
+      note: light ? `Quick check of ${watching.length} watched device${watching.length === 1 ? '' : 's'} (the full scan of every port runs every 30 minutes, so a busy router is not loaded all day).` : `${r.allPorts ? 'Scanned ALL ports: every bridge port, including the uplink and the PPPoE ports. ' : snap.lanBridges ? `Looked at the hotspot bridge (${[...snap.lanBridges].join(', ')})` : 'Looked at every bridge except the uplink'}${uplink.length ? `, skipped the uplink (${uplink.join(', ')})` : ''}. ${learn ? '' : 'No hotspot on this router, so not looking for new ones. '}Read ${snap.hosts.length} device addresses.${r.importAll ? ` Scan & Import added ${added} new device${added === 1 ? '' : 's'}.` : ''}${pppMacs.size ? ` Left out ${pppMacs.size} PPPoE customer device${pppMacs.size === 1 ? '' : 's'}.` : ''}${snap.pppPorts?.size ? ` Skipped the PPPoE service port${snap.pppPorts.size === 1 ? '' : 's'} (${[...snap.pppPorts].join(', ')}).` : ''}${snap.bigPorts?.length ? ` Skipped ${snap.bigPorts.map((b) => `${b.port} (${b.count} devices)`).join(', ')}: too many devices to be one router.` : ''}`,
     });
     return { added, watched: byMac.size, down: downNow.length, cleaned, lan: snap.lanBridges ? [...snap.lanBridges] : null, uplink,
       routerId: r.id, seen: analysis.report.slice(0, 60), hostsRead: snap.hosts.length, hotspotOn: snap.hotspotOn, router: r.name };
@@ -651,6 +693,7 @@ export async function scanRouter(tenantId, routerId, opts = {}) {
   const ros = await import('./routeros.js');
   const secrets = await import('./secrets.js');
   r.allPorts = !!opts.allPorts;
+  r.importAll = !!opts.importAll;
   lastFull.set(r.id, Date.now());
   const started = launch(r, { ros, secrets, notify: async () => {} });
   return { started, running: true };
@@ -670,8 +713,9 @@ export async function listScans(tenantId) {
 
 export async function listChainedRaw(tenantId) {
   const { rows } = await pool.query(
-    `select c.*, r.name as router_name
+    `select c.*, r.name as router_name, s.name as customer_name, s.account_code as customer_account
        from chained_routers c join routers r on r.id = c.router_id
+       left join subscribers s on s.id = c.subscriber_id
       where c.tenant_id = $1
       order by (c.status = 'down') desc, c.ignored, r.name, c.port, c.name nulls last, c.mac`, [tenantId]);
   return rows;
@@ -739,6 +783,7 @@ export async function addChained(tenantId, { routerId, mac, name, kind }) {
     const { rows: [c] } = await pool.query(
       `insert into chained_routers (tenant_id, router_id, mac, name, confidence, status, kind) values ($1,$2,$3,$4,'manual','unknown',$5) returning *`,
       [tenantId, routerId, normMac(mac), text(name, 80), kind === 'onu' ? 'onu' : 'router']);
+    await logEvent(tenantId, c.id, 'Added by hand');
     return c;
   } catch (e) {
     if (e.code === '23505') throw bad('That MAC is already in the list.', 409);
@@ -746,22 +791,92 @@ export async function addChained(tenantId, { routerId, mac, name, kind }) {
   }
 }
 
-/** Rename, ignore (stop watching and stop alerting) or watch again. */
+/** Rename, set its customer or location, ignore (stop watching and stop alerting) or watch again. */
 export async function updateChained(tenantId, id, b) {
   const { rows: [cur] } = await pool.query('select * from chained_routers where id=$1 and tenant_id=$2', [id, tenantId]);
   if (!cur) return null;
   const name = b && 'name' in b ? text(b.name, 80) : cur.name;
   const ignored = b && 'ignored' in b ? !!b.ignored : cur.ignored;
   const ip = b && 'ip' in b ? text(b.ip, 45) : cur.ip;
+  const location = b && 'location' in b ? text(b.location, 120) : cur.location;
+  let subscriberId = cur.subscriber_id;
+  if (b && 'subscriberId' in b) {
+    subscriberId = b.subscriberId || null;
+    if (subscriberId) {
+      const { rowCount } = await pool.query('select 1 from subscribers where id=$1 and tenant_id=$2', [subscriberId, tenantId]);
+      if (!rowCount) throw bad('No such customer.');
+    }
+  }
   if (ip && !IPV4.test(ip)) throw bad('The address must look like 10.20.30.40.');
   const { rows: [c] } = await pool.query(
-    `update chained_routers set name=$3, ignored=$4, ip=$5,
+    `update chained_routers set name=$3, ignored=$4, ip=$5, location=$6, subscriber_id=$7,
             status = case when $4 then 'unknown' else status end,
             ping_fails = case when $4 then 0 else ping_fails end,
             offline_since = case when $4 then null else offline_since end,
             offline_notified = case when $4 then false else offline_notified end
-      where id=$1 and tenant_id=$2 returning *`, [id, tenantId, name, ignored, ip]);
+      where id=$1 and tenant_id=$2 returning *`, [id, tenantId, name, ignored, ip, location, subscriberId]);
+  const what = [
+    name !== cur.name ? `name ${name ?? '(none)'}` : null,
+    subscriberId !== cur.subscriber_id ? (subscriberId ? 'customer set' : 'customer removed') : null,
+    location !== cur.location ? `location ${location ?? '(none)'}` : null,
+    ignored !== cur.ignored ? (ignored ? 'not watched any more' : 'watched again') : null,
+    ip !== cur.ip ? `address ${ip ?? '(none)'}` : null,
+  ].filter(Boolean);
+  if (what.length) await logEvent(tenantId, id, 'Edited', what.join(', '));
   return c;
+}
+
+/** What happened to one device, newest first. */
+export async function historyOf(tenantId, id) {
+  const { rows: [c] } = await pool.query('select id from chained_routers where id=$1 and tenant_id=$2', [id, tenantId]);
+  if (!c) throw bad('No such device in the list', 404);
+  const { rows } = await pool.query('select at, event, note from chained_events where chained_id=$1 order by at desc limit 200', [id]);
+  return rows;
+}
+
+/**
+ * Restart the router port a device is plugged into: switch it off, wait 3 seconds, switch it on, so the device (and everything else on that cable)
+ * reconnects. Refused for the uplink, for anything that is not a cable port, and when the port is not known. If switching it back on fails it is
+ * tried again, and the error says plainly that the port is still off.
+ */
+export async function restartPort(tenantId, id) {
+  const { rows: [c] } = await pool.query(
+    `select c.*, r.name as router_name, r.host, r.api_port, r.status as router_status, r.service_user, r.service_password_enc
+       from chained_routers c join routers r on r.id = c.router_id where c.id=$1 and c.tenant_id=$2`, [id, tenantId]);
+  if (!c) throw bad('No such device in the list', 404);
+  if (!c.port) throw bad('Which port this device is on is not known yet. Run Scan & Import on its router first.');
+  if (c.router_status !== 'up' || !c.service_user || !c.service_password_enc) throw bad(`${c.router_name} cannot be reached right now, so its port was not restarted.`, 409);
+  const ros = await import('./routeros.js');
+  const secrets = await import('./secrets.js');
+  let conn;
+  try {
+    conn = await ros.connect({ host: String(c.host).split('/')[0], port: c.api_port ?? 8728, user: c.service_user, password: secrets.decrypt(c.service_password_enc), timeoutSec: 8 });
+    const [iface] = await conn.write('/interface/print', [`?name=${c.port}`, '=.proplist=.id,name,type,disabled']);
+    if (!iface) throw bad(`${c.port} is no longer on ${c.router_name}.`);
+    if (String(iface.type) !== 'ether') throw bad(`${c.port} is not a cable port, so it was not restarted.`);
+    const scope = await portScopeOf(conn);
+    if (!scope) throw bad(`${c.router_name} would not say which port is its uplink, so ${c.port} was not restarted (to be safe).`, 409);
+    if (scope.wan.has(c.port)) throw bad(`${c.port} is ${c.router_name}'s uplink: restarting it would cut the router off. Not done.`);
+    const ref = iface['.id'] ?? c.port;
+    await conn.write('/interface/disable', [`=.id=${ref}`]);
+    await new Promise((r) => setTimeout(r, 3000));
+    let lastErr = null;
+    for (let i = 0; i < 3; i += 1) {
+      try { await conn.write('/interface/enable', [`=.id=${ref}`]); lastErr = null; break; } catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 1500)); }
+    }
+    if (lastErr) {
+      await logEvent(tenantId, id, 'Port restart failed', `${c.port} was switched off and could not be switched back on: ${lastErr.message}`);
+      throw bad(`${c.port} was switched off but did not come back on (${lastErr.message}). Switch it on in Winbox: Interfaces, ${c.port}, Enable.`, 502);
+    }
+  } catch (e) {
+    if (e.status) throw e;
+    throw bad(`Could not restart ${c.port} on ${c.router_name}: ${e.message}`, 502);
+  } finally {
+    if (conn) try { ros.close(conn); } catch { /* gone */ }
+  }
+  const { rows: [{ n }] } = await pool.query('select count(*)::int as n from chained_routers where router_id=$1 and port=$2 and id <> $3', [c.router_id, c.port, id]);
+  await logEvent(tenantId, id, 'Port restarted', `${c.port} on ${c.router_name}${n ? ` (${n} other device${n === 1 ? '' : 's'} on the same port)` : ''}`);
+  return { ok: true, port: c.port, router: c.router_name, others: n };
 }
 
 export async function deleteChained(tenantId, id) {

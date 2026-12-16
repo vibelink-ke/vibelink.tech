@@ -29,6 +29,7 @@ import AddClient from './screens/AddClient';
 import Networks from './screens/Networks';
 import Tariffs from './screens/Tariffs';
 import Routers from './screens/Routers';
+import RouterDetails from './screens/RouterDetails';
 import Tickets from './screens/Tickets';
 import Schedule from './screens/Schedule';
 import PaymentsHub from './screens/PaymentsHub';
@@ -349,6 +350,7 @@ export default function App() {
             <Route path="/tariffs" element={<Tariffs />} />
             <Route path="/fair-use" element={<Fup />} />
             <Route path="/routers" element={<Routers />} />
+            <Route path="/routers/:id" element={<RouterDetails />} />
             <Route path="/inventory" element={<Inventory />} />
             <Route path="/map" element={<MapScreen />} />
             <Route path="/installations" element={<Installations />} />

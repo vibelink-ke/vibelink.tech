@@ -5105,7 +5105,9 @@ app.get('/api/router-chaining/enabled', requirePermission('chaining.view'), chai
 app.put('/api/router-chaining/enabled', requirePermission('chaining.manage'), chainRoute(async (req) => (await import('./router-chaining.js')).setChainingEnabled(req.tenant.id, !!req.body?.enabled)));
 app.get('/api/router-chaining', requirePermission('chaining.view'), chainRoute(async (req) => (await import('./router-chaining.js')).listChained(req.tenant.id)));
 app.get('/api/router-chaining/scans', requirePermission('chaining.view'), chainRoute(async (req) => (await import('./router-chaining.js')).listScans(req.tenant.id)));
-app.post('/api/router-chaining/scan', requirePermission('chaining.manage'), chainRoute(async (req) => (await import('./router-chaining.js')).scanRouter(req.tenant.id, req.body?.routerId, { allPorts: !!req.body?.allPorts })));
+app.post('/api/router-chaining/scan', requirePermission('chaining.manage'), chainRoute(async (req) => (await import('./router-chaining.js')).scanRouter(req.tenant.id, req.body?.routerId, { allPorts: !!req.body?.allPorts, importAll: !!req.body?.importAll })));
+app.get('/api/router-chaining/:id/history', requirePermission('chaining.view'), chainRoute(async (req) => (await import('./router-chaining.js')).historyOf(req.tenant.id, req.params.id)));
+app.post('/api/router-chaining/:id/restart-port', requirePermission('chaining.restart_port'), chainRoute(async (req) => (await import('./router-chaining.js')).restartPort(req.tenant.id, req.params.id)));
 app.post('/api/router-chaining', requirePermission('chaining.manage'), chainRoute(async (req) => (await import('./router-chaining.js')).addChained(req.tenant.id, req.body ?? {}), 201));
 app.patch('/api/router-chaining/:id', requirePermission('chaining.manage'), chainRoute(async (req) => {
   const c = await (await import('./router-chaining.js')).updateChained(req.tenant.id, req.params.id, req.body ?? {});
@@ -7771,6 +7773,49 @@ app.post('/api/routers/:id/ping', requirePermission('routers.view'), wrap(async 
     res.json({ serverToRouterMs, routerToInternet, at: new Date().toISOString() });
   } catch (e) {
     res.status(502).json({ error: atStep(e, describeRouterError(conn?.__socketError ?? e, host, r.api_port ?? 8728)) });
+  } finally {
+    if (conn) ros.close(conn);
+  }
+}));
+
+/**
+ * The Router details page: the router as billing knows it, what it says about itself right now (routeros.js routerDetails), and its recent
+ * alerts (offline now, internet links going down and up, chained devices going offline). A router that cannot be reached still answers with
+ * what billing knows and the alerts, plus why it could not be read.
+ */
+app.post('/api/routers/:id/details', requirePermission('routers.view'), wrap(async (req, res) => {
+  const ros = await import('./routeros.js');
+  const secrets = await import('./secrets.js');
+  const { rows: [r] } = await pool.query('select * from routers where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
+  if (!r) return res.status(404).json({ error: 'No such router' });
+
+  const alerts = [];
+  if (r.status !== 'up') alerts.push({ at: r.offline_since ?? null, level: 'down', text: `The router is ${r.status === 'down' ? 'offline' : r.status}.` });
+  const { rows: wan } = await pool.query(
+    'select iface, up, at from wan_link_events where router_id=$1 and tenant_id=$2 order by at desc limit 10', [r.id, req.tenant.id]).catch(() => ({ rows: [] }));
+  for (const w of wan) alerts.push({ at: w.at, level: w.up ? 'ok' : 'down', text: `Internet link ${w.iface} ${w.up ? 'came back' : 'went down'}.` });
+  const { rows: chain } = await pool.query(
+    `select e.at, e.event, coalesce(c.name, c.hostname, c.mac) as who, c.port
+       from chained_events e join chained_routers c on c.id = e.chained_id
+      where c.router_id=$1 and e.tenant_id=$2 and e.event in ('Offline','Back online','Port restarted','Port restart failed')
+      order by e.at desc limit 10`, [r.id, req.tenant.id]).catch(() => ({ rows: [] }));
+  for (const c of chain) alerts.push({ at: c.at, level: c.event === 'Back online' ? 'ok' : c.event === 'Port restarted' ? 'info' : 'down', text: `${c.who}${c.port ? ` (${c.port})` : ''}: ${c.event.toLowerCase()}.` });
+  alerts.sort((a, b) => new Date(b.at ?? Date.now()) - new Date(a.at ?? Date.now()));
+
+  const router = {
+    id: r.id, name: r.name, host: String(r.host ?? '').split('/')[0], role: r.role, status: r.status, offlineSince: r.offline_since ?? null,
+    apiPort: r.api_port ?? 8728, serviceUser: r.service_user ?? null,
+  };
+  const host = router.host;
+  const login = await routerLogin(r, req.body, secrets);
+  if (!login) return res.json({ router, info: null, error: 'This router has not been configured from billing yet, so it cannot be read.', alerts: alerts.slice(0, 15) });
+  let conn;
+  try {
+    conn = await step('connect', () => ros.connect({ host, port: r.api_port ?? 8728, user: login.user, password: login.password }));
+    const info = await step('read the router', () => ros.routerDetails(conn), 30000);
+    res.json({ router, info, error: null, readAt: new Date().toISOString(), alerts: alerts.slice(0, 15) });
+  } catch (e) {
+    res.json({ router, info: null, error: atStep(e, describeRouterError(conn?.__socketError ?? e, host, r.api_port ?? 8728)), alerts: alerts.slice(0, 15) });
   } finally {
     if (conn) ros.close(conn);
   }

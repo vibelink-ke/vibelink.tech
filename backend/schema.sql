@@ -4140,3 +4140,21 @@ create table if not exists staff_reset_codes (
   expires_at timestamptz not null,
   attempts   int not null default 0
 );
+
+-- Router chaining as a bridge device monitor: which bridge a device is on, whether it is in bridge mode (seen on the bridge, no address of its own
+-- from the router) or router mode (it took an address / is translated by the hotspot), how many addresses it holds, the customer it belongs to, where it
+-- is, and what happened to it (online, offline, port restarted, edited).
+alter table chained_routers add column if not exists bridge text;
+alter table chained_routers add column if not exists mode text not null default 'bridge' check (mode in ('bridge','router'));
+alter table chained_routers add column if not exists ip_count integer not null default 0;
+alter table chained_routers add column if not exists location text;
+alter table chained_routers add column if not exists subscriber_id uuid references subscribers on delete set null;
+create table if not exists chained_events (
+  id         uuid primary key default gen_random_uuid(),
+  tenant_id  uuid not null references tenants on delete cascade,
+  chained_id uuid not null references chained_routers on delete cascade,
+  at         timestamptz not null default now(),
+  event      text not null,
+  note       text
+);
+create index if not exists chained_events_device on chained_events (chained_id, at desc);

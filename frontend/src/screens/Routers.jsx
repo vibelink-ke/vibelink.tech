@@ -1623,6 +1623,12 @@ Revoke anyway?`
                       Ping
                     </MenuItem>
                     <MenuItem
+                      onClick={() => { setMenuFor(null); navigate(`/routers/${r.id}`); }}
+                      title="Everything about this router on one page: load, memory, storage, users online, board, addresses and recent alerts"
+                    >
+                      Details
+                    </MenuItem>
+                    <MenuItem
                       onClick={() => { setMenuFor(null); runSystemInfo(r); }}
                       title="CPU load, memory, uptime, RouterOS version and board — read live off the router"
                     >

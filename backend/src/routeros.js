@@ -3448,6 +3448,38 @@ export async function systemInfo(conn) {
 }
 
 /**
+ * Everything the Router details page shows, read live: systemInfo plus CPU cores and frequency, the board's model, serial and firmware, how many
+ * PPPoE and hotspot users are connected right now (counted on the router, never listed), its IP addresses, and the raw resource/board rows.
+ * The extra reads are best effort: one the router refuses is left empty and the rest still shows.
+ */
+export async function routerDetails(conn) {
+  const base = await systemInfo(conn);
+  const [res] = await conn.write('/system/resource/print', []).catch(() => []);
+  const [rb] = await conn.write('/system/routerboard/print', []).catch(() => []);
+  const count = async (p) => {
+    try { const c = await conn.write(p, ['=count-only=']); const n = Number(Array.isArray(c) ? c[0]?.ret : c?.ret); return Number.isFinite(n) ? n : null; } catch { return null; }
+  };
+  const addresses = (await conn.write('/ip/address/print', ['=.proplist=address,network,interface,disabled,dynamic,invalid,comment']).catch(() => []))
+    .map((a) => ({ address: a.address ?? null, network: a.network ?? null, interface: a.interface ?? null, disabled: a.disabled === 'true', dynamic: a.dynamic === 'true', invalid: a.invalid === 'true', comment: a.comment ?? null }));
+  const num = (v) => (v == null || v === '' ? null : Number(v));
+  return {
+    ...base,
+    cpuCount: num(res?.['cpu-count']),
+    cpuFrequencyMhz: num(res?.['cpu-frequency']),
+    cpu: res?.cpu ?? null,
+    platform: res?.platform ?? null,
+    buildTime: res?.['build-time'] ?? null,
+    model: rb?.model ?? null,
+    serial: rb?.['serial-number'] ?? null,
+    firmware: rb?.['current-firmware'] ?? null,
+    activePppoe: await count('/ppp/active/print'),
+    activeHotspot: await count('/ip/hotspot/active/print'),
+    addresses,
+    raw: { resource: res ?? null, routerboard: rb ?? null },
+  };
+}
+
+/**
  * What the router has carried since it last started: the counters on the interface its default route leaves through
  * (the uplink), plus every physical port. RouterOS interface counters restart at zero on a reboot, so this covers
  * exactly the uptime period. Best-effort: a router that will not answer returns nothing and the rest of System info
