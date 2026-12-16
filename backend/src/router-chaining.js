@@ -28,7 +28,9 @@ const ONU_NAME = /echolife|zxhn|zxa10|fiberhome|v-?sol|hg[68]\d{3}|hs8\d{3}|hn8\
  * plugs and bulbs, and a prefix alone would take one of those behind an extender for a router: a device that says it is one of these is never taken
  * for a router, whatever its prefix.
  */
-const CLIENT_NAME = /(?:^|[^a-z0-9])(?:tapo|kasa|cam|camera|plug|bulb|switchbot|iphone|ipad|android|galaxy|redmi|desktop|laptop|macbook|tv|printer|phone|oppo|tecno|infinix|itel|vivo|realme|pc)(?:[^a-z0-9]|$)/i;
+const CLIENT_NAME = /(?:^|[^a-z0-9])(?:tapo|kasa|cam|camera|plug|bulb|switchbot|iphone|ipad|android|galaxy|redmi|desktop|laptop|macbook|tv|printer|phone|oppo|tecno|infinix|itel|vivo|realme|pc|samsung|sm-[a-z]\d+[a-z]*|xiaomi|poco|oneplus|pixel|nokia|motorola|moto|huawei-[a-z0-9]+|honor|nova|iphone-[a-z0-9]+|watch|tablet|tab|smarttv|smart-tv|androidtv|android-tv|webos|lgwebostv|tizen|bravia|hisense|vidaa|tcl|skyworth|roku|firetv|fire-tv|chromecast|mitv|mi-tv|playstation|ps[45]|xbox|nintendo|kindle|echo|alexa)(?:[^a-z0-9]|$)/i;
+/** A TV or phone's DHCP request: Android's, Windows', webOS, Tizen and Roku's. */
+const CLIENT_DHCP_ANY = /^android|^msft|webos|tizen|roku|dhcpcd-.*-android/i;
 const CLIENT_DHCP = /^android|^msft/i;
 /** What embedded router firmware (BusyBox udhcp) puts in its DHCP request: phones send "android-dhcp", Windows "MSFT", iPhones nothing. */
 const EMBEDDED_DHCP = /^udhcp|busybox/i;
@@ -264,14 +266,16 @@ export async function chainSnapshot(conn, trace = null, opts = {}) {
   // device whose own address (192.168.x.x, its LAN) differs from the address the hotspot gave it ("to-address"): the hotspot is translating it. Ordinary
   // guests have the same address on both sides. Only the dynamic hosts are asked for, and only the MAC and the two addresses.
   const nat = new Map();
+  const guestMacs = new Set();       // every device that has used the hotspot (phones, TVs, laptops … and router-mode extenders, told apart by nat)
   const natRows = await soft('/ip/hotspot/host/print', ['?dynamic=true', '=.proplist=mac-address,address,to-address']);
   for (const row of natRows) {
+    if (row['mac-address'] && row.address) guestMacs.add(normMac(row['mac-address']));
     const mac = normMac(row['mac-address']);
     if (mac && row.address && row['to-address'] && row.address !== row['to-address']) nat.set(mac, { address: String(row.address), to: String(row['to-address']) });
   }
   // With opts.allPorts nothing is left out for being the uplink, a PPPoE port, another bridge or a wireless port: every port that was read counts.
   const open = !!opts.allPorts;
-  return { hosts, leases, arp, arpOff, nat, wired: open ? new Set([...wired, ...lanPorts.map((x) => x.port)]) : wired, wan: open ? new Set() : scope.wan, pppPorts: open || !EXCLUDE_PPP ? new Set() : scope.ppp, lanBridges: open ? null : scope.lanBridges, hotspotOn: hotspots.map((h) => String(h.interface ?? '')).filter(Boolean), bigPorts };
+  return { hosts, leases, arp, arpOff, nat, guestMacs, wired: open ? new Set([...wired, ...lanPorts.map((x) => x.port)]) : wired, wan: open ? new Set() : scope.wan, pppPorts: open || !EXCLUDE_PPP ? new Set() : scope.ppp, lanBridges: open ? null : scope.lanBridges, hotspotOn: hotspots.map((h) => String(h.interface ?? '')).filter(Boolean), bigPorts };
 }
 
 /**
@@ -373,7 +377,7 @@ export function importCandidates(snap) {
     const l = lease.get(h.mac);
     const nt = snap.nat.get(h.mac);
     const hostname = l?.hostname ?? '';
-    if (CLIENT_NAME.test(hostname) || CLIENT_DHCP.test(l?.classId ?? '')) continue;
+    if (isPhoneOrTv(h.mac, snap, l)) continue;
     const routerLike = !!nt || EXTENDER_NAME.test(hostname) || ONU_NAME.test(hostname) || EMBEDDED_DHCP.test(l?.classId ?? '');
     if (l && !routerLike) continue;                                        // an ordinary guest with a hotspot address
     const ips = [...new Set([l?.address, snap.arp.get(h.mac), nt?.to].filter(Boolean))];
@@ -383,6 +387,18 @@ export function importCandidates(snap) {
     });
   }
   return out;
+}
+
+/**
+ * A phone, TV, laptop or other guest device, never a chained router: it names itself like one or sends a phone's/TV's DHCP signature, or it has
+ * used the hotspot (it is in the hotspot's host table) without being a router that translates its own network. A bridged extender has no traffic
+ * of its own through the hotspot, so it is not in that table.
+ */
+export function isPhoneOrTv(mac, snap, lease = snap.leases.find((x) => x.mac === mac)) {
+  const hostname = lease?.hostname ?? '';
+  if (CLIENT_NAME.test(hostname) || CLIENT_DHCP_ANY.test(lease?.classId ?? '')) return true;
+  const routerLike = snap.nat.has(mac) || EXTENDER_NAME.test(hostname) || ONU_NAME.test(hostname) || EMBEDDED_DHCP.test(lease?.classId ?? '');
+  return !routerLike && !!snap.guestMacs?.has(mac);
 }
 
 /** A line in a device's history (online, offline, port restarted …). Best effort: a missing table never stops a scan. */
@@ -537,6 +553,15 @@ async function pass(r, { ros, secrets, notify }) {
     const { rows: known } = await pool.query('select * from chained_routers where tenant_id=$1 and router_id=$2 limit $3', [r.tenant_id, r.id, MAX_PER_ROUTER]);
     const byMac = new Map(known.map((k) => [k.mac, k]));
     let added = 0;
+    let removedGuests = 0;
+    if (r.importAll) {
+      const guests = [...new Set(snap.hosts.filter((h) => isPhoneOrTv(h.mac, snap)).map((h) => h.mac))];
+      if (guests.length) {
+        removedGuests = (await pool.query(
+          `delete from chained_routers where tenant_id=$1 and router_id=$2 and confidence <> 'manual' and mac = any($3::text[])`, [r.tenant_id, r.id, guests])).rowCount;
+        for (const g of guests) byMac.delete(g);
+      }
+    }
     for (const f of found) {
       const have = byMac.get(f.mac);
       if (have) {
@@ -612,7 +637,7 @@ async function pass(r, { ros, secrets, notify }) {
     await recordScan(r, {
       ok: true, hosts: snap.hosts.length, found: found.length, watched: byMac.size,
       report: light ? null : { seen: analysis.report.slice(0, 80), hostsRead: snap.hosts.length, hotspotOn: snap.hotspotOn, lan: snap.lanBridges ? [...snap.lanBridges] : null, uplink },
-      note: light ? `Quick check of ${watching.length} watched device${watching.length === 1 ? '' : 's'} (the full scan of every port runs every 30 minutes, so a busy router is not loaded all day).` : `${r.allPorts ? 'Scanned ALL ports: every bridge port, including the uplink and the PPPoE ports. ' : snap.lanBridges ? `Looked at the hotspot bridge (${[...snap.lanBridges].join(', ')})` : 'Looked at every bridge except the uplink'}${uplink.length ? `, skipped the uplink (${uplink.join(', ')})` : ''}. ${learn ? '' : 'No hotspot on this router, so not looking for new ones. '}Read ${snap.hosts.length} device addresses.${r.importAll ? ` Scan & Import added ${added} new device${added === 1 ? '' : 's'}.` : ''}${pppMacs.size ? ` Left out ${pppMacs.size} PPPoE customer device${pppMacs.size === 1 ? '' : 's'}.` : ''}${snap.pppPorts?.size ? ` Skipped the PPPoE service port${snap.pppPorts.size === 1 ? '' : 's'} (${[...snap.pppPorts].join(', ')}).` : ''}${snap.bigPorts?.length ? ` Skipped ${snap.bigPorts.map((b) => `${b.port} (${b.count} devices)`).join(', ')}: too many devices to be one router.` : ''}`,
+      note: light ? `Quick check of ${watching.length} watched device${watching.length === 1 ? '' : 's'} (the full scan of every port runs every 30 minutes, so a busy router is not loaded all day).` : `${r.allPorts ? 'Scanned ALL ports: every bridge port, including the uplink and the PPPoE ports. ' : snap.lanBridges ? `Looked at the hotspot bridge (${[...snap.lanBridges].join(', ')})` : 'Looked at every bridge except the uplink'}${uplink.length ? `, skipped the uplink (${uplink.join(', ')})` : ''}. ${learn ? '' : 'No hotspot on this router, so not looking for new ones. '}Read ${snap.hosts.length} device addresses.${r.importAll ? ` Scan & Import added ${added} new device${added === 1 ? '' : 's'}${removedGuests ? ` and took out ${removedGuests} phone${removedGuests === 1 ? '' : 's'}/TV${removedGuests === 1 ? '' : 's'} added before` : ''}.` : ''}${pppMacs.size ? ` Left out ${pppMacs.size} PPPoE customer device${pppMacs.size === 1 ? '' : 's'}.` : ''}${snap.pppPorts?.size ? ` Skipped the PPPoE service port${snap.pppPorts.size === 1 ? '' : 's'} (${[...snap.pppPorts].join(', ')}).` : ''}${snap.bigPorts?.length ? ` Skipped ${snap.bigPorts.map((b) => `${b.port} (${b.count} devices)`).join(', ')}: too many devices to be one router.` : ''}`,
     });
     return { added, watched: byMac.size, down: downNow.length, cleaned, lan: snap.lanBridges ? [...snap.lanBridges] : null, uplink,
       routerId: r.id, seen: analysis.report.slice(0, 60), hostsRead: snap.hosts.length, hotspotOn: snap.hotspotOn, router: r.name };
