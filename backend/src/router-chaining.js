@@ -562,7 +562,30 @@ async function pass(r, { ros, secrets, notify }) {
         for (const g of guests) byMac.delete(g);
       }
     }
+    // PPPoE customers' routers: where PPPoE and the hotspot share a bridge, a customer's router sits on the same cable port as the extenders. Asked by
+    // MAC (and the few addresses either side of each new one, since a router's WAN and LAN MACs are a few apart): an active session's caller-id, a
+    // secret's locked caller-id, or a PPPoE server client. Left out, and any imported before are taken out; ones added by hand stay.
+    let removedPpp = 0;
+    const pppDrop = new Set();
+    if (r.importAll) {
+      void recordScan(r, { running: true, note: 'Leaving out PPPoE customers…' });
+      const known = [...new Set([...found.map((f) => f.mac), ...byMac.keys()])];
+      const ask = [...new Set([...known, ...found.flatMap((f) => familyOf(f.mac))])];
+      const ppp = await pppSetFor(conn, ask).catch(() => new Set());
+      // and billing's own PPPoE clients: the MAC each line is locked to (an offline customer is in no session on the router)
+      const { rows: locked } = await pool.query(
+        "select upper(locked_mac::text) as mac from subscribers where tenant_id=$1 and service='pppoe' and locked_mac is not null", [r.tenant_id]).catch(() => ({ rows: [] }));
+      for (const l of locked) ppp.add(l.mac);
+      const pppList = [...ppp];
+      for (const mac of known) if (ppp.has(mac) || pppList.some((p) => sameDevice(p, mac))) pppDrop.add(mac);
+      if (pppDrop.size) {
+        removedPpp = (await pool.query(
+          `delete from chained_routers where tenant_id=$1 and router_id=$2 and confidence <> 'manual' and mac = any($3::text[])`, [r.tenant_id, r.id, [...pppDrop]])).rowCount;
+        for (const g of pppDrop) byMac.delete(g);
+      }
+    }
     for (const f of found) {
+      if (pppDrop.has(f.mac)) continue;
       const have = byMac.get(f.mac);
       if (have) {
         await pool.query(
@@ -637,7 +660,7 @@ async function pass(r, { ros, secrets, notify }) {
     await recordScan(r, {
       ok: true, hosts: snap.hosts.length, found: found.length, watched: byMac.size,
       report: light ? null : { seen: analysis.report.slice(0, 80), hostsRead: snap.hosts.length, hotspotOn: snap.hotspotOn, lan: snap.lanBridges ? [...snap.lanBridges] : null, uplink },
-      note: light ? `Quick check of ${watching.length} watched device${watching.length === 1 ? '' : 's'} (the full scan of every port runs every 30 minutes, so a busy router is not loaded all day).` : `${r.allPorts ? 'Scanned ALL ports: every bridge port, including the uplink and the PPPoE ports. ' : snap.lanBridges ? `Looked at the hotspot bridge (${[...snap.lanBridges].join(', ')})` : 'Looked at every bridge except the uplink'}${uplink.length ? `, skipped the uplink (${uplink.join(', ')})` : ''}. ${learn ? '' : 'No hotspot on this router, so not looking for new ones. '}Read ${snap.hosts.length} device addresses.${r.importAll ? ` Scan & Import added ${added} new device${added === 1 ? '' : 's'}${removedGuests ? ` and took out ${removedGuests} phone${removedGuests === 1 ? '' : 's'}/TV${removedGuests === 1 ? '' : 's'} added before` : ''}.` : ''}${pppMacs.size ? ` Left out ${pppMacs.size} PPPoE customer device${pppMacs.size === 1 ? '' : 's'}.` : ''}${snap.pppPorts?.size ? ` Skipped the PPPoE service port${snap.pppPorts.size === 1 ? '' : 's'} (${[...snap.pppPorts].join(', ')}).` : ''}${snap.bigPorts?.length ? ` Skipped ${snap.bigPorts.map((b) => `${b.port} (${b.count} devices)`).join(', ')}: too many devices to be one router.` : ''}`,
+      note: light ? `Quick check of ${watching.length} watched device${watching.length === 1 ? '' : 's'} (the full scan of every port runs every 30 minutes, so a busy router is not loaded all day).` : `${r.allPorts ? 'Scanned ALL ports: every bridge port, including the uplink and the PPPoE ports. ' : snap.lanBridges ? `Looked at the hotspot bridge (${[...snap.lanBridges].join(', ')})` : 'Looked at every bridge except the uplink'}${uplink.length ? `, skipped the uplink (${uplink.join(', ')})` : ''}. ${learn ? '' : 'No hotspot on this router, so not looking for new ones. '}Read ${snap.hosts.length} device addresses.${r.importAll ? ` Scan & Import added ${added} new device${added === 1 ? '' : 's'}${removedGuests ? ` and took out ${removedGuests} phone${removedGuests === 1 ? '' : 's'}/TV${removedGuests === 1 ? '' : 's'} added before` : ''}. Left out ${pppDrop.size} PPPoE customer router${pppDrop.size === 1 ? '' : 's'}${removedPpp ? ` (${removedPpp} taken out of the list)` : ''}.` : ''}${pppMacs.size ? ` Left out ${pppMacs.size} PPPoE customer device${pppMacs.size === 1 ? '' : 's'}.` : ''}${snap.pppPorts?.size ? ` Skipped the PPPoE service port${snap.pppPorts.size === 1 ? '' : 's'} (${[...snap.pppPorts].join(', ')}).` : ''}${snap.bigPorts?.length ? ` Skipped ${snap.bigPorts.map((b) => `${b.port} (${b.count} devices)`).join(', ')}: too many devices to be one router.` : ''}`,
     });
     return { added, watched: byMac.size, down: downNow.length, cleaned, lan: snap.lanBridges ? [...snap.lanBridges] : null, uplink,
       routerId: r.id, seen: analysis.report.slice(0, 60), hostsRead: snap.hosts.length, hotspotOn: snap.hotspotOn, router: r.name };

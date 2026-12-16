@@ -235,7 +235,7 @@ export default function RouterChaining() {
             <div>
               Reads the router's bridge and brings in every device on its cable ports that is not an ordinary guest: anything showing its own
               maker's MAC with no hotspot address (an extender or fibre unit in bridge mode), and anything that is a router itself (router mode).
-              Phones, TVs and laptops are left out (anything that names itself like one, or has used the hotspot), and any of them already in the list are taken out; ones you added by hand stay. Devices already in the list are kept and updated. On a busy router this takes a few minutes.
+              Phones, TVs, laptops and PPPoE customers' routers are left out (anything that names itself like a phone or TV, has used the hotspot, or dials in on PPPoE), and any of them already in the list are taken out; ones you added by hand stay. Devices already in the list are kept and updated. On a busy router this takes a few minutes.
             </div>
             <label style={{ cursor: 'pointer' }}>
               <input type="checkbox" checked={!!importing.allPorts} onChange={(e) => setImporting({ ...importing, allPorts: e.target.checked })} />{' '}
@@ -345,7 +345,7 @@ export default function RouterChaining() {
 
       <Modal open={howTo} title="How it works" onClose={() => setHowTo(false)} footer={<Button onClick={() => setHowTo(false)}>Close</Button>}>
         <div style={{ display: 'grid', gap: 10, fontSize: 13.5, lineHeight: 1.55 }}>
-          <div><b>Scan & Import</b> reads the router's bridge and brings in every device on its cable ports that is not an ordinary guest. Phones, TVs and laptops are left out: anything with a private MAC, a phone's or TV's name or DHCP signature, a hotspot address, or that has used the hotspot. A router in router mode uses the hotspot too, but is kept because the hotspot translates its own network.</div>
+          <div><b>Scan & Import</b> reads the router's bridge and brings in every device on its cable ports that is not an ordinary guest. Phones, TVs and laptops are left out: anything with a private MAC, a phone's or TV's name or DHCP signature, a hotspot address, or that has used the hotspot. A router in router mode uses the hotspot too, but is kept because the hotspot translates its own network. PPPoE customers' routers (an active session, or a PPPoE account locked to that MAC) are left out too.</div>
           <div><b>Bridge mode</b>: the device is on the bridge with no address of its own from the router. An extender or fibre unit set up as an access point looks like this.</div>
           <div><b>Router mode</b>: the device holds an address from the router, or the hotspot translates it. It is a router with its own network behind it.</div>
           <div><b>Offline</b>: missing from the bridge (and not answering) twice in a row, a couple of minutes apart. You get one message for everything that went down together, and another when it is back.</div>
