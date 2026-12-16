@@ -15,7 +15,6 @@
  */
 import crypto from 'node:crypto';
 
-const LOGIN = /^[A-Za-z0-9]{2,12}$/;
 const MAC = /^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/i;
 const IPV4 = /^(\d{1,3}\.){3}\d{1,3}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -102,11 +101,13 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
     const plan = row.planId ? planById.get(row.planId) : null;
     if (row.planId && (!plan || plan.service !== 'pppoe')) throw new Error('that package is not a PPPoE package here');
 
-    // Login: kept as it is when it is one RADIUS will take, so the customer's router keeps dialling in.
+    // Login: kept exactly as the old system had it (spaces, length and all), so the customer's router keeps dialling in.
+    // Only something no router could send (a line break, a control character) or absurdly long is refused.
+    const printable = (v) => /^[^\x00-\x1f\x7f]{1,64}$/.test(v);
     let user = String(row.username ?? '').trim() || null;
     let pass = String(row.password ?? '').trim() || null;
-    if (user && !LOGIN.test(user)) {
-      notes.push(`PPPoE username "${user.slice(0, 30)}" is not 2-12 letters or digits, so no login was set: give them one on the client`);
+    if (user && !printable(user)) {
+      notes.push('PPPoE username has characters a router cannot send, so no login was set: give them one on the client');
       user = null; pass = null;
     }
     if (user) {
@@ -115,35 +116,50 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
       if (same) return { status: 'already', account: same.account_code, note: `PPPoE ${user} is already here` };
       const { rows: [used] } = await pool.query('select 1 from radcheck where tenant_id=$1 and username=$2 limit 1', [tenant.id, user]);
       if (used) throw new Error(`login ${user} is already used by a voucher or access code here`);
-      if (!pass || !LOGIN.test(pass)) {
+      if (!pass || !printable(pass)) {
         pass = String(1000000 + crypto.randomInt(0, 9000000));
-        notes.push(`password was not 2-12 letters or digits, so a new one was made (${pass}): set it on their router`);
+        notes.push(`it had no usable password, so a new one was made (${pass}): set it on their router`);
       }
     }
 
-    // Account number: theirs when it has the shape of one and is free; otherwise a new one, said so.
+    // Account number: exactly as in the file (CSN002, 2221, 0394, 29, "Flowes home"). When another client here already has
+    // it, this one is added as a further line on that account, tagged with its name, rather than given a different number.
     const phone = normPhone(row.phone);
-    const given = String(row.accountCode ?? '').trim();
+    const given = String(row.accountCode ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
     let account = null;
-    // Short numbers (29, 144) are kept on import: customers already pay with them. Only a phone-number-looking one is refused.
-    const usable = /^[A-Za-z0-9]{1,12}$/.test(given) && !/^\d{10,}$/.test(given);
-    if (usable) {
-      const { rows: [taken] } = await pool.query(
-        'select name, phone from subscribers where tenant_id=$1 and account_code=$2 limit 1', [tenant.id, given]);
-      if (taken && !user && phone && taken.phone === phone) return { status: 'already', account: given, note: `account ${given} is already here` };
+    let lineLabel = null;
+    if (given) {
+      const { rows: lines } = await pool.query(
+        'select name, phone, pppoe_user, line_label from subscribers where tenant_id=$1 and account_code=$2', [tenant.id, given]);
+      // The same customer imported before (same name or phone on that account): left alone.
+      const nm = String(cleanText(row.name) ?? '').toLowerCase();
+      if (!user && lines.some((l) => (phone && l.phone === phone) || (nm && String(l.name ?? '').toLowerCase() === nm))) {
+        return { status: 'already', account: given, note: `account ${given} is already here` };
+      }
       let elsewhere = false;
-      if (!taken && tenant.platform_collect_enabled) {
+      if (tenant.platform_collect_enabled) {
         const { rowCount } = await pool.query(
           `select 1 from subscribers s join tenants t on t.id = s.tenant_id
             where t.platform_collect_enabled and s.tenant_id <> $1 and s.account_code = $2`, [tenant.id, given]);
         elsewhere = rowCount > 0;
       }
-      if (!taken && !elsewhere) account = given;
+      if (elsewhere) {
+        notes.push(`account ${given} is used by another ISP on the shared paybill`);
+      } else {
+        account = given;
+        if (lines.length) {
+          const base = (cleanText(row.name, 40) || user || 'Line').trim();
+          const labels = new Set(lines.map((l) => l.line_label ?? ''));
+          lineLabel = base;
+          for (let n = 2; labels.has(lineLabel); n++) lineLabel = `${base} ${n}`;
+          notes.push(`account ${given} already had a client, so this was added as a second line on it ("${lineLabel}")`);
+        }
+      }
     }
     if (!account) {
       account = await deps.allocateAccountCode(tenant.id, tenant.platform_collect_enabled);
       if (!account) throw new Error('could not find a free account number');
-      if (given) notes.push(`account ${given} could not be used (${usable ? 'already taken' : 'not letters or digits, or looks like a phone number'}), given ${account}`);
+      notes.push(given ? `given account ${account}` : `no account number in the file, given ${account}`);
     }
 
     const expires = (await endOfDay(row.expiresOn)) ?? (await endOfDay(new Date().toLocaleDateString('en-CA', { timeZone: tz })));
@@ -151,20 +167,31 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
     const ip = String(row.staticIp ?? '').trim();
     const { rows: [s] } = await pool.query(
       `insert into subscribers (tenant_id, account_code, name, phone, phone_alt, service, plan_id, router_id,
-         pppoe_user, pppoe_pass, static_ip, location, email, expires_at, status, expired_notice_for)
-       values ($1,$2,$3,$4,$5,'pppoe',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id, account_code`,
+         pppoe_user, pppoe_pass, static_ip, location, email, expires_at, status, expired_notice_for, line_label)
+       values ($1,$2,$3,$4,$5,'pppoe',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id, account_code`,
       [tenant.id, account,
        cleanText(row.name) || user || phone || account, phone, normPhone(row.phoneAlt) || null,
        plan?.id ?? null, router, user, user ? pass : null, IPV4.test(ip) ? ip : null,
        cleanText(row.location), /@/.test(String(row.email ?? '')) && !/^n\/[ag]@/i.test(String(row.email)) ? cleanText(row.email) : null,
-       expires, expired ? 'expired' : 'active', expired ? expires : null]);
+       expires, expired ? 'expired' : 'active', expired ? expires : null, lineLabel]);
 
     if (user) await radius.syncSubscriberCredentials(pool, tenant.id, s.id);
 
     // Their customer-portal login, made the same way as for a client added by hand (but not texted).
-    const portal = String(100000 + crypto.randomInt(0, 900000));
-    await pool.query('update subscribers set portal_password_hash=$2, portal_password_enc=$3 where id=$1',
-      [s.id, await auth.hashPassword(portal), secrets.configured() ? secrets.encrypt(portal) : null]);
+    // A further line on an account signs in with that account's existing portal password.
+    const { rows: [sibling] } = lineLabel
+      ? await pool.query(
+        'select portal_password_hash, portal_password_enc from subscribers where tenant_id=$1 and account_code=$2 and id <> $3 and portal_password_hash is not null limit 1',
+        [tenant.id, s.account_code, s.id])
+      : { rows: [] };
+    if (sibling) {
+      await pool.query('update subscribers set portal_password_hash=$2, portal_password_enc=$3 where id=$1',
+        [s.id, sibling.portal_password_hash, sibling.portal_password_enc]);
+    } else {
+      const portal = String(100000 + crypto.randomInt(0, 900000));
+      await pool.query('update subscribers set portal_password_hash=$2, portal_password_enc=$3 where id=$1',
+        [s.id, await auth.hashPassword(portal), secrets.configured() ? secrets.encrypt(portal) : null]);
+    }
 
     const bal = Number(row.balance);
     if (Number.isFinite(bal) && bal > 0) {
