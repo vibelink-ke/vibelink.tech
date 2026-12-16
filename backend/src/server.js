@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { verifyRouter as darajaVerifyRouter } from './payments/daraja-verify.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import util from 'node:util';
@@ -303,8 +304,10 @@ for (const method of ['use', 'get', 'post', 'put', 'patch', 'delete']) {
 
 // Webhooks (no auth; verified per provider, idempotent downstream)
 app.use('/webhooks/daraja', daraja);
-// The answers to "is this M-Pesa code real?" (payments/daraja-verify.js). Loaded here so its callbacks exist from the first request.
-import('./payments/daraja-verify.js').then((m) => app.use('/webhooks/daraja', m.verifyRouter)).catch((e) => console.error('daraja-verify not loaded:', e.message));
+// The answers to "is this M-Pesa code real?" (payments/daraja-verify.js). Mounted here, in order, with the other M-Pesa callbacks. It used to be
+// loaded with import().then(), which only attached it after every other handler, behind the tenant check: Safaricom's answers reached the
+// main domain, matched no ISP and got "unknown tenant", so every pasted code ended as "M-Pesa never answered".
+app.use('/webhooks/daraja', darajaVerifyRouter);
 app.use('/webhooks/kopokopo', kopokopo);
 app.use('/webhooks/bank', bank);
 app.use('/webhooks/africa', africa);

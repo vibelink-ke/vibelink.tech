@@ -534,7 +534,8 @@
     "date": "2026-12-16",
     "title": "Activation fee KES 1,000",
     "items": [
-      "The one-off activation fee for a new ISP is now KES 1,000 (and the same in each country's own currency). Admin → Licence pricing has an Activation fee card to change it for every country at once."
+      "The one-off activation fee for a new ISP is now KES 1,000 (and the same in each country's own currency). Admin → Licence pricing has an Activation fee card to change it for every country at once.",
+      "Pasting M-Pesa messages to reconcile works again: codes were all ending as 'M-Pesa never answered' because Safaricom's answers were being turned away by the server."
     ]
   }
 ]
