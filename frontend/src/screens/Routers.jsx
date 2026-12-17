@@ -346,6 +346,21 @@ function formatBytes(n) {
 // Minutes given to an imported hotspot guest, as hours when whole.
 const fmtGrant = (m) => (m == null ? '?' : m % 60 ? `${m}m` : `${m / 60}h`);
 
+// Elapsed time and the step a router push is on, ticking every second while it runs.
+function PushProgress({ startedAt, step, stepSec }) {
+  const [, tick] = React.useState(0);
+  React.useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+  if (!startedAt) return null;
+  const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+  const took = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+  return (
+    <span style={{ display: 'block', marginTop: 8, fontWeight: 600 }}>
+      {step ? `Now: ${step}${stepSec >= 5 ? ` (${stepSec}s)` : ''}` : 'Starting…'} · {took} so far
+      {secs >= 45 && <span style={{ display: 'block', fontWeight: 400, marginTop: 4 }}>Slower than usual: the tunnel to this router may be slow. Each step gives up on its own if the router stops answering, so this ends with a result either way. You can hide this and carry on.</span>}
+    </span>
+  );
+}
+
 export default function Routers() {
   const store = useStore();
   const [ovpn, setOvpn] = useState(null); // { script, nasIp, username, defaultApiPort }
@@ -964,6 +979,8 @@ export default function Routers() {
    * Configure keeps the interactive prompt, since typing the admin password
    * once is the whole point of that button.
    */
+  // What a running push is doing now (its step, and for how long), shown in the dialog while it waits. A dialog that was hidden stays hidden.
+  const onPushProgress = (routerId) => (p) => setResult((x) => (x?.state === 'running' && x.router?.id === routerId ? { ...x, step: p.step, stepSec: p.stepSec } : x));
   const runAutoconfig = async (r, opts, { interactive = true, thenHotspot = false } = {}) => {
     setConfiguring(r.id);
     // The port picker has served its purpose the moment Apply is pressed, and
@@ -974,9 +991,9 @@ export default function Routers() {
     // Safe to discard the selection: if the push stops to ask for the admin
     // password, that path reopens Configure, which reads the ports again.
     setPlan(null);
-    setResult({ router: r, state: 'running', opts });
+    setResult({ router: r, state: 'running', opts, startedAt: Date.now() });
     try {
-      const res = await api.autoconfigRouter(r.id, opts ?? {});
+      const res = await api.autoconfigRouter(r.id, opts ?? {}, onPushProgress(r.id));
       setAdminPrompt(null);
       setResult({ router: r, state: 'ok', applied: res.applied ?? [], version: res.version, opts });
       if (thenHotspot || chain?.routerId === r.id) { setChain(null); runHotspot(r, opts); }
@@ -1021,9 +1038,9 @@ export default function Routers() {
    */
   const runHotspot = async (r, opts) => {
     setConfiguring(r.id);
-    setResult({ router: r, state: 'running', hotspot: true, opts });
+    setResult({ router: r, state: 'running', hotspot: true, opts, startedAt: Date.now() });
     try {
-      const res = await api.pushHotspot(r.id, opts ?? {});
+      const res = await api.pushHotspot(r.id, opts ?? {}, onPushProgress(r.id));
       setAdminPrompt(null);
       setResult({ router: r, state: 'ok', hotspot: true, applied: res.applied ?? [], opts });
       store.setCollection('routers', (rs) =>
@@ -2903,9 +2920,11 @@ Revoke anyway?`
             : `${result?.router?.name} — configuration failed`
         }
         width={540}
-        onClose={() => result?.state !== 'running' && setResult(null)}
+        onClose={() => setResult(null)}
         footer={
-          result?.state === 'running' ? null : (
+          result?.state === 'running' ? (
+            <Button onClick={() => setResult(null)} title="The push carries on at the server; this dialog comes back with the result when it ends.">Hide (keeps running)</Button>
+          ) : (
             <>
               <Button onClick={() => setResult(null)}>
                 {result?.state === 'ok' ? 'Close now' : 'Close'}
@@ -2931,6 +2950,7 @@ Revoke anyway?`
                   : result.router?.role === 'hotspot'
                     ? `RADIUS, CoA and accounting${chain?.routerId === result.router?.id ? ', then the hotspot' : ''}.`
                     : `RADIUS, CoA, accounting, and the bridge and PPPoE server if you chose ports${chain?.routerId === result.router?.id ? ', then the hotspot' : ''}.`}
+                <PushProgress startedAt={result.startedAt} step={result.step} stepSec={result.stepSec} />
               </span>
             )}
 

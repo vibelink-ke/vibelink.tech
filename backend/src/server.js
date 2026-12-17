@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { verifyRouter as darajaVerifyRouter } from './payments/daraja-verify.js';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import util from 'node:util';
 import dns from 'node:dns';
@@ -7315,7 +7316,11 @@ async function loginPageReachable(url) {
  * 20 seconds per step: long enough for a slow tunnel to a rural tower, short
  * enough that a failure is reported while the operator is still watching.
  */
+const routerJobStep = new AsyncLocalStorage();   // the background job (if any) a router push is running in
 async function step(label, fn, ms = 20000) {
+  // A push running as a background job says which step it is on, so the dialog can show it while it waits.
+  const job = routerJobStep.getStore();
+  if (job && !job.done) { job.step = label; job.stepAt = Date.now(); }
   let timer;
   try {
     return await Promise.race([
@@ -8627,6 +8632,9 @@ app.post('/api/routers/:id/interfaces', requirePermission('routers.configure'), 
  */
 const routerJobs = new Map();
 function asBackgroundJob(req, res, next) {
+  return routerJobStep.run(null, () => asBackgroundJobInner(req, res, next));
+}
+function asBackgroundJobInner(req, res, next) {
   if (req.query.background !== '1') return next();
   for (const [k, j] of routerJobs) if (Date.now() - j.at > 3600000) routerJobs.delete(k);
   const id = crypto.randomUUID();
@@ -8644,12 +8652,12 @@ function asBackgroundJob(req, res, next) {
   res.setHeader = () => res;
   res.header = () => res;
   res.type = () => res;
-  next();
+  routerJobStep.run(job, next);
 }
 app.get('/api/router-jobs/:id', (req, res) => {
   const job = routerJobs.get(req.params.id);
   if (!job || job.tenantId !== String(req.tenant?.id ?? '')) return res.status(404).json({ error: 'That push is no longer known to the server (it may have restarted). Send it again.' });
-  res.json({ done: job.done, status: job.status, body: job.body });
+  res.json({ done: job.done, status: job.status, body: job.body, step: job.step ?? null, stepSec: job.stepAt ? Math.round((Date.now() - job.stepAt) / 1000) : null });
 });
 
 app.post('/api/routers/:id/autoconfig', requirePermission('routers.configure'), asBackgroundJob, wrap(async (req, res) => {

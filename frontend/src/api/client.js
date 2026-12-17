@@ -49,7 +49,7 @@ const safeJson = (t) => {
  * A router push: the server answers "started" at once and does the work in the background; this waits for the outcome,
  * checking every 2 seconds, so no proxy has to hold a minute-long request open. Errors come back exactly as before.
  */
-async function background(path, body) {
+async function background(path, body, onProgress) {
   const started = await request('POST', `${path}?background=1`, body);
   if (!started?.job) return started; // an older server that answered directly
   const until = Date.now() + 20 * 60000;
@@ -62,6 +62,7 @@ async function background(path, body) {
       if (e.status === 404 || Date.now() > until) throw e;
       continue; // a blip while checking: keep waiting
     }
+    if (!job.done && onProgress) { try { onProgress({ step: job.step ?? null, stepSec: job.stepSec ?? null }); } catch { /* only a courtesy */ } }
     if (job.done) {
       if (job.status >= 400) throw new ApiError(job.status, job.body, path);
       return job.body;
@@ -593,13 +594,13 @@ export const api = {
   updateRouter: (id, r) => put(`/api/routers/${id}`, r),
   updateRouterLocation: (id, ll) => patch(`/api/routers/${id}/location`, ll),
   detectRouterUpstream: (id) => post(`/api/routers/${id}/detect-upstream`, {}),
-  autoconfigRouter: (id, opts = {}) => background(`/api/routers/${id}/autoconfig`, opts),
+  autoconfigRouter: (id, opts = {}, onProgress) => background(`/api/routers/${id}/autoconfig`, opts, onProgress),
   routerInterfaces: (id, creds = {}) => post(`/api/routers/${id}/interfaces`, creds),
   radiusCheck: (id) => post(`/api/routers/${id}/radius-check`, {}),
   hotspotCheck: (id) => post(`/api/routers/${id}/hotspot-check`, {}),
   routerCleanupPreview: (id) => post(`/api/routers/${id}/cleanup-preview`, {}),
   routerCleanupApply: (id, keys) => post(`/api/routers/${id}/cleanup-apply`, { keys }),
-  pushHotspot: (id, opts = {}) => background(`/api/routers/${id}/hotspot`, opts),
+  pushHotspot: (id, opts = {}, onProgress) => background(`/api/routers/${id}/hotspot`, opts, onProgress),
   routerTunnels: () => get('/api/routers/tunnels'),
   probeRouter: (host, port) => get(`/api/routers/probe?host=${encodeURIComponent(host)}&port=${encodeURIComponent(port)}`),
   routerTraffic: (id) => post(`/api/routers/${id}/traffic`, {}),
