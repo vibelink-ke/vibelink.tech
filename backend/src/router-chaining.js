@@ -561,6 +561,12 @@ async function pass(r, { ros, secrets, notify }) {
           `delete from chained_routers where tenant_id=$1 and router_id=$2 and confidence <> 'manual' and mac = any($3::text[])`, [r.tenant_id, r.id, guests])).rowCount;
         for (const g of guests) byMac.delete(g);
       }
+      // A random (locally administered) MAC is a phone's or laptop's private address, never a router's: any added before go, seen now or not.
+      const { rows: rnd } = await pool.query(
+        `delete from chained_routers where tenant_id=$1 and router_id=$2 and confidence <> 'manual'
+           and upper(substr(mac, 2, 1)) in ('2','6','A','E') returning mac`, [r.tenant_id, r.id]);
+      removedGuests += rnd.length;
+      for (const g of rnd) byMac.delete(g.mac);
     }
     // PPPoE customers' routers: where PPPoE and the hotspot share a bridge, a customer's router sits on the same cable port as the extenders. Asked by
     // MAC (and the few addresses either side of each new one, since a router's WAN and LAN MACs are a few apart): an active session's caller-id, a
