@@ -232,7 +232,7 @@ export default function ImportClients({ file, onClose, onDone }) {
             <strong>What to bring in</strong>
             <label style={{ cursor: 'pointer' }}>
               <input type="checkbox" checked={opt.pppoe} disabled={!counts.pppoe} onChange={(e) => setOpt((o) => ({ ...o, pppoe: e.target.checked }))} />{' '}
-              PPPoE clients ({counts.pppoe}) — with their username, password, account number, expiry date and location
+              PPPoE clients ({counts.pppoe}) — with their username, password, account number, expiry date and location (spaces are taken out of usernames and account numbers: a customer whose username had one must have their router set to the new one)
             </label>
             <label style={{ cursor: 'pointer' }}>
               <input type="checkbox" checked={opt.hotspot} disabled={!counts.hotspotLive} onChange={(e) => setOpt((o) => ({ ...o, hotspot: e.target.checked }))} />{' '}

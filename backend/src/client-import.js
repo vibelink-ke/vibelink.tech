@@ -101,10 +101,12 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
     const plan = row.planId ? planById.get(row.planId) : null;
     if (row.planId && (!plan || plan.service !== 'pppoe')) throw new Error('that package is not a PPPoE package here');
 
-    // Login: kept exactly as the old system had it (spaces, length and all), so the customer's router keeps dialling in.
-    // Only something no router could send (a line break, a control character) or absurdly long is refused.
+    // Login: as the old system had it, but with any spaces taken out ("JOHN DOE" becomes "JOHNDOE"): the customer's router must
+    // then be set to that. Only something no router could send (a line break, a control character) or absurdly long is refused.
     const printable = (v) => /^[^\x00-\x1f\x7f]{1,64}$/.test(v);
-    let user = String(row.username ?? '').trim() || null;
+    const rawUser = String(row.username ?? '').trim();
+    let user = rawUser.replace(/\s+/g, '') || null;
+    if (user && user !== rawUser) notes.push(`spaces taken out of the PPPoE username ("${rawUser}" is now ${user}): set it on their router`);
     let pass = String(row.password ?? '').trim() || null;
     if (user && !printable(user)) {
       notes.push('PPPoE username has characters a router cannot send, so no login was set: give them one on the client');
@@ -122,10 +124,10 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
       }
     }
 
-    // Account number: exactly as in the file (CSN002, 2221, 0394, 29, "Flowes home"). When another client here already has
+    // Account number: as in the file (CSN002, 2221, 0394, 29), spaces taken out. When another client here already has
     // it, this one is added as a further line on that account, tagged with its name, rather than given a different number.
     const phone = normPhone(row.phone);
-    const given = String(row.accountCode ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const given = String(row.accountCode ?? '').replace(/\s+/g, '').slice(0, 40);   // no spaces: "CSN 002" becomes CSN002
     let account = null;
     let lineLabel = null;
     if (given) {
