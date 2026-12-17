@@ -119,7 +119,15 @@ const MENU = [
     + '10. Internet is slow or keeps dropping\n'
     + '11. Check my account (home internet)\n'
     + '12. Contact details\n'
-    + '13. Talk to a person',
+    + '13. Talk to a person\n'
+    + '\nHome internet:\n'
+    + '14. Get home internet installed\n'
+    + '15. Report a fault\n'
+    + '16. Change or upgrade my package\n'
+    + '17. I am moving house\n'
+    + '18. I paid the wrong account / refund\n'
+    + '19. Change my Wi-Fi name or password\n'
+    + '20. Pause or cancel my service',
   "Or paste your M-Pesa message here and I'll look up your payment.",
 ];
 
@@ -195,7 +203,8 @@ async function reconnectThisPhone(chat) {
 }
 
 async function reconnectOption(chat, state, n) {
-  if (n === 13) return handOff(chat, state, 'asked for a person');
+  if (n === 13 || n === 0) return handOff(chat, state, 'asked for a person');
+  if (n >= 14) return homeOption(chat, state, n);
   if (n >= 8) {
     if (n === 8) await packagesHelp(chat);
     else if (n === 9) await payHelp(chat);
@@ -362,6 +371,196 @@ async function contactHelp(chat) {
   return say(chat, ...(lines.length ? lines : ["Type 'person' and our team will reply here."]));
 }
 
+/*
+ * Home-internet conversations. Several need one more answer from the customer (their area, a description of the fault, the reason they want
+ * to cancel): state.awaiting remembers which question is open, and converse() hands the next message here before anything else.
+ */
+async function homeOption(chat, state, n) {
+  const sms = await import('./sms.js');
+  const org = await sms.orgVars(chat.tenant_id).catch(() => ({}));
+  const portalLine = org.portal ? `Your customer portal: ${org.portal}` : null;
+  if (n === 14) {
+    if (chat.subscriber_id) return say(chat, "You already have home internet with us. For a second connection (another house or a business), tell me the area and I'll pass it to our sales team.").then(() => { state.awaiting = 'lead_area'; });
+    state.awaiting = 'lead_area';
+    return say(chat, 'Great! Which area, estate or building is it for? (For example: Kahawa West, Kamae road, next to the Shell station.)');
+  }
+  if (n === 15) {
+    if (!chat.subscriber_id) {
+      return say(chat, `To report a fault I need to know your account. Sign in to your customer portal${org.portal ? ` (${org.portal})` : ''} and open this chat from there, or type 'person' and give our team your account number.`);
+    }
+    const a = await accountSnapshot(chat.tenant_id, chat.subscriber_id);
+    if (a?.problem) return say(chat, outageLine(a.problem), "If it is still down after we say it is fixed, tell me and I'll open a ticket.");
+    if (a && ['expired', 'suspended', 'paused'].includes(a.status)) {
+      return say(chat, `Your service is ${a.status}, which is why it is not working. Pay and it reconnects within a minute or two (reply 9 for how to pay).`);
+    }
+    state.awaiting = 'fault';
+    return say(chat, 'Sorry about that. In a few words, what is wrong? (For example: no internet since morning, red light on the router, very slow at night.)');
+  }
+  if (n === 16) {
+    const lines = [];
+    if (chat.subscriber_id) {
+      const a = await accountSnapshot(chat.tenant_id, chat.subscriber_id);
+      if (a?.plan_title) lines.push(`You are on ${a.plan_title}.`);
+      lines.push(`To change package, open your customer portal${org.portal ? ` (${org.portal})` : ''} and tap "Change package". Our team approves it, and any difference for the days left is worked out for you.`);
+    } else {
+      lines.push(`Sign in to your customer portal${org.portal ? ` (${org.portal})` : ''} and tap "Change package", or type 'person'.`);
+    }
+    await say(chat, ...lines);
+    return packagesHelp(chat);
+  }
+  if (n === 17) {
+    state.awaiting = 'move_area';
+    return say(chat, "Moving is no problem. Where are you moving to (area or estate), and from when? I'll pass it to our team to check coverage and book the move.");
+  }
+  if (n === 18) {
+    state.awaiting = 'wrong_payment';
+    return say(chat, 'Please paste the M-Pesa message of that payment, and tell me which account or phone number it was meant for. I will pass it to our team to put right.');
+  }
+  if (n === 19) {
+    return say(chat,
+      chat.subscriber_id
+        ? `You can change your Wi-Fi name and password yourself: open your customer portal${org.portal ? ` (${org.portal})` : ''} and tap "Wi-Fi settings". Devices will need the new password afterwards.`
+        : 'If you have home internet with us, sign in to your customer portal and open "Wi-Fi settings" to change the Wi-Fi name and password.',
+      "Prefer that we do it for you? Type 'person'.");
+  }
+  if (n === 20) {
+    state.awaiting = 'cancel_reason';
+    return say(chat, "I'm sorry to hear that. May I ask why? (For example: travelling, moving, price, the service has been poor.) Our team will take it from there, and if you're only travelling we can pause instead of cancelling.");
+  }
+  return say(chat, ...[portalLine].filter(Boolean));
+}
+
+/** A new-connection request becomes a lead for the sales team (one per phone number a month, so a chat repeated is not two leads). */
+async function newLead(chat, state, area, phone) {
+  const l9 = last9(phone);
+  const { rows: [dup] } = await pool.query(
+    "select id from leads where tenant_id=$1 and right(regexp_replace(phone, '[^0-9]', '', 'g'), 9) = $2 and created_at > now() - interval '30 days' limit 1",
+    [chat.tenant_id, l9]).catch(() => ({ rows: [] }));
+  let leadId = dup?.id;
+  if (!leadId) {
+    const name = String(chat.display_name ?? '').trim() || 'Chat visitor';
+    const { rows: [l] } = await pool.query(
+      "insert into leads (tenant_id, name, phone, source, status, address) values ($1,$2,$3,'Live chat','new',$4) returning id",
+      [chat.tenant_id, name.slice(0, 80), `0${l9}`, area.slice(0, 200)]);
+    leadId = l.id;
+  }
+  await pool.query("insert into lead_notes (tenant_id, lead_id, author, body) values ($1,$2,'Assistant',$3)",
+    [chat.tenant_id, leadId, `From live chat: wants home internet at ${area}.`]).catch(() => {});
+  const { notifySales } = await import('./jobs.js');
+  await notifySales(chat.tenant_id, `New connection request from live chat: ${area} (${masked(phone)})`, { url: '/work', title: 'New lead from chat' }).catch(() => {});
+  state.awaiting = null;
+  return say(chat,
+    `Thank you! I've passed your request for ${area} to our sales team${dup ? ' (we already had your number, so it joins your earlier request)' : ''}. They will call you on ${masked(phone)} to check coverage and book the installation.`,
+    'Meanwhile, reply 8 to see our home packages and prices.');
+}
+
+/** The answer to an open question (state.awaiting). Returns true when it handled the message. */
+async function answerAwaiting(chat, state, text) {
+  const t = String(text ?? '').trim();
+  if (!state.awaiting || !t) return false;
+  const kind = state.awaiting;
+  if (kind === 'lead_area') {
+    state.leadArea = t.slice(0, 200);
+    const phone = chatPhone(chat) ?? readMpesa(t).phone;
+    if (phone) { await newLead(chat, state, state.leadArea, phone); return true; }
+    state.awaiting = 'lead_phone';
+    await say(chat, 'And which phone number should our team call?');
+    return true;
+  }
+  if (kind === 'lead_phone') {
+    const phone = readMpesa(t).phone;
+    if (!phone) { await say(chat, 'Please type a Kenyan phone number, for example 0712 345 678.'); return true; }
+    await newLead(chat, state, state.leadArea ?? 'the area given in chat', phone);
+    return true;
+  }
+  if (kind === 'fault') {
+    state.awaiting = null;
+    const subject = t.slice(0, 120);
+    const { rows: [tk] } = await pool.query(
+      `insert into tickets (tenant_id, number, subject, subscriber_id, priority, source)
+       values ($1, 'TK-' || substr(gen_random_uuid()::text,1,6), $2, $3, 'medium', 'chat') returning id, number`,
+      [chat.tenant_id, subject, chat.subscriber_id]);
+    await pool.query("insert into ticket_notes (tenant_id, ticket_id, author, body, internal) values ($1,$2,$3,$4,false)",
+      [chat.tenant_id, tk.id, chat.display_name || 'Customer', `Reported in live chat: ${t.slice(0, 1500)}`]);
+    await triageTicket(chat.tenant_id, tk.id, chat.subscriber_id, t).catch(() => {});
+    await say(chat,
+      `I've opened ticket ${tk.number} for you. Our support team has your account details and what you said, and will update you here or by phone.`,
+      'While you wait: switch your router off for 30 seconds and back on. If that fixes it, tell me and I will let the team know.');
+    return true;
+  }
+  if (kind === 'move_area') {
+    state.awaiting = null;
+    if (chat.subscriber_id) {
+      const { rows: [tk] } = await pool.query(
+        `insert into tickets (tenant_id, number, subject, subscriber_id, priority, source)
+         values ($1, 'TK-' || substr(gen_random_uuid()::text,1,6), $2, $3, 'medium', 'chat') returning id, number`,
+        [chat.tenant_id, 'Moving house: relocate the connection', chat.subscriber_id]);
+      await pool.query("insert into ticket_notes (tenant_id, ticket_id, author, body, internal) values ($1,$2,$3,$4,false)",
+        [chat.tenant_id, tk.id, chat.display_name || 'Customer', `Moving to: ${t.slice(0, 1500)}`]);
+      await say(chat, `Thanks. I've opened request ${tk.number} for your move. Our team will check coverage at the new place and call you to book a date.`);
+      return true;
+    }
+    await handOff(chat, state, `moving house: ${t.slice(0, 200)}`);
+    return true;
+  }
+  if (kind === 'wrong_payment') {
+    state.awaiting = null;
+    const m = readMpesa(t);
+    await handOff(chat, state, `wrong account / refund${m.codes[0] ? ` (M-Pesa ${m.codes[0]}${m.amount != null ? `, KES ${m.amount}` : ''})` : ''}: ${t.slice(0, 240)}`);
+    return true;
+  }
+  if (kind === 'cancel_reason') {
+    state.awaiting = null;
+    const travelling = /\b(travel|travelling|traveling|away|holiday|safari|upcountry|shags)\b/i.test(t);
+    if (travelling) await say(chat, 'If you are only away for a while, we can pause your service so you are not paying while you are gone.');
+    await handOff(chat, state, `wants to ${travelling ? 'pause' : 'cancel'} the service: ${t.slice(0, 240)}`);
+    return true;
+  }
+  state.awaiting = null;
+  return false;
+}
+
+const GREETING = /^\s*(hi|hello|hey|habari|mambo|niaje|sasa|good (morning|afternoon|evening))[\s!.,]*$/i;
+const THANKS = /\b(thanks|thank you|thank u|thx|asante|shukran)\b/i;
+const ABOUT_NEW = /\b(install|installation|new connection|connect my (home|house|office)|home internet|fib(re|er) to|wifi for my (home|house|office)|unganishwa)\b/i;
+const ABOUT_FAULT = /\b(report|red light|los light|fault|cable cut|no signal|router (is )?off)\b/i;
+const ABOUT_CHANGE_PLAN = /\b(upgrade|downgrade|change (my )?(package|plan|bundle)|faster package|higher speed|more speed)\b/i;
+const ABOUT_MOVE = /\b(moving|move (house|to)|relocat\w*|shifting|hamia)\b/i;
+const ABOUT_WRONG_PAY = /\b(wrong (account|number|till|paybill)|refund|reverse|reversal|nimekosea|paid twice|double payment)\b/i;
+const ABOUT_WIFI_PASS = /\b(wi-?fi password|change (the |my )?password|wi-?fi name|ssid|forgot (the |my )?wi-?fi)\b/i;
+const ABOUT_CANCEL = /\b(cancel|terminate|disconnect my|stop my (service|internet)|pause|suspend my|close my account)\b/i;
+const ABOUT_RECEIPT = /\b(receipt|invoice|statement|kra|etr)\b/i;
+const ABOUT_HOURS = /\b(open|opening|working hours|office hours|what time|saa ngapi|weekend|sunday)\b/i;
+const ABOUT_DEVICES = /\b(how many devices|how many phones|share (the|my) (bundle|code)|more than one (phone|device))\b/i;
+
+/** Short answers that need no question back. Returns true when it answered. */
+async function quickAnswer(chat, state, text) {
+  if (GREETING.test(text)) { await say(chat, "Hello! How can I help? Reply 'options' to see everything I can do, or just tell me what you need."); return true; }
+  if (THANKS.test(text) && text.length < 40) { await say(chat, "You're welcome! Anything else? Reply 'options' for the list, or 'person' for our team."); return true; }
+  if (ABOUT_RECEIPT.test(text)) {
+    const sms = await import('./sms.js');
+    const org = await sms.orgVars(chat.tenant_id).catch(() => ({}));
+    await say(chat, `Your payments and invoices are in your customer portal${org.portal ? ` (${org.portal})` : ''}, under Payments and Invoices, where you can download them. For a KRA receipt or anything else, type 'person'.`);
+    return true;
+  }
+  if (ABOUT_HOURS.test(text)) {
+    const sms = await import('./sms.js');
+    const org = await sms.orgVars(chat.tenant_id).catch(() => ({}));
+    await say(chat, `I'm here any time. Our team replies here during working hours${org.supportPhone ? `, and you can call ${org.supportPhone}` : ''}.`);
+    return true;
+  }
+  if (ABOUT_DEVICES.test(text)) {
+    const { rows } = await pool.query(
+      "select title, devices from plans where tenant_id=$1 and service='hotspot' and active and coalesce(visible, true) order by price limit 10", [chat.tenant_id]).catch(() => ({ rows: [] }));
+    const multi = rows.filter((p) => Number(p.devices) > 1);
+    await say(chat, multi.length
+      ? `These packages can be used on more than one device at once: ${multi.map((p) => `${p.title} (${p.devices} devices)`).join(', ')}. The others are for one device; a TV or console can share your bundle from "Add TV / console" on the login page.`
+      : 'Each package is for one device. A TV or console can share your bundle from "Add TV / console" on the login page.');
+    return true;
+  }
+  return false;
+}
+
 const ABOUT_PRICES = /\b(price|prices|package|packages|bundle|bundles|cost|costs|how much|rates|bei|plans?)\b/i;
 const ABOUT_HOW_TO_PAY = /\b(how (do|can|to) (i )?pay|paybill|pay bill|till number|business number|lipa)\b/i;
 const ABOUT_SLOW = /\b(slow|slowly|dropping|drops|keeps disconnecting|buffering|lag|lagging|weak signal|poor signal)\b/i;
@@ -369,8 +568,21 @@ const ABOUT_CONTACT = /\b(contact|phone number|whatsapp|email|office|location|wh
 
 async function converse(chat, state, text) {
   const m = readMpesa(text);
-  const pick = /^\s*(1[0-3]|[1-9])[.)]?\s*$/.exec(text);
-  if (pick) return reconnectOption(chat, state, Number(pick[1]));
+  const pick = /^\s*(1[0-9]|20|[0-9])[.)]?\s*$/.exec(text);
+  if (pick) { state.awaiting = null; return reconnectOption(chat, state, Number(pick[1])); }
+  // A pasted M-Pesa message is the expected answer to the wrong-payment question; to any other open question it is a payment to look up.
+  if (state.awaiting && !WANTS_PERSON.test(text) && !WANTS_MENU.test(text) && (!m.codes.length || state.awaiting === 'wrong_payment') && await answerAwaiting(chat, state, text)) return;
+  state.awaiting = null;
+  if (!m.codes.length && await quickAnswer(chat, state, text)) return;
+  if (!m.codes.length && !WANTS_PERSON.test(text)) {
+    if (ABOUT_WRONG_PAY.test(text)) return reconnectOption(chat, state, 18);
+    if (ABOUT_CANCEL.test(text)) return reconnectOption(chat, state, 20);
+    if (ABOUT_MOVE.test(text)) return reconnectOption(chat, state, 17);
+    if (ABOUT_WIFI_PASS.test(text)) return reconnectOption(chat, state, 19);
+    if (ABOUT_CHANGE_PLAN.test(text)) return reconnectOption(chat, state, 16);
+    if (ABOUT_NEW.test(text) && !chat.subscriber_id) return reconnectOption(chat, state, 14);
+    if (ABOUT_FAULT.test(text) && chat.subscriber_id) return reconnectOption(chat, state, 15);
+  }
   if (WANTS_MENU.test(text) && !m.codes.length) return say(chat, ...MENU);
   if (!m.codes.length && chat.subscriber_id && (ABOUT_ACCOUNT.test(text) || ABOUT_CONNECTING.test(text)) && await accountHelp(chat, state)) return;
   if (!m.codes.length && ABOUT_CONNECTING.test(text)) {
