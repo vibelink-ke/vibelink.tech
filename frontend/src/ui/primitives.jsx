@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { color, font, radius, toneFor } from '../theme/tokens';
 import { useTable, TableToolbar, TableFooter, SelectionHint } from './paging';
+import SecretInput from './SecretInput';
 
 /* ── layout ───────────────────────────────────────────────── */
 
@@ -316,7 +317,11 @@ const controlStyle = {
   boxSizing: 'border-box',
 };
 
-export const Input = ({ style, ...rest }) => <input style={{ ...controlStyle, ...style }} {...rest} />;
+// A password box gets show/hide and copy buttons, everywhere it is used.
+export const Input = ({ style, type, ...rest }) =>
+  type === 'password'
+    ? <SecretInput style={{ ...controlStyle, ...style }} {...rest} />
+    : <input type={type} style={{ ...controlStyle, ...style }} {...rest} />;
 
 export const Textarea = ({ style, ...rest }) => (
   <textarea style={{ ...controlStyle, resize: 'vertical', minHeight: 84, ...style }} {...rest} />

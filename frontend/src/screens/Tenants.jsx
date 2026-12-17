@@ -167,6 +167,12 @@ export default function Tenants() {
   const openGwForm = (gw) => {
     setGwForm(gw ?? { name: '', provider: 'hostpinnacle', pricePerCredit: '2', isDefault: gateways.length === 0 });
     setGwCreds({});
+    // Saved keys come back into the boxes, masked, with show and copy.
+    if (gw?.id) {
+      api.platformSmsGatewayCredentials(gw.id)
+        .then(({ credentials }) => setGwCreds((c) => ({ ...credentials, ...c })))
+        .catch(() => {});
+    }
   };
 
   const saveGwForm = async () => {
@@ -580,7 +586,7 @@ export default function Tenants() {
               <Field
                 key={f.key}
                 label={f.required ? f.label : `${f.label} (optional)`}
-                hint={gwForm.credentialKeys?.includes(f.key) ? 'Saved — leave blank to keep it' : undefined}
+                hint={gwForm.credentialKeys?.includes(f.key) ? 'Saved' : undefined}
               >
                 <Input
                   type={f.secret ? 'password' : 'text'}

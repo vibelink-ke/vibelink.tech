@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import SecretInput from '../ui/SecretInput';
 import Footer from '../app/Footer';
 import { font, cur } from '../theme/tokens';
 import { downloadInvoice } from '../lib/export';
@@ -663,9 +664,8 @@ export default function CustomerPortal() {
               placeholder="Account number"
               aria-label="Account number"
             />
-            <input
+            <SecretInput copy={false}
               style={input}
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               inputMode="numeric"
@@ -1155,13 +1155,13 @@ export default function CustomerPortal() {
             <button style={button(false)} onClick={() => setPwOpen(true)}>Change password</button>
           ) : (
             <form onSubmit={changePassword} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <input
-                style={input} type="password" value={currentPw}
+              <SecretInput copy={false}
+                style={input} value={currentPw}
                 onChange={(e) => setCurrentPw(e.target.value)}
                 inputMode="numeric" placeholder="Current password" aria-label="Current password"
               />
-              <input
-                style={input} type="password" value={newPw}
+              <SecretInput
+                style={input} value={newPw}
                 onChange={(e) => setNewPw(e.target.value)}
                 inputMode="numeric" placeholder="New password (6-12 digits)" aria-label="New password"
               />

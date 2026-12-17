@@ -407,7 +407,6 @@ export default function Routers() {
   const [adminPrompt, setAdminPrompt] = useState(null);   // first-run credentials
   const [plan, setPlan] = useState(null);                 // ports read back, awaiting choices
   const [result, setResult] = useState(null);             // outcome of the last push
-  const [showSecret, setShowSecret] = useState(false);
   const [detecting, setDetecting] = useState(null);        // router id currently being auto-detected
   // Asked before minting: RouterOS 6 and 7 need different cipher names. The
   // address is filled in from the deployment rather than typed.
@@ -3226,23 +3225,10 @@ Revoke anyway?`
                   autoComplete="off"
                   // Masked by default: this screen gets opened in front of other
                   // people, and the secret is only ever needed for manual setup.
-                  type={showSecret ? 'text' : 'password'}
+                  type="password"
                   style={{ fontFamily: font.mono, fontSize: 12 }}
                   onChange={(e) => setEdit((s) => ({ ...s, secret: e.target.value }))}
                 />
-                <Button onClick={() => setShowSecret((v) => !v)}>{showSecret ? 'Hide' : 'Show'}</Button>
-                <Button
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(edit.secret);
-                      store.toast('Secret copied');
-                    } catch {
-                      store.toast('Copy failed — select the text and copy manually');
-                    }
-                  }}
-                >
-                  Copy
-                </Button>
               </div>
             </Field>
             <span style={{ gridColumn: '1 / -1', fontSize: 12, color: color.muted }}>

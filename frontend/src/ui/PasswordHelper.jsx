@@ -13,7 +13,8 @@ const GOOD = '#0f7a5f';
  * onSuggest(password) should set every password field on the form (the
  * confirm box too), so the two cannot disagree.
  */
-export default function PasswordHelper({ value, onSuggest }) {
+// `inline` lays the rules out in a row (wide forms) instead of a list.
+export default function PasswordHelper({ value, onSuggest, inline = false }) {
   const [suggested, setSuggested] = useState('');
   const [copied, setCopied] = useState(false);
   const { rules } = checkPassword(value);
@@ -39,7 +40,7 @@ export default function PasswordHelper({ value, onSuggest }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 3 }}>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0, ...(inline ? { display: 'flex', flexWrap: 'wrap', gap: '4px 16px' } : { display: 'grid', gap: 3 }) }}>
         {rules.map((r) => (
           <li key={r.key} style={{ fontSize: 12, color: r.ok ? GOOD : color.muted, display: 'flex', gap: 6 }}>
             <span aria-hidden style={{ width: 12 }}>{r.ok ? '✓' : '○'}</span>

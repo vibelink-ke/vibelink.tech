@@ -258,7 +258,7 @@ export default function Gateways({ platform = false }) {
   }, []);
 
   const openNew = (provider) => setForm(blankFor(provider));
-  const openEdit = (g) =>
+  const openEdit = (g) => {
     setForm({
       id: g.id,
       provider: g.provider,
@@ -269,6 +269,9 @@ export default function Gateways({ platform = false }) {
       enabledPppoe: g.enabled_pppoe,
       enabledHotspot: g.enabled_hotspot,
     });
+    // Saved keys come straight back into the boxes (masked, with show and copy).
+    reveal(g.id, true);
+  };
 
   /**
    * Pull the stored values into the open form.
@@ -278,14 +281,17 @@ export default function Gateways({ platform = false }) {
    * rather than with every page load.
    */
   const [revealing, setRevealing] = useState(false);
-  const reveal = async () => {
+  const reveal = async (id, quiet = false) => {
     setRevealing(true);
     try {
-      const { credentials } = await api.gatewayCredentials(form.id);
-      setForm((f) => ({ ...f, credentials: { ...f.credentials, ...credentials } }));
-      store.toast('Saved values loaded into the form');
+      const { credentials } = await api.gatewayCredentials(id);
+      // Only into the form it was read for, and never over something typed since.
+      setForm((f) => (f && f.id === id
+        ? { ...f, credentials: { ...credentials, ...Object.fromEntries(Object.entries(f.credentials ?? {}).filter(([, v]) => String(v ?? '') !== '')) } }
+        : f));
+      if (!quiet) store.toast('Saved values loaded into the form');
     } catch (e) {
-      store.toast(`Could not read them: ${e.message}`);
+      store.toast(`Could not read the saved values: ${e.message}`);
     } finally {
       setRevealing(false);
     }
@@ -459,7 +465,7 @@ export default function Gateways({ platform = false }) {
         }}
       >
         Credentials are stored against this tenant and used to charge real customers.
-        Secrets are write-only — once saved they are never sent back to the browser.
+        Saved keys are only shown to staff who may edit payment gateways. Click the eye to view one and the copy button to copy it.
       </div>
 
       {store.isPlatformOwner && (
@@ -737,8 +743,8 @@ export default function Gateways({ platform = false }) {
         footer={
           <>
             {form?.id && (
-              <Button onClick={reveal} disabled={revealing}>
-                {revealing ? 'Reading…' : 'Show saved values'}
+              <Button onClick={() => reveal(form.id)} disabled={revealing}>
+                {revealing ? 'Reading…' : 'Reload saved values'}
               </Button>
             )}
             <Button onClick={() => setForm(null)}>Cancel</Button>
@@ -807,7 +813,7 @@ export default function Gateways({ platform = false }) {
                   key={fld.key}
                   label={fld.label}
                   span={2}
-                  hint={form.id ? (stored ? 'Saved — leave blank to keep it' : 'Not set yet') : undefined}
+                  hint={form.id ? (stored ? 'Saved' : 'Not set yet') : undefined}
                 >
                   <Input
                     type={fld.secret ? 'password' : 'text'}

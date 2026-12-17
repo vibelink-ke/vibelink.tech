@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import SecretInput from '../ui/SecretInput';
 import { color, font } from '../theme/tokens';
 import { api } from '../api/client';
 import PasswordHelper from '../ui/PasswordHelper';
@@ -98,8 +99,7 @@ export default function ResetPassword() {
             <span style={{ fontSize: 17, fontWeight: 600 }}>Set a new password</span>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12.5, fontWeight: 600, color: '#4a524c' }}>New password</span>
-              <input
-                type="password"
+              <SecretInput
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setError(''); }}
                 onKeyDown={onKey}
@@ -114,8 +114,7 @@ export default function ResetPassword() {
             />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12.5, fontWeight: 600, color: '#4a524c' }}>Confirm password</span>
-              <input
-                type="password"
+              <SecretInput
                 value={password2}
                 onChange={(e) => { setPassword2(e.target.value); setError(''); }}
                 onKeyDown={onKey}

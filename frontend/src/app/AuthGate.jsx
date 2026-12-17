@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import SecretInput from '../ui/SecretInput';
 import Footer from './Footer';
 import { passkeySupported, passkeyOnThisDevice, signInWithPasskey } from '../lib/passkey';
 import { color, font } from '../theme/tokens';
@@ -41,6 +42,27 @@ function Field({ children, hint, text, span }) {
       <span style={label}>{text}</span>
       {children}
       {hint && <span style={{ fontSize: 11.5, color: color.muted }}>{hint}</span>}
+    </div>
+  );
+}
+
+/** A small heading that splits the signup form into parts. */
+function Section({ children, first }) {
+  return (
+    <div
+      style={{
+        gridColumn: '1 / -1',
+        fontSize: 11,
+        fontWeight: 700,
+        letterSpacing: '.08em',
+        textTransform: 'uppercase',
+        color: color.muted,
+        borderTop: first ? 'none' : `1px solid ${color.line}`,
+        paddingTop: first ? 0 : 14,
+        marginTop: first ? 0 : 4,
+      }}
+    >
+      {children}
     </div>
   );
 }
@@ -403,12 +425,12 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
             background: '#fff',
             border: `1px solid ${color.line}`,
             borderRadius: 14,
-            padding: '18px 22px',
+            padding: mode === 'signup' ? '22px 26px' : '18px 22px',
             display: 'flex',
             flexDirection: 'column',
             gap: 12,
             boxSizing: 'border-box',
-            maxHeight: 'calc(100vh - 122px)',
+            maxHeight: mode === 'signup' ? 'none' : 'calc(100vh - 122px)',
             minHeight: 0,
           }}
         >
@@ -470,8 +492,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                 />
               </Field>
               <Field text="Password">
-                <input
-                  type="password"
+                <SecretInput copy={false}
                   value={f.password}
                   onChange={set('password')}
                   onKeyDown={onKey}
@@ -509,11 +530,11 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                       inputMode="numeric" autoComplete="one-time-code" placeholder="123456" style={input} />
                   </Field>
                   <Field text="New password">
-                    <input type="password" value={reset.password} onChange={(e) => { setReset((x) => ({ ...x, password: e.target.value })); setError(''); }}
+                    <SecretInput value={reset.password} onChange={(e) => { setReset((x) => ({ ...x, password: e.target.value })); setError(''); }}
                       autoComplete="new-password" placeholder="8+ characters, upper & lower case, number, symbol" style={input} />
                   </Field>
                   <Field text="Confirm new password">
-                    <input type="password" value={reset.password2} onChange={(e) => { setReset((x) => ({ ...x, password2: e.target.value })); setError(''); }}
+                    <SecretInput value={reset.password2} onChange={(e) => { setReset((x) => ({ ...x, password2: e.target.value })); setError(''); }}
                       autoComplete="new-password" placeholder="Repeat it" style={input} />
                   </Field>
                   <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -570,21 +591,19 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0, flex: 1 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: '0 0 auto' }}>
-                <span style={{ fontSize: 17, fontWeight: 600, letterSpacing: '-.01em' }}>Create your ISP account</span>
+                <span style={{ fontSize: 19, fontWeight: 650, letterSpacing: '-.015em' }}>Create your ISP account</span>
+                <span style={{ fontSize: 12.5, color: color.muted }}>Your own billing portal, set up in under a minute.</span>
               </div>
 
-              {/* Only this grid scrolls, so the terms line and submit button stay put. */}
+              {/* Two columns where there is room, one on a phone. */}
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '10px 14px',
-                  overflowY: 'auto',
-                  minHeight: 0,
-                  flex: '1 1 auto',
-                  paddingRight: 2,
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                  gap: '12px 16px',
                 }}
               >
+                <Section first>Your business</Section>
                 <Field text="ISP / company name" span>
                   <input value={f.company} onChange={set('company')} placeholder="e.g. Skyline Networks" style={input} />
                 </Field>
@@ -623,6 +642,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                   </div>
                 </Field>
 
+                <Section>About you</Section>
                 <Field text="Full name">
                   <input value={f.name} onChange={set('name')} placeholder="Your name" style={input} />
                 </Field>
@@ -656,25 +676,19 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                   />
                 </Field>
 
+                <Section>Password</Section>
                 <Field text="Password">
-                  <input
-                    type="password"
+                  <SecretInput
                     value={f.password}
                     onChange={set('password')}
-                    placeholder="8+ characters, upper & lower case, number, symbol"
+                    placeholder="At least 8 characters"
                     autoComplete="new-password"
                     style={input}
                   />
                 </Field>
 
-                <PasswordHelper
-                  value={f.password}
-                  onSuggest={(p) => setF((s) => ({ ...s, password: p, password2: p }))}
-                />
-
                 <Field text="Confirm password">
-                  <input
-                    type="password"
+                  <SecretInput
                     value={f.password2}
                     onChange={set('password2')}
                     onKeyDown={onKey}
@@ -683,6 +697,14 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                     style={input}
                   />
                 </Field>
+
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <PasswordHelper
+                    inline
+                    value={f.password}
+                    onSuggest={(p) => setF((s) => ({ ...s, password: p, password2: p }))}
+                  />
+                </div>
               </div>
 
               {error && (

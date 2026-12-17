@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import SecretInput from '../ui/SecretInput';
 import QRCode from 'qrcode';
 import { passkeySupported, enablePasskey, forgetPasskeyFlag } from '../lib/passkey';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -436,6 +437,27 @@ export default function Settings() {
   const waConfig = configured.find((g) => g.provider === 'twilio_whatsapp');
   const [waCreds, setWaCreds] = useState({});
   const [waBusy, setWaBusy] = useState(false);
+
+  // Saved keys come back into the boxes (masked, with show and copy) whenever a
+  // configured gateway is on screen — also after saving, when the list reloads.
+  const savedKeyList = savedKeys.join(',');
+  useEffect(() => {
+    if (!savedKeyList || provider === 'platform_default') return undefined;
+    let live = true;
+    api.smsGatewayCredentials(provider)
+      .then(({ credentials }) => { if (live) setCreds((c) => ({ ...credentials, ...Object.fromEntries(Object.entries(c).filter(([, v]) => String(v ?? '') !== '')) })); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [provider, savedKeyList, gw]);
+  const waKeyList = (waConfig?.credentialKeys ?? []).join(',');
+  useEffect(() => {
+    if (!waKeyList) return undefined;
+    let live = true;
+    api.smsGatewayCredentials('twilio_whatsapp')
+      .then(({ credentials }) => { if (live) setWaCreds((c) => ({ ...credentials, ...Object.fromEntries(Object.entries(c).filter(([, v]) => String(v ?? '') !== '')) })); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [waKeyList, gw]);
   const setWa = (k) => (e) => setWaCreds((s) => ({ ...s, [k]: e.target.value }));
 
   const setO = (k) => (e) => setOrg((s) => ({ ...s, [k]: e.target.value }));
@@ -838,7 +860,7 @@ export default function Settings() {
                     <Field
                       key={f.key}
                       label={f.required ? f.label : `${f.label} (optional)`}
-                      hint={savedKeys.includes(f.key) ? 'Saved — leave blank to keep it' : undefined}
+                      hint={savedKeys.includes(f.key) ? 'Saved' : undefined}
                     >
                       <Input
                         type={f.secret ? 'password' : 'text'}
@@ -1006,7 +1028,7 @@ export default function Settings() {
               <Field
                 key={f.key}
                 label={f.required ? f.label : `${f.label} (optional)`}
-                hint={waConfig?.credentialKeys?.includes(f.key) ? 'Saved — leave blank to keep it' : undefined}
+                hint={waConfig?.credentialKeys?.includes(f.key) ? 'Saved' : undefined}
               >
                 <Input
                   type={f.secret ? 'password' : 'text'}
@@ -1285,7 +1307,7 @@ function AuthenticatorCard({ store }) {
         {off && (
           <>
             <span style={{ fontSize: 13 }}>Confirm it is you: your password and a current code (or a backup code).</span>
-            <input type="password" value={off.password} onChange={(e) => setOff({ ...off, password: e.target.value })} placeholder="Password" style={box} autoComplete="current-password" />
+            <SecretInput copy={false} value={off.password} onChange={(e) => setOff({ ...off, password: e.target.value })} placeholder="Password" style={box} autoComplete="current-password" />
             <input value={off.code} onChange={(e) => setOff({ ...off, code: e.target.value })} placeholder="Code" style={box} autoComplete="one-time-code" />
             <div style={{ display: 'flex', gap: 8 }}>
               <Button variant="primary" onClick={submitOff} disabled={busy || !off.password || !off.code}>{off.mode === 'off' ? 'Turn off' : 'Make new codes'}</Button>

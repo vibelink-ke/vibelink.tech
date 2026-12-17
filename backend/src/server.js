@@ -4762,6 +4762,17 @@ app.put('/api/sms/gateways/:provider', requirePermission('settings.edit'), wrap(
   res.json({ ok: true, complete: missing.length === 0, missing });
 }));
 
+/**
+ * The stored keys for one SMS/WhatsApp gateway, so the settings form can show
+ * them (masked, with show and copy). Same permission as saving them.
+ */
+app.get('/api/sms/gateways/:provider/credentials', requirePermission('settings.edit'), wrap(async (req, res) => {
+  const { rows: [g] } = await pool.query(
+    'select credentials from tenant_sms_config where tenant_id=$1 and provider=$2',
+    [req.tenant.id, req.params.provider]);
+  res.json({ credentials: g?.credentials ?? {} });
+}));
+
 app.delete('/api/sms/gateways/:provider', requirePermission('settings.edit'), wrap(async (req, res) => {
   await pool.query('delete from tenant_sms_config where tenant_id=$1 and provider=$2',
     [req.tenant.id, req.params.provider]);
@@ -16404,6 +16415,14 @@ app.post('/api/platform/sms-gateways', superAdminOnly, wrap(async (req, res) => 
      values ($1, $2, $3, coalesce($4::numeric, 2), $5) returning id`,
     [name.trim(), provider, credentials, pricePerCredit != null ? Number(pricePerCredit) : null, makeDefault]);
   res.json({ ok: true, id: row.id });
+}));
+
+/** A platform SMS gateway's stored keys, for the edit form. Platform owner only. */
+app.get('/api/platform/sms-gateways/:id/credentials', superAdminOnly, wrap(async (req, res) => {
+  const { rows: [g] } = await pool.query(
+    'select credentials from platform_sms_gateways where id=$1', [req.params.id]);
+  if (!g) return res.status(404).json({ error: 'not found' });
+  res.json({ credentials: g.credentials ?? {} });
 }));
 
 app.put('/api/platform/sms-gateways/:id', superAdminOnly, wrap(async (req, res) => {

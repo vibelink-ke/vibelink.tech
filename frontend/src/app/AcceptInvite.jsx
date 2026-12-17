@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import SecretInput from '../ui/SecretInput';
 import { color, font } from '../theme/tokens';
 import { api } from '../api/client';
 import PasswordHelper from '../ui/PasswordHelper';
@@ -127,8 +128,7 @@ export default function AcceptInvite() {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12.5, fontWeight: 600, color: '#4a524c' }}>Password</span>
-              <input
-                type="password"
+              <SecretInput
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setError(''); }}
                 onKeyDown={onKey}
@@ -143,8 +143,7 @@ export default function AcceptInvite() {
             />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12.5, fontWeight: 600, color: '#4a524c' }}>Confirm password</span>
-              <input
-                type="password"
+              <SecretInput
                 value={password2}
                 onChange={(e) => { setPassword2(e.target.value); setError(''); }}
                 onKeyDown={onKey}

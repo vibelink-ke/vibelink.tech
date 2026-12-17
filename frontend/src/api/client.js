@@ -276,6 +276,7 @@ export const api = {
 
   // ── SMS ──
   smsGateways: () => get('/api/sms/gateways'),
+  smsGatewayCredentials: (provider) => get(`/api/sms/gateways/${provider}/credentials`),
   saveSmsGateway: (provider, cfg) => put(`/api/sms/gateways/${provider}`, cfg),
   vapidPublicKey: () => get('/api/push/vapid-public-key'),
   pushSubscribe: (subscription) => post('/api/push/subscribe', { subscription }),
@@ -675,6 +676,7 @@ export const api = {
   platformHealth: () => get('/api/platform/health'),
   restartApi: () => post('/api/platform/restart', {}),
   platformSmsGateways: () => get('/api/platform/sms-gateways'),
+  platformSmsGatewayCredentials: (id) => get(`/api/platform/sms-gateways/${id}/credentials`),
   createPlatformSmsGateway: (body) => post('/api/platform/sms-gateways', body),
   savePlatformSmsGateway: (id, body) => put(`/api/platform/sms-gateways/${id}`, body),
   deletePlatformSmsGateway: (id) => del(`/api/platform/sms-gateways/${id}`),
