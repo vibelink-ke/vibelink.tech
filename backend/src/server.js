@@ -5181,6 +5181,13 @@ app.post('/api/leads/coverage', requirePermission('leads.edit'), wrap(async (req
   res.json({ saved: await saveLeadCoverage(pool, req.tenant.id, req.body?.results) });
 }));
 
+/** Contact log on leads and tickets (contact-log.js). Viewing follows leads.view / tickets.view; logging needs contacts.log too. */
+app.get('/api/contact-log/meta', wrap(async (req, res) => res.json((await import('./contact-log.js')).meta())));
+app.get('/api/contact-log', wrap(async (req, res) => res.json(await (await import('./contact-log.js')).listFor(req))));
+app.post('/api/contact-log', requirePermission('contacts.log'), wrap(async (req, res) => res.status(201).json(await (await import('./contact-log.js')).addEntry(req))));
+app.get('/api/follow-ups', wrap(async (req, res) => res.json(await (await import('./contact-log.js')).dueFollowUps(req))));
+app.get('/api/contact-log/report', wrap(async (req, res) => res.json(await (await import('./contact-log.js')).report(req))));
+
 app.get('/api/leads', requirePermission('leads.view'), async (req, res) => {
   const { rows } = await pool.query(
     `select l.*, r.name as referrer_name, r.staff_id as referrer_staff_id, st.name as assignee_name, cb.name as created_by_name,

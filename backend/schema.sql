@@ -4158,3 +4158,29 @@ create table if not exists chained_events (
   note       text
 );
 create index if not exists chained_events_device on chained_events (chained_id, at desc);
+
+-- Contact log (contact-log.js): every call, SMS, WhatsApp, visit or email with a lead or a ticket's customer: who, how, what came of it,
+-- what the customer said, and the next step with its date.
+create table if not exists contact_log (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants on delete cascade,
+  lead_id       uuid references leads on delete cascade,
+  ticket_id     uuid references tickets on delete cascade,
+  subscriber_id uuid references subscribers on delete set null,
+  staff_id      uuid references staff on delete set null,
+  staff_name    text,
+  channel       text not null default 'call',
+  direction     text not null default 'out' check (direction in ('in','out')),
+  outcome       text not null,
+  reached       boolean not null default false,
+  response      text,
+  sentiment     text check (sentiment in ('positive','neutral','negative')),
+  duration_min  integer,
+  next_action   text,
+  next_at       timestamptz,
+  at            timestamptz not null default now(),
+  check (lead_id is not null or ticket_id is not null)
+);
+create index if not exists contact_log_lead on contact_log (lead_id, at desc);
+create index if not exists contact_log_ticket on contact_log (ticket_id, at desc);
+create index if not exists contact_log_tenant_at on contact_log (tenant_id, at desc);

@@ -5,6 +5,7 @@ import { useStore } from '../state/store';
 import { api } from '../api/client';
 import { Badge, Bar, Button, Card, Drawer, Field, Grid, Input, KV, Modal, Screen, Select, Stat, Table, Tabs, Textarea } from '../ui/primitives';
 import BookVisit from './BookVisit';
+import { ContactLog, FollowUps } from './ContactLog';
 
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
 const STATUSES = ['open', 'in_progress', 'resolved'];
@@ -206,6 +207,8 @@ export default function Tickets() {
         <Stat label="High priority" value={stats.breaching} tone={stats.breaching ? color.rust : undefined} hint="at risk of breaching SLA" />
         <Stat label="Overdue" value={stats.overdue} tone={stats.overdue ? color.rust : undefined} hint="past their due date" />
       </Grid>
+
+      <FollowUps kind="ticket" onOpen={(r) => openDetail({ id: r.id })} />
 
       <Tabs
         value={filter}
@@ -431,6 +434,11 @@ export default function Tickets() {
                 )}
               </div>
             )}
+
+            <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: 12 }}>
+              <ContactLog ticketId={detail.id} phone={detail.subscriber_phone}
+                onLogged={async () => { try { const d = await api.ticket(detail.id); setDetail((x) => (x && x.id === d.id ? { ...x, ...d } : x)); } catch { /* the note shows on the next open */ } }} />
+            </div>
 
             <div style={{ borderTop: `1px solid ${color.line}`, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <span style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '.06em', color: color.muted }}>

@@ -550,7 +550,8 @@
       "Configuring a router now shows which step it is on and how long it has been running, and the dialog can be hidden while it carries on.",
       "Payment gateways: Test on an M-Pesa paybill now also checks that STK push is allowed with those keys, and says whether it is the app, the passkey or the shortcode when it is not.",
       "The live chat assistant now also helps with packages and prices, how to pay (with a signed-in customer's own account number), slow or dropping internet, checking a signed-in customer's account, and your contact details. Reply 'options' in a chat to see them.",
-      "Eight new hotspot login page designs with new layouts, not only new colours: Sunrise, Midnight, Safari, Neon, Minimal, Royal, Lagoon and Ember. They add a coloured header band, a 'Popular' bundle, rounded pill rows, a three-column grid, a frosted glass card, centred titles and big prices. Pick one under Hotspot → Portal design."
+      "Eight new hotspot login page designs with new layouts, not only new colours: Sunrise, Midnight, Safari, Neon, Minimal, Royal, Lagoon and Ember. They add a coloured header band, a 'Popular' bundle, rounded pill rows, a three-column grid, a frosted glass card, centred titles and big prices. Pick one under Hotspot → Portal design.",
+      "Contact log on leads and tickets: record each call, SMS, WhatsApp, visit or email with who made it, what came of it (no answer, interested, price concern, needs a visit, fixed…), what the customer said, their mood and the next step with a date. A Follow-ups list shows what is due and overdue, and a team report shows who contacted how many customers and how many were reached."
     ]
   }
 ]

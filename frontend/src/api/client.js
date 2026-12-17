@@ -343,6 +343,11 @@ export const api = {
   saveNetworkCalibration: (body) => post('/api/network/calibration', body),
   saveLeadCoverage: (results) => post('/api/leads/coverage', { results }),
   leadNotes: (id) => get(`/api/leads/${id}/notes`),
+  contactMeta: () => get('/api/contact-log/meta'),
+  contactLog: (q) => get(`/api/contact-log?${new URLSearchParams(q)}`),
+  addContact: (b) => post('/api/contact-log', b),
+  followUps: (scope = 'mine') => get(`/api/follow-ups?scope=${scope}`),
+  contactReport: (days = 30) => get(`/api/contact-log/report?days=${days}`),
   addLeadNote: (id, body) => post(`/api/leads/${id}/notes`, { body }),
 
   referrers: () => get('/api/referrers'),

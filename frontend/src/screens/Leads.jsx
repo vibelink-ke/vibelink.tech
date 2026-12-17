@@ -5,6 +5,7 @@ import { useStore } from '../state/store';
 import { api } from '../api/client';
 import { exportTable } from '../lib/export';
 import ExportMenu from '../ui/ExportMenu';
+import { ContactLog, ContactReport, FollowUps } from './ContactLog';
 import { Badge, Button, Card, Drawer, Field, Grid, Input, KV, Modal, Screen, Select, Stat, Table, Tabs, Textarea } from '../ui/primitives';
 
 const STAGES = ['new', 'contacted', 'won', 'lost'];
@@ -480,11 +481,19 @@ export default function Leads() {
         onChange={setTab}
         tabs={[
           { id: 'pipeline', label: 'Pipeline' },
+          { id: 'followups', label: 'Follow-ups' },
           { id: 'referrers', label: 'Referrers' },
           { id: 'insights', label: 'Insights' },
           { id: 'performance', label: 'Performance' },
         ]}
       />
+
+      {tab === 'followups' && (
+        <div style={{ display: 'grid', gap: 14 }}>
+          <FollowUps kind="lead" onOpen={(r) => { const l = leads.find((x) => x.id === r.id); if (l) { setTab('pipeline'); viewLead(l); } }} />
+          <ContactReport />
+        </div>
+      )}
 
       {tab === 'pipeline' && (
         <>
@@ -781,6 +790,8 @@ export default function Leads() {
                     </div>
                   )}
                 </div>
+
+                <ContactLog leadId={leadViewing.id} phone={leadViewing.phone} />
 
                 <div>
                   <p style={{ fontSize: 12.5, fontWeight: 600, color: color.muted, textTransform: 'uppercase', letterSpacing: '.04em', margin: '0 0 8px' }}>

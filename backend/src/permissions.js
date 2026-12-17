@@ -65,6 +65,9 @@ export const DEFAULT_PERMISSIONS = {
   'chaining.restart_port': { owner: true, cashier: false, technician: true, support: false, sales: false },
   // The chat assistant that answers visitors who paid and have no code: turning it on or off.
   'chatbot.manage':  { owner: true, cashier: false, technician: false, support: true,  sales: false },
+  // Contact log on leads and tickets: recording a call/SMS/visit and its outcome, and seeing everyone's follow-ups and the team report.
+  'contacts.log':      { owner: true, cashier: false, technician: true, support: true, sales: true },
+  'contacts.view_all': { owner: true, cashier: false, technician: false, support: true, sales: false },
   'links.manage':    { owner: true, cashier: false, technician: true,  support: false, sales: false },
   // SmartOLT: seeing the ONUs, and acting on them (reboot, enable/disable, authorise, connecting the account).
   'smartolt.view':   { owner: true, cashier: false, technician: true,  support: true,  sales: false },
@@ -317,6 +320,8 @@ export const PERMISSION_META = [
   { key: 'leads.create',   page: 'Leads', action: 'Create' },
   { key: 'leads.edit',     page: 'Leads', action: 'Edit' },
   { key: 'leads.delete',   page: 'Leads', action: 'Delete' },
+  { key: 'contacts.log', page: 'Leads & tickets', action: 'Log a contact (call, SMS, visit…) with its outcome and next step' },
+  { key: 'contacts.view_all', page: 'Leads & tickets', action: "See everyone's follow-ups and the team contact report" },
   { key: 'signup.manage',  page: 'Leads', action: 'Open online sign-up and set the installation fee' },
   { key: 'agreements.manage', page: 'Installations', action: 'Edit the service agreement wording' },
   { key: 'messaging.view',      page: 'Messaging', action: 'View history' },
