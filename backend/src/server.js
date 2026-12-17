@@ -13477,7 +13477,15 @@ app.post('/api/subscribers/:id/stk', requirePermission('payments.stk'), wrap(asy
     });
     res.json({ ok: true, phone: s.phone, amount, checkoutId });
   } catch (e) {
-    res.status(502).json({ error: e.response?.data?.errorMessage ?? e.message });
+    // Never an empty answer: a connection failure (an AggregateError with no message of its own) used to reach the screen as "502 on …".
+    const d = e.response?.data;
+    const msg = d?.errorMessage ?? d?.ResponseDescription ?? d?.error_message
+      ?? (e.message || [e.code, e.errors?.map((x) => x.code || x.message).filter(Boolean).join(', ')].filter(Boolean).join(': '))
+      ?? '';
+    console.error('stk to subscriber failed:', req.tenant.id, e.response?.status ?? '', e.code ?? '', msg, d ? JSON.stringify(d).slice(0, 300) : '');
+    res.status(e.status && e.status < 500 ? e.status : 502).json({
+      error: msg ? `M-Pesa said: ${msg}` : 'Could not reach M-Pesa (no answer from Safaricom). Try again in a minute.',
+    });
   }
 }));
 
