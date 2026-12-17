@@ -123,7 +123,12 @@ export async function stkPush(tenantId, { phone, amount, accountRef, description
   const d = dest ?? (till ? { type: 'till', number: till } : null);
   if (d && d.type !== 'till' && !String(d.account ?? '').trim()) throw new Error('The settlement account number is missing.');
   const partyB = d?.number || cfg.shortcode;
-  const { data } = await axios.post(`${BASE}/mpesa/stkpush/v1/processrequest`, {
+  // Every failed push is logged with what Safaricom said, so "the prompt never came" can be traced to its cause (wrong passkey, wrong
+  // shortcode type, app without M-Pesa Express, …). No secrets are logged.
+  const fail = (what) => console.warn(`daraja stk push failed: tenant=${tenantId} shortcode=${cfg.shortcode} partyB=${partyB} type=${d?.type ?? 'paybill'}${platformCollect ? ' platform-collect' : ''}: ${what}`);
+  let data;
+  try {
+  ({ data } = await axios.post(`${BASE}/mpesa/stkpush/v1/processrequest`, {
     BusinessShortCode: cfg.shortcode,
     Password: password, Timestamp: ts,
     TransactionType: d?.type === 'till' ? 'CustomerBuyGoodsOnline' : 'CustomerPayBillOnline',
@@ -140,7 +145,12 @@ export async function stkPush(tenantId, { phone, amount, accountRef, description
     // A settlement account is never cut short: a clipped bank account number would pay a different account.
     AccountReference: d && d.type !== 'till' ? String(d.account).trim().slice(0, 20) : String(accountRef ?? '').slice(0, 12),
     TransactionDesc: String(description ?? 'Internet').slice(0, 13),
-  }, { headers: { Authorization: `Bearer ${await token(cfg)}` } });
+  }, { headers: { Authorization: `Bearer ${await token(cfg)}` } }));
+  } catch (e) {
+    fail(`${e?.response?.status ?? ''} ${JSON.stringify(e?.response?.data ?? e.message).slice(0, 400)}`);
+    throw e;
+  }
+  if (!data?.CheckoutRequestID) fail(JSON.stringify(data ?? null).slice(0, 400));
   return data;   // CheckoutRequestID -> store in stk_requests
 }
 
