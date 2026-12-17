@@ -6,6 +6,11 @@
 set -e
 F="-f docker-compose.yml -f docker-compose.prod.yml"
 git pull --no-rebase
+# Keep the screen files of earlier deploys for two weeks. Each build names them
+# afresh, and a tab opened before this deploy still asks for the old names.
+mkdir -p .old-assets
+docker cp billing-web:/srv/assets/. .old-assets/ 2>/dev/null || true
+find .old-assets -type f ! -name .keep -mtime +14 -delete 2>/dev/null || true
 docker compose $F build api web
 before=$(docker inspect -f '{{.Id}}' billing-net 2>/dev/null || echo none)
 docker compose $F up -d net

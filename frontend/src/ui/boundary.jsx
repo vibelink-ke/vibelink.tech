@@ -13,6 +13,23 @@ import { color, font, radius } from '../theme/tokens';
  * The sidebar and topbar stay up, so the rest of the app is still usable, and
  * the message goes on screen where it can be read out or photographed.
  */
+const STALE = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS/i;
+export const isStale = (error) => STALE.test(String(error?.message ?? error ?? ''));
+
+/**
+ * Reload to pick up the new version — at most once a minute, so a real
+ * failure (offline, a broken build) shows its message instead of looping.
+ * Time-based rather than once per tab: a tab left open all day sees many deploys.
+ */
+export function reloadForUpdate() {
+  const KEY = 'vibelink_stale_reload_at';
+  const last = Number(sessionStorage.getItem(KEY) || 0);
+  if (Date.now() - last < 60000) return false;
+  sessionStorage.setItem(KEY, String(Date.now()));
+  window.location.reload();
+  return true;
+}
+
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -48,12 +65,7 @@ export default class ErrorBoundary extends React.Component {
     // open the console, and the message alone is what goes on screen.
     console.error('screen crashed', error, info?.componentStack);
 
-    const stale = /Failed to fetch dynamically imported module|error loading dynamically imported module/i
-      .test(String(error?.message ?? ''));
-    if (stale && !sessionStorage.getItem('vibelink_stale_reload')) {
-      sessionStorage.setItem('vibelink_stale_reload', '1');
-      window.location.reload();
-    }
+    if (isStale(error)) reloadForUpdate();
   }
 
   componentDidUpdate(prev) {
@@ -62,7 +74,6 @@ export default class ErrorBoundary extends React.Component {
     // chunk (the next deploy) gets its own automatic reload rather than being
     // silently left as a stuck error screen because this tab already spent
     // its one attempt on a previous, unrelated deploy.
-    if (!this.state.error) sessionStorage.removeItem('vibelink_stale_reload');
 
     // Navigating away must clear the error, or the boundary keeps showing the
     // old failure over a screen that would have rendered perfectly well.
@@ -88,12 +99,11 @@ export default class ErrorBoundary extends React.Component {
           alignItems: 'flex-start',
         }}
       >
-        <strong style={{ fontSize: 15 }}>This screen could not be drawn</strong>
+        <strong style={{ fontSize: 15 }}>{isStale(error) ? 'The app was updated' : 'This screen could not be drawn'}</strong>
         <p style={{ margin: 0, fontSize: 13.5, color: color.neutralInk, maxWidth: 620 }}>
-          Something in the data on this page is not the shape the screen expects.
-          The rest of the app still works — the menu on the left will take you
-          anywhere else. Sending this message to support identifies the fault
-          exactly.
+          {isStale(error)
+            ? 'A new version was installed while this page was open, or the connection dropped while loading it. Reload to continue; nothing you saved is lost.'
+            : 'Something in the data on this page is not the shape the screen expects. The rest of the app still works — the menu on the left will take you anywhere else. Sending this message to support identifies the fault exactly.'}
         </p>
         <code
           style={{

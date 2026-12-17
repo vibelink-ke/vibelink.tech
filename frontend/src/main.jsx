@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import CookieBanner from './ui/CookieBanner';
+import { reloadForUpdate } from './ui/boundary';
 import './theme/global.css';
 
 /**
@@ -15,6 +16,12 @@ const standalone = (() => {
   if (p.startsWith('/web/')) return () => import('./screens/WebClientPortal');
   return null;
 })();
+
+// A screen file from an older deploy failed to load: reload for the new version
+// (at most once a minute) instead of leaving a broken screen.
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadForUpdate()) event.preventDefault();
+});
 
 const root = createRoot(document.getElementById('root'));
 if (standalone) {

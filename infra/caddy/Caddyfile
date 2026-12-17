@@ -159,8 +159,16 @@
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 		@shell not path /assets/*
 		header @shell Cache-Control "no-cache"
-		try_files {path} /index.html
-		file_server
+		# A screen file that is not here gets a plain 404, never index.html: an HTML
+		# page served under a .js name (and cached as immutable) is what turned a
+		# stale tab into "Failed to fetch dynamically imported module".
+		handle /assets/* {
+			file_server
+		}
+		handle {
+			try_files {path} /index.html
+			file_server
+		}
 	}
 
 	log {

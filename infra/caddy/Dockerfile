@@ -14,5 +14,9 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM caddy:2-alpine
+# Screen files from earlier deploys (saved by scripts/deploy.sh), so a tab that
+# was open before this deploy can still load the screens it has not opened yet.
+# The new build goes on top.
+COPY .old-assets/ /srv/assets/
 COPY --from=build /src/dist /srv
 COPY infra/caddy/Caddyfile /etc/caddy/Caddyfile

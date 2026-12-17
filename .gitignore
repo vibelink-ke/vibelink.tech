@@ -40,3 +40,7 @@ frontend/public/version.json
 Thumbs.db
 .vscode/
 .dev-stack/
+
+# Screen files kept from earlier deploys (scripts/deploy.sh); only the folder is committed.
+.old-assets/*
+!.old-assets/.keep
