@@ -209,13 +209,31 @@ export async function registerC2B(tenantId) {
  * instead just because it happens to be the default.
  */
 export async function registerC2BForConfig(cfg) {
-  const { data } = await axios.post(`${BASE}/mpesa/c2b/v2/registerurl`, {
+  const body = {
     ShortCode: cfg.shortcode,
     ResponseType: 'Completed',
     ConfirmationURL: withSecret(`${process.env.BASE_URL}/webhooks/daraja/confirm`),
     ValidationURL: withSecret(`${process.env.BASE_URL}/webhooks/daraja/validate`)
-  }, { headers: { Authorization: `Bearer ${await token(cfg)}` } });
-  return data;
+  };
+  const headers = { Authorization: `Bearer ${await token(cfg)}` };
+  try {
+    return (await axios.post(`${BASE}/mpesa/c2b/v2/registerurl`, body, { headers })).data;
+  } catch (e) {
+    // v2 sometimes answers a bare HTTP 500 with no reason (an app without C2B v2). Then v1 is asked as well: it either works or at
+    // least says why, and both answers are reported.
+    const d = e?.response?.data;
+    if (!e?.response || d?.errorMessage || d?.ResponseDescription) throw e;
+    console.warn(`daraja register urls v2 for ${cfg.shortcode}: HTTP ${e.response.status} ${JSON.stringify(d ?? null).slice(0, 200)} (request ${e.response.headers?.['x-request-id'] ?? '-'}); trying v1`);
+    try {
+      return (await axios.post(`${BASE}/mpesa/c2b/v1/registerurl`, body, { headers })).data;
+    } catch (e1) {
+      const d1 = e1?.response?.data;
+      const why1 = d1?.errorMessage ?? d1?.ResponseDescription ?? (e1?.response ? `HTTP ${e1.response.status}` : e1?.code || e1?.message);
+      const err = new Error(`Safaricom refused both ways of registering ${cfg.shortcode}: C2B v2 answered HTTP ${e.response.status} with no reason, and C2B v1 said "${why1}"${d1?.requestId ? ` (request ${d1.requestId})` : ''}.`);
+      err.response = { status: e1?.response?.status ?? e.response.status, data: { errorMessage: err.message, v1: d1 ?? null } };
+      throw err;
+    }
+  }
 }
 
 /**
