@@ -549,7 +549,8 @@
       "Importing clients from a file now takes spaces out of PPPoE usernames and account numbers (JOHN DOE becomes JOHNDOE); the report says which ones changed so their routers can be updated.",
       "Configuring a router now shows which step it is on and how long it has been running, and the dialog can be hidden while it carries on.",
       "Payment gateways: Test on an M-Pesa paybill now also checks that STK push is allowed with those keys, and says whether it is the app, the passkey or the shortcode when it is not.",
-      "The live chat assistant now also helps with packages and prices, how to pay (with a signed-in customer's own account number), slow or dropping internet, checking a signed-in customer's account, and your contact details. Reply 'options' in a chat to see them."
+      "The live chat assistant now also helps with packages and prices, how to pay (with a signed-in customer's own account number), slow or dropping internet, checking a signed-in customer's account, and your contact details. Reply 'options' in a chat to see them.",
+      "Eight new hotspot login page designs with new layouts, not only new colours: Sunrise, Midnight, Safari, Neon, Minimal, Royal, Lagoon and Ember. They add a coloured header band, a 'Popular' bundle, rounded pill rows, a three-column grid, a frosted glass card, centred titles and big prices. Pick one under Hotspot → Portal design."
     ]
   }
 ]

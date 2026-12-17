@@ -15,24 +15,28 @@ function PortalPreview({ t, plans, banner }) {
         { id: 'c', title: '24 hours', price: 100, sub: '1 device' },
       ];
 
-  const Bundle = ({ p }) => (
+  const shown = demo.slice(0, t.isGrid ? 6 : 4);
+  const popular = t.isFeatured && shown.length >= 3 ? Math.floor((shown.length - 1) / 2) : -1;
+  const Bundle = ({ p, i }) => (
     <div
       style={{
         background: t.tile,
-        border: `1px solid ${t.line}`,
-        borderRadius: 10,
-        padding: '10px 12px',
+        border: `1px solid ${i === popular ? t.accent : t.line}`,
+        boxShadow: i === popular ? `inset 0 0 0 1px ${t.accent}` : undefined,
+        borderRadius: t.isPills ? 999 : 10,
+        padding: t.isPills ? '8px 14px' : '10px 12px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 8,
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+        {i === popular && <span style={{ fontSize: 8.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', padding: '1px 6px', borderRadius: 999, background: t.accent, color: t.bg.startsWith('#') ? t.bg : '#fff', marginBottom: 2 }}>Popular</span>}
         <span style={{ fontSize: 12.5, fontWeight: 600, color: t.text }}>{p.title}</span>
         <span style={{ fontSize: 10.5, color: t.muted }}>{p.sub ?? 'unlimited'}</span>
       </div>
-      <span style={{ fontFamily: font.mono, fontSize: 12.5, color: t.accent, fontWeight: 600 }}>
+      <span style={{ fontFamily: font.mono, fontSize: t.bigPrice ? 15 : 12.5, color: t.accent, fontWeight: t.bigPrice ? 800 : 600 }}>
         {cur()} {kes(p.price)}
       </span>
     </div>
@@ -53,15 +57,18 @@ function PortalPreview({ t, plans, banner }) {
         minHeight: 420,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <div style={{ width: 22, height: 22, borderRadius: 6, background: t.accent }} />
-        <span style={{ fontSize: 13, fontWeight: 700, color: t.text }}>
-          {banner.headline || 'Your WiFi'}
-        </span>
+      <div style={t.hasHero ? { margin: '-14px -14px 0', padding: '16px 14px 12px', background: t.accent, borderRadius: '17px 17px 0 0' }
+        : t.glass ? { background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.18)', borderRadius: 12, padding: 10 } : undefined}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: t.centered ? 'center' : undefined }}>
+          {!t.hasHero && <div style={{ width: 22, height: 22, borderRadius: 6, background: t.accent }} />}
+          <span style={{ fontSize: t.hasHero ? 15 : 13, fontWeight: 700, color: t.hasHero ? '#fff' : t.text }}>
+            {banner.headline || 'Your WiFi'}
+          </span>
+        </div>
+        <div style={{ fontSize: 11, color: t.hasHero ? 'rgba(255,255,255,.9)' : t.muted, textAlign: t.centered ? 'center' : undefined, marginTop: 4 }}>
+          {banner.subtext || 'Pick a bundle and pay with M-Pesa'}
+        </div>
       </div>
-      <span style={{ fontSize: 11, color: t.muted }}>
-        {banner.subtext || 'Pick a bundle and pay with M-Pesa'}
-      </span>
 
       {(t.hasBanner || banner.adText) && (
         <div
@@ -105,12 +112,12 @@ function PortalPreview({ t, plans, banner }) {
       <div
         style={
           t.isGrid
-            ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }
+            ? { display: 'grid', gridTemplateColumns: t.cols3 ? '1fr 1fr 1fr' : '1fr 1fr', gap: 7 }
             : { display: 'flex', flexDirection: 'column', gap: 7 }
         }
       >
-        {demo.slice(0, t.isGrid ? 6 : 4).map((p) => (
-          <Bundle key={p.id} p={p} />
+        {shown.map((p, i) => (
+          <Bundle key={p.id} p={p} i={i} />
         ))}
       </div>
 
@@ -189,7 +196,7 @@ export default function PortalDesign() {
     >
       <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 420px', display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-          <Card title="Templates" subtitle="Seventeen starting points, each tuned for a different buyer">
+          <Card title="Templates" subtitle={`${BASE_TEMPLATES.length} starting points, each tuned for a different buyer`}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
               {BASE_TEMPLATES.map((tpl) => {
                 const on = tpl.id === preview;

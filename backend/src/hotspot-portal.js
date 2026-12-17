@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 export const MARKER = 'vibelink-hotspot-login';
 // Bump when the page changes in a way a guest would miss on an old copy: Routers → Login pages shows which routers are behind.
-export const PAGE_VERSION = 15;
+export const PAGE_VERSION = 16;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -93,6 +93,24 @@ const TEMPLATES = {
   slate:     { bg: '#eef1f4', card: '#ffffff', ink: '#1c2733', accent: '#3b5875', radius: '10px' },
   forest:    { bg: 'linear-gradient(160deg,#08210f 0%,#123a1e 60%,#1d5a30 100%)', card: '#0f2d17', ink: '#eef7ee', accent: '#4ade80', radius: '16px', bigCta: true, banner: true },
   candy:     { bg: 'linear-gradient(135deg,#ff6ec4 0%,#7873f5 100%)', card: '#ffffff', ink: '#241436', accent: '#ff2d95', radius: '22px', grid: true, banner: true },
+  /*
+   * Layouts added on top of the colour schemes (frontend templates.js carries the same flags for the preview):
+   *   hero      the headline sits in a band of the accent colour across the top of the card
+   *   featured  the middle bundle is marked "Popular" and outlined
+   *   pills     bundles are rounded, fully bordered rows with space between them
+   *   cols3     bundles as a three-column grid (two on very narrow phones)
+   *   glass     a frosted, see-through card over a gradient background
+   *   centered  headline and titles centred
+   *   bigPrice  prices large and bold
+   */
+  sunrise:   { bg: 'linear-gradient(160deg,#fff5eb 0%,#ffe1c7 100%)', card: '#ffffff', ink: '#2b1a0e', accent: '#d9480f', radius: '18px', bigCta: true, hero: true, featured: true },
+  midnight:  { bg: 'linear-gradient(160deg,#0f0c29 0%,#302b63 55%,#24243e 100%)', card: '#1c1840', ink: '#f1efff', accent: '#a78bfa', radius: '20px', grid: true, glass: true, featured: true, bigPrice: true },
+  safari:    { bg: '#f6efe3', card: '#fffaf2', ink: '#2e2416', accent: '#9a5517', radius: '16px', pills: true, banner: true },
+  neon:      { bg: '#05070d', card: '#0b1020', ink: '#e6f1ff', accent: '#00e5a0', radius: '12px', grid: true, cols3: true, bigPrice: true },
+  minimal:   { bg: '#ffffff', card: '#ffffff', ink: '#111111', accent: '#111111', radius: '12px', centered: true, pills: true },
+  royal:     { bg: 'linear-gradient(160deg,#f3eefe 0%,#e6dcfb 100%)', card: '#ffffff', ink: '#21143d', accent: '#6d28d9', radius: '18px', grid: true, hero: true, featured: true },
+  lagoon:    { bg: 'linear-gradient(160deg,#0e7490 0%,#155e75 50%,#164e63 100%)', card: '#0f4c5c', ink: '#ecfeff', accent: '#5eead4', radius: '18px', glass: true, pills: true, bigCta: true },
+  ember:     { bg: '#1a0f0a', card: '#241510', ink: '#fff3ea', accent: '#ff7a45', radius: '14px', grid: true, hero: true, featured: true, bigPrice: true },
 };
 
 /**
@@ -266,10 +284,13 @@ function loginPageRaw({
   // a tappable "buy this now," which reads as more decisive than "how much
   // is this" is meant to be. Price sits still now; Buy is its own explicit
   // action next to it.
+  const popular = t.featured && orderedPlans.length >= 3 ? Math.floor((orderedPlans.length - 1) / 2) : -1;
   const planCards = orderedPlans.length
-    ? orderedPlans.map((p) => {
+    ? orderedPlans.map((p, i) => {
         const planId = esc(p.id ?? '');
         const title = esc(p.title);
+        const feat = i === popular ? ' featured' : '';
+        const badge = i === popular ? '<span class="badge">Popular</span>' : '';
         const meta = `${esc(duration(p.duration_min))} · ${esc(String(p.rate_down / 1000))} Mbps`;
         const price = esc(money(p.price));
         // bigCta: the whole row is the tap target (class="buy" straight on
@@ -279,8 +300,8 @@ function loginPageRaw({
         // tap" and "oversized tap targets" in these templates' descriptions.
         if (t.bigCta) {
           return `
-      <li class="plan bigcta buy" data-plan="${planId}" data-title="${title}">
-        <div class="plan-name">
+      <li class="plan bigcta buy${feat}" data-plan="${planId}" data-title="${title}">
+        <div class="plan-name">${badge}
           <strong>${title}</strong>
           <span class="meta">${meta}</span>
         </div>
@@ -289,8 +310,8 @@ function loginPageRaw({
       </li>`;
         }
         return `
-      <li class="plan">
-        <div class="plan-name">
+      <li class="plan${feat}">
+        <div class="plan-name">${badge}
           <strong>${title}</strong>
           <span class="meta">${meta}</span>
         </div>
@@ -303,7 +324,9 @@ function loginPageRaw({
 
   // grid: bundles as a two-column grid of self-contained tiles instead of a
   // vertical list of rows — soko and kijani's "6+ plans"/"brand-led" look.
-  const plansClass = t.grid ? 'plans grid' : 'plans';
+  const plansClass = ['plans', t.grid && 'grid', t.cols3 && 'cols3', t.pills && 'pills'].filter(Boolean).join(' ');
+  // Whole-page layout flags, as classes on <body>. The header band is left off on a TV, whose card is padded differently.
+  const bodyClass = [t.hero && !tvMode && 't-hero', t.glass && 't-glass', t.centered && 't-centered', t.bigPrice && 't-bigprice'].filter(Boolean).join(' ');
 
   // codeBox: the voucher sign-in form gets a highlighted box instead of
   // sitting as a bare form — duka's "voucher-code box above the fold". The
@@ -545,9 +568,31 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
   .wticker span { display:inline-block; padding-left:100%; animation:wticker 16s linear infinite; }
   @keyframes wticker { from { transform:translateX(0); } to { transform:translateX(-100%); } }
   @media (prefers-reduced-motion: reduce) { .wticker { white-space:normal; padding:7px 10px; text-align:center; } .wticker span { padding-left:0; animation:none; } }
+  /* Layout flags (see TEMPLATES). */
+  .t-hero .card { overflow:hidden; }
+  .t-hero h1 { margin:-16px -14px 0; padding:20px 14px 2px; background:var(--green); color:var(--btnInk); font-size:21px; }
+  .t-hero .wticker + h1 { margin-top:0; border-radius:10px 10px 0 0; }
+  .t-hero .sub { margin:0 -14px 12px; padding:0 14px 14px; background:var(--green); color:var(--btnInk); opacity:.9; }
+  .t-glass .card { background:rgba(255,255,255,.08); border-color:rgba(255,255,255,.18);
+                   -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); box-shadow:0 20px 50px rgba(0,0,0,.28); }
+  .t-glass .pay, .t-glass .reveal, .t-glass .chat { background:rgba(0,0,0,.18); }
+  .t-centered h1, .t-centered .sub, .t-centered .plans-title { text-align:center; }
+  .t-bigprice .price { font-size:19px; font-weight:800; color:var(--green); }
+  .badge { display:inline-block; margin:0 0 3px; padding:2px 7px; border-radius:999px; font-size:10px; font-weight:700;
+           letter-spacing:.04em; text-transform:uppercase; background:var(--green); color:var(--btnInk); }
+  .plans.grid .plan.featured, .plans.pills .plan.featured { border-color:var(--green); box-shadow:inset 0 0 0 1px var(--green); }
+  .plans:not(.grid):not(.pills) .plan.featured { background:rgba(127,127,127,.08); border-radius:8px; padding-left:6px; padding-right:6px; }
+  .plans.pills { border-top:0; padding-top:0; }
+  .plans.pills .plan, .plans.pills .plan:last-child { border:1px solid var(--line); border-radius:999px; padding:8px 8px 8px 16px; margin-bottom:7px; }
+  .plans.pills li.plan.bigcta.buy { border-radius:999px; padding-right:14px; }
+  .plans.pills .buy { border-radius:999px; }
+  .plans.grid.cols3 { grid-template-columns:repeat(3,1fr); }
+  .plans.grid.cols3 .meta { white-space:normal; }
+  .plans.grid.cols3 .buy { min-width:0; width:100%; }
+  @media (max-width:360px) { .plans.grid.cols3 { grid-template-columns:1fr 1fr; } }
 </style>
 </head>
-<body>
+<body class="${bodyClass}">
   <div class="card">
     ${wallet ? `<a class="wticker" href="${esc(apiBase)}/hotspot/wallet?${routerId ? `router=${encodeURIComponent(routerId)}&` : ''}mac=${macToken || esc(deviceMac ?? '')}" aria-label="My wallet"><span>Pay now, use it later: keep money in your wallet and buy bundles from it with no M-Pesa prompt.</span></a>` : ''}
     <!-- Both come from Hotspot -> Settings, so the operator can change what a

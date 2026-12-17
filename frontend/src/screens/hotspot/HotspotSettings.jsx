@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { BASE_TEMPLATES } from './templates';
 import { color, font, radius } from '../../theme/tokens';
 import { useStore } from '../../state/store';
 import { api } from '../../api/client';
@@ -124,6 +125,8 @@ export default function HotspotSettings() {
                   { value: 'dark', label: 'Dark' },
                   { value: 'bold', label: 'Bold — coloured background' },
                   { value: 'plain', label: 'Plain — maximum contrast' },
+                  // Every design on Hotspot → Portal design, so a tenant on one of them sees it named here rather than a blank box.
+                  ...BASE_TEMPLATES.map((x) => ({ value: x.id, label: `${x.name} — ${x.desc}` })),
                 ]}
               />
             </Field>
