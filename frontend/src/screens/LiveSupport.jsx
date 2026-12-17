@@ -203,7 +203,7 @@ export default function LiveSupport() {
       >
         <span style={{ fontSize: 12.5, color: color.muted, lineHeight: 1.5 }}>
           {bot == null ? 'Checking…' : bot
-            ? 'On. It greets each new chat and checks M-Pesa messages and codes against your payments. It stops when you accept a chat, and passes a chat to you when it cannot find a payment, is asked for a person, or goes round in circles.'
+            ? 'On. It greets each new chat and checks M-Pesa messages and codes against your payments. It also answers packages and prices, how to pay, slow internet, a signed-in customer\'s account, and your contact details. It stops when you accept a chat, and passes a chat to you when it cannot find a payment, is asked for a person, or goes round in circles.'
             : 'Off. Chats wait for a person, as before. Turn it on to have an assistant answer "I paid but got no code" and "I cannot connect" automatically.'}
         </span>
       </Card>

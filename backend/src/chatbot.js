@@ -113,7 +113,13 @@ const MENU = [
     + '5. Use a username and password\n'
     + '6. Connect a TV or console\n'
     + '7. I have home internet, not the hotspot\n'
-    + '8. Talk to a person',
+    + '\nOther help:\n'
+    + '8. Packages and prices\n'
+    + '9. How to pay\n'
+    + '10. Internet is slow or keeps dropping\n'
+    + '11. Check my account (home internet)\n'
+    + '12. Contact details\n'
+    + '13. Talk to a person',
   "Or paste your M-Pesa message here and I'll look up your payment.",
 ];
 
@@ -189,7 +195,15 @@ async function reconnectThisPhone(chat) {
 }
 
 async function reconnectOption(chat, state, n) {
-  if (n === 8) return handOff(chat, state, 'asked for a person');
+  if (n === 13) return handOff(chat, state, 'asked for a person');
+  if (n >= 8) {
+    if (n === 8) await packagesHelp(chat);
+    else if (n === 9) await payHelp(chat);
+    else if (n === 10) await slowHelp(chat, state);
+    else if (n === 11) { if (!(await accountOption(chat, state))) return; }
+    else await contactHelp(chat);
+    return say(chat, "Reply with another number, 'options' for the list, or 'person' for our team.");
+  }
   if (n === 1) {
     const how = await reconnectThisPhone(chat);
     if (how === 'connected') return say(chat, connectedLine);
@@ -266,9 +280,96 @@ async function accountHelp(chat, state) {
   return true;
 }
 
+/** Option 8: the packages on sale (only the ones shown to customers), the hotspot's first for a guest on the hotspot. */
+async function packagesHelp(chat) {
+  const { rows } = await pool.query(
+    `select service, title, price, duration_min, rate_down from plans
+      where tenant_id=$1 and active and coalesce(visible, true) order by service, price limit 40`, [chat.tenant_id]).catch(() => ({ rows: [] }));
+  const hs = rows.filter((p) => p.service === 'hotspot').slice(0, 10);
+  const home = rows.filter((p) => p.service === 'pppoe').slice(0, 8);
+  if (!hs.length && !home.length) return say(chat, "I don't have a price list to show. Type 'person' and our team will help.");
+  const hsText = hs.length ? `Wi-Fi hotspot packages (buy them on the login page):\n${hs.map((p) => `• ${p.title}: ${money(p.price)} for ${duration(p.duration_min)}`).join('\n')}` : null;
+  const homeText = home.length ? `Home internet packages:\n${home.map((p) => `• ${p.title}: ${money(p.price)}${p.rate_down ? `, up to ${Math.round(p.rate_down / 100) / 10} Mbps` : ''} for ${duration(p.duration_min)}`).join('\n')}` : null;
+  return chat.subscriber_id ? say(chat, homeText, hsText) : say(chat, hsText, homeText);
+}
+
+const duration = (min) => {
+  const m = Number(min) || 0;
+  if (m >= 1440 && m % 1440 === 0) return m === 1440 ? '1 day' : m === 43200 ? '30 days' : `${m / 1440} days`;
+  if (m >= 60 && m % 60 === 0) return m === 60 ? '1 hour' : `${m / 60} hours`;
+  return `${m} minutes`;
+};
+
+/** The account number a customer types at the paybill: the platform's paybill wants the business's short name in front. */
+async function payAccount(tenantId, paybill, account) {
+  try {
+    const { rows: own } = await pool.query("select shortcode from tenant_payment_config where tenant_id=$1 and scope='tenant' and shortcode is not null", [tenantId]);
+    if (!paybill || own.some((g) => String(g.shortcode).trim() === String(paybill).trim())) return account;
+    const { rows: [t] } = await pool.query('select subdomain from tenants where id=$1', [tenantId]);
+    return t?.subdomain ? `${t.subdomain}-${account}` : account;
+  } catch { return account; }
+}
+
+/** Option 9: how to pay, with this customer's own account number when they are signed in. */
+async function payHelp(chat) {
+  const sms = await import('./sms.js');
+  const org = await sms.orgVars(chat.tenant_id, await chatRouterId(chat).catch(() => null)).catch(() => ({}));
+  const lines = ['Wi-Fi hotspot: pick a package on the login page and enter your phone number. An M-Pesa prompt comes to your phone: enter your PIN and you are connected.'];
+  if (org.paybillPppoe) {
+    let acct = 'your account number';
+    if (chat.subscriber_id) {
+      const { rows: [s] } = await pool.query('select account_code from subscribers where id=$1 and tenant_id=$2', [chat.subscriber_id, chat.tenant_id]);
+      if (s?.account_code) acct = await payAccount(chat.tenant_id, org.paybillPppoe, `${org.accountPrefix ?? ''}${s.account_code}`);
+    }
+    lines.push(`Home internet: M-Pesa → Lipa na M-Pesa → Pay Bill. Business number ${org.paybillPppoe}, account number ${acct}. Your service reconnects within a minute or two of paying.`);
+  }
+  if (org.portal) lines.push(`You can also pay from your customer portal: ${org.portal}`);
+  return say(chat, ...lines);
+}
+
+/** Option 10: slow or dropping internet. A signed-in customer also gets what their own line shows. */
+async function slowHelp(chat, state) {
+  const known = await siteProblem(chat.tenant_id, await chatRouterId(chat)).catch(() => null);
+  if (known) return say(chat, outageLine(known));
+  await say(chat,
+    'A few things that usually fix slow or dropping internet:\n'
+      + '• Move closer to the Wi-Fi router or access point, with fewer walls in between.\n'
+      + '• Restart your router: switch it off for 30 seconds, then on, and wait five minutes.\n'
+      + '• Pause big downloads, updates and video on other devices sharing the connection.\n'
+      + '• On a phone, turn Wi-Fi off and on again, or forget the network and reconnect.');
+  if (chat.subscriber_id) await accountHelp(chat, state);
+  return null;
+}
+
+/** Option 11: a home-internet customer's account. Only for someone signed in to their portal: the chat does not take anyone's word for who they are. */
+async function accountOption(chat, state) {
+  if (chat.subscriber_id && await accountHelp(chat, state)) return false;   // accountHelp has already said what to do next
+  const sms = await import('./sms.js');
+  const org = await sms.orgVars(chat.tenant_id).catch(() => ({}));
+  await say(chat, `To see your account here, sign in to your customer portal${org.portal ? ` (${org.portal})` : ''} and open the chat from there. I can then show your package, expiry date and last payment.`);
+  return true;
+}
+
+/** Option 12: how to reach the business. */
+async function contactHelp(chat) {
+  const sms = await import('./sms.js');
+  const org = await sms.orgVars(chat.tenant_id).catch(() => ({}));
+  const lines = [
+    org.supportPhone ? `Call or WhatsApp ${org.company || 'us'} on ${org.supportPhone}.` : null,
+    org.supportEmail ? `Email: ${org.supportEmail}` : null,
+    org.portal ? `Customer portal: ${org.portal}` : null,
+  ].filter(Boolean);
+  return say(chat, ...(lines.length ? lines : ["Type 'person' and our team will reply here."]));
+}
+
+const ABOUT_PRICES = /\b(price|prices|package|packages|bundle|bundles|cost|costs|how much|rates|bei|plans?)\b/i;
+const ABOUT_HOW_TO_PAY = /\b(how (do|can|to) (i )?pay|paybill|pay bill|till number|business number|lipa)\b/i;
+const ABOUT_SLOW = /\b(slow|slowly|dropping|drops|keeps disconnecting|buffering|lag|lagging|weak signal|poor signal)\b/i;
+const ABOUT_CONTACT = /\b(contact|phone number|whatsapp|email|office|location|where are you)\b/i;
+
 async function converse(chat, state, text) {
   const m = readMpesa(text);
-  const pick = /^\s*([1-8])[.)]?\s*$/.exec(text);
+  const pick = /^\s*(1[0-3]|[1-9])[.)]?\s*$/.exec(text);
   if (pick) return reconnectOption(chat, state, Number(pick[1]));
   if (WANTS_MENU.test(text) && !m.codes.length) return say(chat, ...MENU);
   if (!m.codes.length && chat.subscriber_id && (ABOUT_ACCOUNT.test(text) || ABOUT_CONNECTING.test(text)) && await accountHelp(chat, state)) return;
@@ -278,6 +379,10 @@ async function converse(chat, state, text) {
   }
   if (WANTS_PERSON.test(text) && !m.codes.length) return handOff(chat, state, 'asked for a person');
   if (m.codes.length) return checkPayment(chat, state, m);
+  if (ABOUT_HOW_TO_PAY.test(text)) return reconnectOption(chat, state, 9);
+  if (ABOUT_PRICES.test(text) && !ABOUT_PAYING.test(text)) return reconnectOption(chat, state, 8);   // "I paid for a bundle" is about a payment
+  if (ABOUT_SLOW.test(text)) return reconnectOption(chat, state, 10);
+  if (ABOUT_CONTACT.test(text)) return reconnectOption(chat, state, 12);
 
   const phone = m.phone ?? (ABOUT_PAYING.test(text) ? chatPhone(chat) : null);
   if (phone) return checkPhone(chat, state, phone);
