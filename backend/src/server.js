@@ -16970,8 +16970,16 @@ app.post('/api/payment-gateways/:id/register-urls', requirePermission('payment_g
   } catch (e) {
     // Safaricom puts the real reason in the body, not the status text.
     const detail = e?.response?.data;
+    // A connection that never got an answer (an AggregateError, whose message is empty) used to reach the screen as a bare "502 on …".
+    const net = [e?.code, ...(e?.errors ?? []).map((x) => `${x.code ?? ''} ${x.address ?? ''}`.trim())].filter(Boolean).join(', ');
+    const msg = detail?.errorMessage ?? detail?.ResponseDescription
+      ?? (typeof detail === 'string' && detail.trim() ? detail.trim().slice(0, 200) : null)
+      ?? (e?.response ? `Safaricom answered HTTP ${e.response.status} with no reason` : null)
+      ?? (e?.message || null)
+      ?? `Could not reach Safaricom (${net || 'no answer'}). Try again in a minute; if it keeps happening the server cannot reach api.safaricom.co.ke.`;
+    console.error('register urls failed:', req.tenant.id, g.shortcode, e?.response?.status ?? '', net, msg);
     res.status(502).json({
-      error: detail?.errorMessage ?? detail?.ResponseDescription ?? e.message,
+      error: msg,
       response: detail ?? null,
     });
   }
