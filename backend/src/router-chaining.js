@@ -933,6 +933,14 @@ export async function restartPort(tenantId, id) {
   return { ok: true, port: c.port, router: c.router_name, others: n };
 }
 
+/** Delete many devices from the list at once (the screen's bulk select). Only this business's own; returns how many went. */
+export async function deleteManyChained(tenantId, ids) {
+  const list = (Array.isArray(ids) ? ids : []).filter((x) => /^[0-9a-f-]{36}$/i.test(String(x))).slice(0, 2000);
+  if (!list.length) return 0;
+  const { rowCount } = await pool.query('delete from chained_routers where tenant_id=$1 and id = any($2::uuid[])', [tenantId, list]);
+  return rowCount;
+}
+
 export async function deleteChained(tenantId, id) {
   const { rowCount } = await pool.query('delete from chained_routers where id=$1 and tenant_id=$2', [id, tenantId]);
   return rowCount > 0;

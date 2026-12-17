@@ -49,6 +49,7 @@ export default function RouterChaining() {
   const [history, setHistory] = useState(null);       // { device, rows, error }
   const [restarting, setRestarting] = useState(null); // the row whose port is being restarted
   const [howTo, setHowTo] = useState(false);
+  const [picked, setPicked] = useState(() => new Set());   // ids ticked for bulk delete
   const [filter, setFilter] = useState({ router: '', state: '', q: '' });
   const [clients, setClients] = useState(store.clients ?? null);
   const routers = (store.routers ?? []).filter((r) => r.role === 'hotspot' || r.role === 'both' || !r.role);
@@ -105,6 +106,17 @@ export default function RouterChaining() {
   const remove = async (c) => {
     if (!window.confirm(`Delete ${c.name || c.mac} from the list? It is no longer watched. Scan & Import brings it back if it is still plugged in.`)) return;
     try { await api.deleteChainedRouter(c.id); await load(); } catch (e) { store.toast(`Could not delete: ${e.message}`); }
+  };
+  const removePicked = async () => {
+    const ids = [...picked];
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} device${ids.length === 1 ? '' : 's'} from the list? They are no longer watched and their history goes with them. Scan & Import brings back any that are real routers still plugged in.`)) return;
+    try {
+      const out = await api.deleteChainedRouters(ids);
+      store.toast(`Deleted ${out.deleted} device${out.deleted === 1 ? '' : 's'}.`);
+      setPicked(new Set());
+      await load();
+    } catch (e) { store.toast(`Could not delete: ${e.message}`); }
   };
   const doRestart = async () => {
     const c = restarting;
@@ -168,10 +180,19 @@ export default function RouterChaining() {
               options={[{ value: '', label: 'All states' }, { value: 'bridge', label: 'Bridge mode' }, { value: 'router', label: 'Router mode' }, { value: 'offline', label: 'Offline' }, { value: 'unknown', label: 'Not checked yet' }, { value: 'ignored', label: 'Ignored' }]} />
           </Field>
           {(filter.router || filter.state) && <Button size="sm" onClick={() => setFilter({ router: '', state: '', q: '' })}>Reset</Button>}
+          {can && !!shown?.length && (
+            <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {picked.size > 0 && <span style={{ fontSize: 13, color: color.inkSoft }}>{picked.size} selected</span>}
+              <Button size="sm" onClick={() => setPicked(new Set(shown.map((c) => c.id)))}>Select all {shown.length}{filter.router || filter.state ? ' shown' : ''}</Button>
+              {picked.size > 0 && <Button size="sm" onClick={() => setPicked(new Set())}>Clear</Button>}
+              {picked.size > 0 && <Button size="sm" variant="danger" onClick={removePicked}>Delete {picked.size}</Button>}
+            </span>
+          )}
         </div>
 
         <Table
           rowKey={(c) => c.id}
+          select={can ? { id: (c) => c.id, selected: picked, setSelected: setPicked } : undefined}
           empty={rows ? (all.length ? 'Nothing matches the filter.' : 'No devices yet. Press Scan & Import to bring in the devices plugged into a router, or + Add device to add one by its MAC.') : 'Loading…'}
           rows={shown}
           columns={[

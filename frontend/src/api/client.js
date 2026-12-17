@@ -325,6 +325,7 @@ export const api = {
   addChainedRouter: (body) => post('/api/router-chaining', body),
   updateChainedRouter: (id, body) => patch(`/api/router-chaining/${id}`, body),
   deleteChainedRouter: (id) => del(`/api/router-chaining/${id}`),
+  deleteChainedRouters: (ids) => post('/api/router-chaining/delete-many', { ids }),
   chainedHistory: (id) => get(`/api/router-chaining/${id}/history`),
   restartChainedPort: (id) => post(`/api/router-chaining/${id}/restart-port`, {}),
   sharedLinks: () => get('/api/shared-links'),

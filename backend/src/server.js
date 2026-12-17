@@ -5114,6 +5114,9 @@ app.patch('/api/router-chaining/:id', requirePermission('chaining.manage'), chai
   if (!c) throw Object.assign(new Error('No such router in the list'), { status: 404 });
   return c;
 }));
+app.post('/api/router-chaining/delete-many', requirePermission('chaining.manage'), chainRoute(async (req) => ({
+  deleted: await (await import('./router-chaining.js')).deleteManyChained(req.tenant.id, req.body?.ids),
+})));
 app.delete('/api/router-chaining/:id', requirePermission('chaining.manage'), chainRoute(async (req) => {
   if (!(await (await import('./router-chaining.js')).deleteChained(req.tenant.id, req.params.id))) throw Object.assign(new Error('No such router in the list'), { status: 404 });
   return { ok: true };
