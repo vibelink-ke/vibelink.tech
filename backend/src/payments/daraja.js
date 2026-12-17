@@ -64,6 +64,21 @@ async function token(cfg, { fresh = false } = {}) {
   return flight;
 }
 
+/*
+ * A call refused with "Invalid Access Token" is tried once more with a brand-new token. A token is kept for most of an hour, and one
+ * that Safaricom has since dropped (keys regenerated on the portal, a token from before the keys were changed here) would otherwise
+ * fail every push until it ran out. A second refusal with a fresh token is the real answer and goes back to the caller.
+ */
+const badToken = (e) => String(e?.response?.data?.errorCode ?? '') === '404.001.03' || /invalid access token/i.test(String(e?.response?.data?.errorMessage ?? ''));
+async function withToken(cfg, call) {
+  try {
+    return await call(await token(cfg));
+  } catch (e) {
+    if (!badToken(e)) throw e;
+    return call(await token(cfg, { fresh: true }));
+  }
+}
+
 const stamp = () => new Date().toISOString().replace(/[-T:.Z]/g, '').slice(0, 14);
 
 /**
@@ -157,7 +172,7 @@ export async function stkPush(tenantId, { phone, amount, accountRef, description
   const fail = (what) => console.warn(`daraja stk push failed: tenant=${tenantId} shortcode=${cfg.shortcode} partyB=${partyB} type=${d?.type ?? 'paybill'}${platformCollect ? ' platform-collect' : ''}: ${what}`);
   let data;
   try {
-  ({ data } = await axios.post(`${BASE}/mpesa/stkpush/v1/processrequest`, {
+  ({ data } = await withToken(cfg, (tok) => axios.post(`${BASE}/mpesa/stkpush/v1/processrequest`, {
     BusinessShortCode: cfg.shortcode,
     Password: password, Timestamp: ts,
     TransactionType: d?.type === 'till' ? 'CustomerBuyGoodsOnline' : 'CustomerPayBillOnline',
@@ -174,7 +189,7 @@ export async function stkPush(tenantId, { phone, amount, accountRef, description
     // A settlement account is never cut short: a clipped bank account number would pay a different account.
     AccountReference: d && d.type !== 'till' ? String(d.account).trim().slice(0, 20) : String(accountRef ?? '').slice(0, 12),
     TransactionDesc: String(description ?? 'Internet').slice(0, 13),
-  }, { headers: { Authorization: `Bearer ${await token(cfg)}` } }));
+  }, { headers: { Authorization: `Bearer ${tok}` } })));
   } catch (e) {
     fail(`${e?.response?.status ?? ''} ${JSON.stringify(e?.response?.data ?? e.message).slice(0, 400)}`);
     throw e;
@@ -215,9 +230,9 @@ export async function registerC2BForConfig(cfg) {
     ConfirmationURL: withSecret(`${process.env.BASE_URL}/webhooks/daraja/confirm`),
     ValidationURL: withSecret(`${process.env.BASE_URL}/webhooks/daraja/validate`)
   };
-  const headers = { Authorization: `Bearer ${await token(cfg)}` };
+  const post = (url) => withToken(cfg, (tok) => axios.post(url, body, { headers: { Authorization: `Bearer ${tok}` } }));
   try {
-    return (await axios.post(`${BASE}/mpesa/c2b/v2/registerurl`, body, { headers })).data;
+    return (await post(`${BASE}/mpesa/c2b/v2/registerurl`)).data;
   } catch (e) {
     // v2 sometimes answers a bare HTTP 500 with no reason (an app without C2B v2). Then v1 is asked as well: it either works or at
     // least says why, and both answers are reported.
@@ -225,7 +240,7 @@ export async function registerC2BForConfig(cfg) {
     if (!e?.response || d?.errorMessage || d?.ResponseDescription) throw e;
     console.warn(`daraja register urls v2 for ${cfg.shortcode}: HTTP ${e.response.status} ${JSON.stringify(d ?? null).slice(0, 200)} (request ${e.response.headers?.['x-request-id'] ?? '-'}); trying v1`);
     try {
-      return (await axios.post(`${BASE}/mpesa/c2b/v1/registerurl`, body, { headers })).data;
+      return (await post(`${BASE}/mpesa/c2b/v1/registerurl`)).data;
     } catch (e1) {
       const d1 = e1?.response?.data;
       const why1 = d1?.errorMessage ?? d1?.ResponseDescription ?? (e1?.response ? `HTTP ${e1.response.status}` : e1?.code || e1?.message);
