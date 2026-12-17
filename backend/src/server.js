@@ -132,6 +132,16 @@ app.use('/api/settings/logo', express.json({ limit: '1mb' }));
 app.use('/api/open', express.json({ limit: '25mb' }));
 app.use('/api/skyplan/items', express.json({ limit: '8mb' }));
 app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
+/*
+ * Cloudflare sits in front of the server and swaps any 502 or 504 coming from it for its own "Bad gateway" page, so the reason in our
+ * reply never reached the screen (it read "502 on /api/…"). A gateway that refused something (M-Pesa, KopoKopo, a router) is answered
+ * with 424 instead: still an error to every caller, and the message gets through.
+ */
+app.use((req, res, next) => {
+  const setStatus = res.status.bind(res);
+  res.status = (code) => setStatus(code === 502 || code === 504 ? 424 : code);
+  next();
+});
 app.use('/api', auditTap);
 
 // Caddy is the only thing in front of this process; without this, IP-based
