@@ -77,11 +77,40 @@ const stamp = () => new Date().toISOString().replace(/[-T:.Z]/g, '').slice(0, 14
  */
 export async function testAuth(tenantId) {
   const cfg = await config(tenantId, 'daraja');
+  let tok;
   try {
-    await token(cfg, { fresh: true });
-    return { ok: true };
+    tok = await token(cfg, { fresh: true });
   } catch (e) {
     return { ok: false, error: e?.response?.data?.errorMessage ?? e?.response?.data ?? e.message };
+  }
+  /*
+   * A token is not the same as being allowed to push. Keys from a Daraja app without M-Pesa Express (or not the production app made
+   * for this shortcode at Go Live) get a token and then "Invalid Access Token" on every STK push. Asking for the status of a made-up
+   * STK request is part of M-Pesa Express too, costs nothing and reaches nobody's phone, so it tells the three apart: refused token
+   * (the app), "Wrong credentials" (the passkey), anything else (allowed: the made-up request is simply not found).
+   */
+  const sc = String(cfg.shortcode ?? '').trim();
+  const ts = stamp();
+  try {
+    const { data } = await axios.post(`${BASE}/mpesa/stkpushquery/v1/query`, {
+      BusinessShortCode: sc, Password: Buffer.from(sc + (cfg.credentials.passkey ?? '') + ts).toString('base64'), Timestamp: ts,
+      CheckoutRequestID: 'ws_CO_010120260000000000000',
+    }, { headers: { Authorization: `Bearer ${tok}` }, timeout: 20000 });
+    return { ok: true, note: `Keys accepted and STK push is allowed on ${sc}${data?.ResultDesc ? ` (${data.ResultDesc})` : ''}` };
+  } catch (e) {
+    const d = e?.response?.data ?? {};
+    const said = String(d.errorMessage ?? d.ResultDesc ?? d.ResponseDescription ?? e.message ?? '');
+    if (String(d.errorCode ?? '') === '404.001.03' || /invalid access token/i.test(said)) {
+      return { ok: false, error: `The consumer key and secret work, but Safaricom refuses STK push with them ("Invalid Access Token"). The Daraja app they come from does not have M-Pesa Express for ${sc}, or it is not the production app made for ${sc} at Go Live. Use that app's keys, or Go Live again for ${sc} with M-Pesa Express ticked.` };
+    }
+    if (/wrong credentials/i.test(said)) {
+      return { ok: false, error: `The keys are fine and STK push is allowed, but the passkey does not belong to ${sc} ("Wrong credentials").` };
+    }
+    if (/shortcode/i.test(said) && /invalid/i.test(said)) {
+      return { ok: false, error: `Safaricom does not accept ${sc} for STK push with these keys: ${said}` };
+    }
+    if (!e?.response) return { ok: false, error: `Could not reach Safaricom to check STK push: ${e?.code || e?.message || 'no answer'}` };
+    return { ok: true, note: `Keys accepted and STK push is allowed on ${sc}${said ? ` (Safaricom: ${said})` : ''}` };
   }
 }
 

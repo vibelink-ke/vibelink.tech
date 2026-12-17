@@ -13554,7 +13554,7 @@ app.post('/api/payment-methods/:provider/test', requireRole('owner'), wrap(async
     const auth = await mod.testAuth(req.tenant.id);
     return res.json({
       ok: auth.ok, shortcode: cfg.shortcode, missing: [],
-      note: auth.ok ? 'Credentials accepted' : `Safaricom/KopoKopo rejected these credentials: ${JSON.stringify(auth.error)}`,
+      note: auth.ok ? (auth.note ?? 'Credentials accepted') : typeof auth.error === 'string' && req.params.provider === 'daraja' ? auth.error : `Safaricom/KopoKopo rejected these credentials: ${JSON.stringify(auth.error)}`,
     });
   }
 

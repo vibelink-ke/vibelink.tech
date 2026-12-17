@@ -547,7 +547,8 @@
       "Hotspot customers brought in from a file or from a router now get whole hours for the time they had left: under 20 minutes is left out, 20-79 minutes gives 1 hour, 80-139 gives 2 hours, and so on, never more than their package.",
       "Bridge device monitor: tick devices (or Select all, which follows the filters) and delete them from the list in one go.",
       "Importing clients from a file now takes spaces out of PPPoE usernames and account numbers (JOHN DOE becomes JOHNDOE); the report says which ones changed so their routers can be updated.",
-      "Configuring a router now shows which step it is on and how long it has been running, and the dialog can be hidden while it carries on."
+      "Configuring a router now shows which step it is on and how long it has been running, and the dialog can be hidden while it carries on.",
+      "Payment gateways: Test on an M-Pesa paybill now also checks that STK push is allowed with those keys, and says whether it is the app, the passkey or the shortcode when it is not."
     ]
   }
 ]
