@@ -244,7 +244,7 @@ export async function registerC2BForConfig(cfg) {
     } catch (e1) {
       const d1 = e1?.response?.data;
       const why1 = d1?.errorMessage ?? d1?.ResponseDescription ?? (e1?.response ? `HTTP ${e1.response.status}` : e1?.code || e1?.message);
-      const err = new Error(`Safaricom refused both ways of registering ${cfg.shortcode}: C2B v2 answered HTTP ${e.response.status} with no reason, and C2B v1 said "${why1}"${d1?.requestId ? ` (request ${d1.requestId})` : ''}.`);
+      const err = new Error(`Safaricom refused to register ${cfg.shortcode}: C2B v2 answered HTTP ${e.response.status} with no reason (C2B v1 said "${why1}", which it says for every live paybill, so ignore that)${d1?.requestId ? ` (request ${d1.requestId})` : ''}. With working keys this almost always means the paybill already has callback URLs registered, usually by the billing system used before: ask apisupport@safaricom.co.ke to delete the URLs registered on ${cfg.shortcode}, then press Register URLs again.`);
       err.response = { status: e1?.response?.status ?? e.response.status, data: { errorMessage: err.message, v1: d1 ?? null } };
       throw err;
     }
