@@ -17,7 +17,7 @@ import { FAMILY_SPAN, makerOf, maybeOnuVendorOf, onuVendorOf, sameDevice, vendor
 export const OFFLINE_MINUTES = 10;   // a quiet extender drops out of the bridge's host table by itself (ageing), so a message is sent only when it has been missing this long
 const PINGS_PER_ROUTER = 20;
 const MAX_NEW_PER_PASS = 200;
-const MAX_PER_ROUTER = 500;
+const MAX_PER_ROUTER = 2000;
 
 /** Names an extender gives itself when it asks for an address. */
 const EXTENDER_NAME = /tenda|tp-?link|mercusys|ruijie|totolink|d-?link|netis|wavlink|cudy|mikrotik|ubnt|unifi|(?:^|[^a-z0-9])(?:tl-|mw\d|repeater|extender|access.?point|mesh|ap[-_ ]?\d*|cpe[-_ ]?\d*)(?:[^a-z0-9]|$)/i;
@@ -379,7 +379,6 @@ export function importCandidates(snap) {
     const hostname = l?.hostname ?? '';
     if (isPhoneOrTv(h.mac, snap, l)) continue;
     const routerLike = !!nt || EXTENDER_NAME.test(hostname) || ONU_NAME.test(hostname) || EMBEDDED_DHCP.test(l?.classId ?? '');
-    if (l && !routerLike) continue;                                        // an ordinary guest with a hotspot address
     const ips = [...new Set([l?.address, snap.arp.get(h.mac), nt?.to].filter(Boolean))];
     out.push({
       mac: h.mac, port: h.port, bridge: h.bridge, hostname, ip: ips[0] ?? null, ipCount: ips.length, mode: routerLike ? 'router' : 'bridge',
@@ -390,15 +389,12 @@ export function importCandidates(snap) {
 }
 
 /**
- * A phone, TV, laptop or other guest device, never a chained router: it names itself like one or sends a phone's/TV's DHCP signature, or it has
- * used the hotspot (it is in the hotspot's host table) without being a router that translates its own network. A bridged extender has no traffic
- * of its own through the hotspot, so it is not in that table.
+ * A phone, TV, laptop or other guest device, never a chained router: it names itself like one or sends a phone's/TV's DHCP signature. (Having used
+ * the hotspot, or holding a hotspot address, no longer counts against a device: bridged extenders do both, and the operator asked for them back.)
  */
 export function isPhoneOrTv(mac, snap, lease = snap.leases.find((x) => x.mac === mac)) {
   const hostname = lease?.hostname ?? '';
-  if (CLIENT_NAME.test(hostname) || CLIENT_DHCP_ANY.test(lease?.classId ?? '')) return true;
-  const routerLike = snap.nat.has(mac) || EXTENDER_NAME.test(hostname) || ONU_NAME.test(hostname) || EMBEDDED_DHCP.test(lease?.classId ?? '');
-  return !routerLike && !!snap.guestMacs?.has(mac);
+  return CLIENT_NAME.test(hostname) || CLIENT_DHCP_ANY.test(lease?.classId ?? '');
 }
 
 /** A line in a device's history (online, offline, port restarted …). Best effort: a missing table never stops a scan. */
