@@ -216,22 +216,35 @@ export async function importClientRows(deps, tenant, rows, { routerId = null, wa
     const ends = await endOfDay(row.expiresOn);
     const left = ends ? Math.min(Math.floor((ends - Date.now()) / 1000), plan.duration_min * 60) : 0;
     if (left < 20 * 60) return { status: 'skipped', note: left > 0 ? 'under 20 minutes left' : 'no time left' };
+    const grant = hotspotGrantSeconds(left, plan.duration_min * 60);
 
     const { rows: [has] } = await pool.query(
       `select code from vouchers where tenant_id=$1 and mac=$2::macaddr and status='in_use' and expires_at > now() limit 1`, [tenant.id, mac]);
     if (has) return { status: 'already', note: `device already has voucher ${has.code}` };
 
     const v = await radius.issueVoucherAccess(pool, tenant.id, plan.id, normPhone(row.phone) || null, mac,
-      { expiresInSeconds: left, sessionSeconds: left });
+      { expiresInSeconds: grant, sessionSeconds: grant });
     if (router) await pool.query('update vouchers set router_id=$2 where id=$1', [v.id, router]);
     await pool.query(
       `insert into voucher_devices (voucher_id, mac, router_id, label) values ($1,$2,$3,$4)
        on conflict (voucher_id, mac) do nothing`, [v.id, mac, router, cleanText(row.name, 60)]);
     const problem = await bind(mac, plan, `${v.code} — imported`);
     const mins = Math.round(left / 60);
+    const given = Math.round(grant / 60);
     return {
       status: 'created', voucher: v.code,
-      note: `${plan.title}, ${mins >= 120 ? `${Math.round(mins / 60)} h` : `${mins} min`} left${problem ? `; not yet on the router: ${problem}` : ''}`,
+      note: `${plan.title}, ${mins} min left, given ${given % 60 ? `${given} min` : `${given / 60} h`}${problem ? `; not yet on the router: ${problem}` : ''}`,
     };
   }
+}
+
+/**
+ * The time a hotspot guest brought in from elsewhere gets: under 20 minutes is not brought across at all; otherwise whole
+ * hours, one for every hour started past the first 20 minutes (20-79 min left gives 1 hour, 80-139 gives 2, and so on),
+ * never more than the package itself (capSec). 0 means leave them out.
+ */
+export function hotspotGrantSeconds(leftSec, capSec) {
+  if (!(leftSec >= 20 * 60)) return 0;
+  const grant = (Math.floor((leftSec - 20 * 60) / 3600) + 1) * 3600;
+  return capSec > 0 ? Math.min(grant, capSec) : grant;
 }

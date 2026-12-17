@@ -343,6 +343,9 @@ function formatBytes(n) {
   return `${(v / 1024 ** 3).toFixed(1)} GB`;
 }
 
+// Minutes given to an imported hotspot guest, as hours when whole.
+const fmtGrant = (m) => (m == null ? '?' : m % 60 ? `${m}m` : `${m / 60}h`);
+
 export default function Routers() {
   const store = useStore();
   const [ovpn, setOvpn] = useState(null); // { script, nasIp, username, defaultApiPort }
@@ -2644,6 +2647,7 @@ Revoke anyway?`
             {wantHs(importing) && !!importing.preview.hotspotShort && (
               <span style={{ color: color.muted }}>
                 {importing.preview.hotspotShort} active hotspot device(s) have under 20 minutes left and are left out.
+                Everyone else is given whole hours: 20-79 minutes left gives 1 hour, 80-139 gives 2, and so on.
               </span>
             )}
             {wantHs(importing) && !!importing.preview.hotspotImportable.length && (
@@ -2662,7 +2666,7 @@ Revoke anyway?`
                       {h.remainingMinutes == null
                         ? 'remaining time unknown'
                         : h.suggestedPlan
-                          ? `${h.remainingMinutes}m left → ${h.suggestedPlan.title} (${h.suggestedPlan.durationMin}m)`
+                          ? `${h.remainingMinutes}m left, given ${fmtGrant(h.grantMinutes)} → ${h.suggestedPlan.title}`
                           : `${h.remainingMinutes}m left — no plan long enough, will be skipped`}
                     </div>
                   ))}
@@ -2681,7 +2685,7 @@ Revoke anyway?`
                     <div key={h.name}>
                       {h.name}{' — '}
                       {h.suggestedPlan
-                        ? `${h.fresh ? 'unused' : 'in use'}, ${h.remainingMinutes}m ${h.fresh ? 'allowed' : 'left'} → ${h.suggestedPlan.title}`
+                        ? `${h.fresh ? 'unused' : 'in use'}, ${h.leftMinutes ?? h.remainingMinutes}m ${h.fresh ? 'allowed' : 'left'}, given ${fmtGrant(h.remainingMinutes)} → ${h.suggestedPlan.title}`
                         : `${h.remainingMinutes}m left — no plan long enough, will be skipped`}
                     </div>
                   ))}

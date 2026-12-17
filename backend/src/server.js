@@ -8225,7 +8225,9 @@ function categorizeHotspotUsers(users, knownCodes) {
     out.importable.push({
       name: u.name, password: u.password, mac: u.mac, comment: u.comment, phone: phoneFromComment(u.comment), profile: u.profile,
       fresh: u.uptimeSec === 0,                                         // never used: the clock starts at first login
-      remainingMinutes: Math.ceil(left / 60), remainingSeconds: left,
+      // Rounded to whole hours (see hotspotGrantSeconds), never more than it was allowed.
+      leftMinutes: Math.ceil(left / 60),
+      remainingMinutes: Math.ceil(hotspotGrantSeconds(left, allowed) / 60), remainingSeconds: hotspotGrantSeconds(left, allowed),
     });
   }
   return out;
@@ -8240,6 +8242,17 @@ function categorizeHotspotUsers(users, knownCodes) {
  * (nothing sane to hand out) — the caller skips the voucher and imports the
  * guest with no time carried over rather than guessing.
  */
+/**
+ * The time a hotspot guest brought in from elsewhere gets: under 20 minutes is not brought across at all; otherwise whole
+ * hours, one for every hour started past the first 20 minutes (20-79 min left gives 1 hour, 80-139 gives 2, and so on),
+ * never more than the package itself (capSec). 0 means leave them out.
+ */
+function hotspotGrantSeconds(leftSec, capSec) {
+  if (!(leftSec >= 20 * 60)) return 0;
+  const grant = (Math.floor((leftSec - 20 * 60) / 3600) + 1) * 3600;
+  return capSec > 0 ? Math.min(grant, capSec) : grant;
+}
+
 function closestHotspotPlan(plans, remainingMinutes) {
   const hotspot = plans.filter((p) => p.service === 'hotspot').sort((a, b) => a.duration_min - b.duration_min);
   if (!hotspot.length) return null;
@@ -8360,7 +8373,7 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
           importable: hsSorted.importable.map((u) => {
             const plan = hsPlanFor(u);
             return {
-              name: u.name, fresh: u.fresh, remainingMinutes: u.remainingMinutes, phone: u.phone, profile: u.profile ?? null,
+              name: u.name, fresh: u.fresh, remainingMinutes: u.remainingMinutes, leftMinutes: u.leftMinutes, phone: u.phone, profile: u.profile ?? null,
               suggestedPlan: plan ? { id: plan.id, title: plan.title, durationMin: plan.duration_min } : null,
             };
           }),
@@ -8381,10 +8394,12 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
         hotspotShort,
         hotspotImportable: hotspotImportable.map((s) => {
           const remainingMinutes = remaining.get(s.mac) ?? null;
-          const plan = remainingMinutes != null ? closestHotspotPlan(plans, remainingMinutes) : null;
+          const grantMinutes = remainingMinutes != null ? hotspotGrantSeconds(remainingMinutes * 60) / 60 : null;
+          const plan = grantMinutes ? closestHotspotPlan(plans, grantMinutes) : null;
           return {
             mac: s.mac, address: s.address, username: s.username,
             remainingMinutes,
+            grantMinutes: plan ? Math.min(grantMinutes, plan.duration_min) : grantMinutes,
             suggestedPlan: plan ? { id: plan.id, title: plan.title, durationMin: plan.duration_min } : null,
           };
         }),
@@ -8450,10 +8465,13 @@ app.post('/api/routers/:id/import-secrets', requirePermission('routers.configure
     for (const s of wantHs ? hotspotImportable : []) {
       try {
         const remainingMinutes = remaining.get(s.mac) ?? null;
-        const plan = remainingMinutes != null ? closestHotspotPlan(plans, remainingMinutes) : null;
+        // Whole hours for the time left (see hotspotGrantSeconds), on the closest plan that covers it.
+        const grant = remainingMinutes != null ? hotspotGrantSeconds(remainingMinutes * 60) : 0;
+        const plan = grant ? closestHotspotPlan(plans, grant / 60) : null;
         if (!plan) throw new Error('No active hotspot plan long enough to carry this guest\'s remaining time.');
+        const secs = Math.min(grant, plan.duration_min * 60);
 
-        const v = await radius.issueVoucherAccess(pool, req.tenant.id, plan.id, null, s.mac);
+        const v = await radius.issueVoucherAccess(pool, req.tenant.id, plan.id, null, s.mac, { expiresInSeconds: secs, sessionSeconds: secs });
         await pool.query('update vouchers set router_id=$2 where id=$1', [v.id, r.id]);
         const apply2 = await import('./payments/apply.js');
         await apply2.bindDeviceOnRouter(r.id, s.mac, plan.id, `${v.code} — migrated`);

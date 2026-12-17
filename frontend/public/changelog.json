@@ -539,5 +539,12 @@
       "Clients → Bulk import now reads other billing systems' client lists as well as our own export: PPPoE clients come in with their username, password, account number, expiry date, location and wallet balance, and hotspot customers with time left get a voucher tied to their device. You see a preview first, match each package in the file to one of yours, and get a report of anything that could not come across. Nobody is texted, and importing the same file twice does not make doubles. Router → Import can now bring in PPPoE only, hotspot only, or both.",
       "Router chaining is now a bridge device monitor: Scan & Import brings in every router, extender or fibre unit plugged into a router's cable ports (phones and laptops are left out), and each shows Bridge mode, Router mode or Offline, with its bridge and port, maker, addresses, customer and location. Filter by router or state, see each device's history, and restart the port it is plugged into. Routers also have a new Details page (Routers, Actions, Details) with load, uptime, memory, storage, users online, board, addresses and recent alerts."
     ]
+  },
+  {
+    "date": "2026-12-17",
+    "title": "Imported hotspot time in whole hours",
+    "items": [
+      "Hotspot customers brought in from a file or from a router now get whole hours for the time they had left: under 20 minutes is left out, 20-79 minutes gives 1 hour, 80-139 gives 2 hours, and so on, never more than their package."
+    ]
   }
 ]
