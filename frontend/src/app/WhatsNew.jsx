@@ -34,7 +34,7 @@ export default function WhatsNew({ onClose }) {
         onClick={(e) => e.stopPropagation()}
         style={{
           background: '#fff', borderRadius: radius.lg, width: 460, maxWidth: '100%',
-          maxHeight: '80vh', display: 'flex', flexDirection: 'column',
+          maxHeight: 'calc(80vh / var(--z, 1))', display: 'flex', flexDirection: 'column',
           boxShadow: '0 24px 64px rgba(0,0,0,.3)',
         }}
       >

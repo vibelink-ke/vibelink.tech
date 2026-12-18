@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { zoomFactor } from './zoom';
 import { createPortal } from 'react-dom';
 import { color, font, radius, toneFor } from '../theme/tokens';
 import { useTable, TableToolbar, TableFooter, SelectionHint } from './paging';
@@ -456,7 +457,7 @@ export function Modal({ open, title, onClose, footer, width = 520, children }) {
           borderRadius: radius.lg,
           width: '100%',
           maxWidth: width,
-          maxHeight: '86vh',
+          maxHeight: 'calc(86vh / var(--z, 1))',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
@@ -539,7 +540,7 @@ export function Drawer({ open, title, subtitle, actions, onClose, children, widt
         style={{
           width: '100%',
           maxWidth: width,
-          maxHeight: '88vh',
+          maxHeight: 'calc(88vh / var(--z, 1))',
           background: color.cardBg,
           borderRadius: radius.lg,
           display: 'flex',
@@ -710,8 +711,13 @@ export function ActionMenu({ open, anchorRect, menuRef, onToggle, children }) {
   // the button than below it; either way, maxHeight + its own scroll is the
   // backstop for a viewport too short for the full list regardless of which
   // side it opens on.
-  const spaceBelow = open && anchorRect ? window.innerHeight - anchorRect.bottom : 0;
-  const spaceAbove = open && anchorRect ? anchorRect.top : 0;
+  // Rect and window are in screen pixels; the menu's own style is in the app's (zoomed) pixels.
+  const z = zoomFactor();
+  const vw = window.innerWidth / z;
+  const vh = window.innerHeight / z;
+  const ar = anchorRect ? { top: anchorRect.top / z, bottom: anchorRect.bottom / z, right: anchorRect.right / z } : null;
+  const spaceBelow = open && ar ? vh - ar.bottom : 0;
+  const spaceAbove = open && ar ? ar.top : 0;
   const openUpward = open && anchorRect && spaceBelow < 260 && spaceAbove > spaceBelow;
   return (
     <div style={{ display: 'inline-block' }}>
@@ -722,10 +728,10 @@ export function ActionMenu({ open, anchorRect, menuRef, onToggle, children }) {
           onClick={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
-            left: Math.max(8, Math.min(anchorRect.right - menuWidth, window.innerWidth - menuWidth - 8)),
+            left: Math.max(8, Math.min(ar.right - menuWidth, vw - menuWidth - 8)),
             ...(openUpward
-              ? { bottom: window.innerHeight - anchorRect.top + 4, maxHeight: anchorRect.top - 12 }
-              : { top: anchorRect.bottom + 4, maxHeight: window.innerHeight - anchorRect.bottom - 12 }),
+              ? { bottom: vh - ar.top + 4, maxHeight: ar.top - 12 }
+              : { top: ar.bottom + 4, maxHeight: vh - ar.bottom - 12 }),
             overflowY: 'auto',
             zIndex: 1000,
             background: '#fff', border: `1px solid ${color.line}`, borderRadius: radius.md,

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { zoomFactor } from '../ui/zoom';
 import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
@@ -77,7 +78,7 @@ function SignaturePad({ padRef, onInk }) {
       clear: () => { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.restore(); onInk(false); },
     };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const at = (e) => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const at = (e) => { const r = ref.current.getBoundingClientRect(); const z = zoomFactor(); return [(e.clientX - r.left) / z, (e.clientY - r.top) / z]; };
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       <canvas

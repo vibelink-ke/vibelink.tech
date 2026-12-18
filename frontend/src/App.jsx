@@ -182,7 +182,7 @@ export default function App() {
   if (siteGone) {
     const parent = window.location.hostname.split('.').slice(1).join('.');
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f5f6f3', padding: 24, fontFamily: "'Inter', system-ui, sans-serif", color: '#161a17' }}>
+      <div style={{ minHeight: 'calc(100vh / var(--z, 1))', display: 'grid', placeItems: 'center', background: '#f5f6f3', padding: 24, fontFamily: "'Inter', system-ui, sans-serif", color: '#161a17' }}>
         <div style={{ maxWidth: 440, textAlign: 'center' }}>
           <h1 style={{ fontSize: 22, margin: '0 0 10px', fontWeight: 600 }}>This site is not available</h1>
           <p style={{ color: '#5a635c', fontSize: 14.5, lineHeight: 1.55, margin: '0 0 18px' }}>
@@ -309,7 +309,7 @@ export default function App() {
       className={dark ? 'om-dark' : undefined}
       style={{
         display: 'flex',
-        minHeight: '100vh',
+        minHeight: 'calc(100vh / var(--z, 1))',
         fontFamily: font.sans,
         color: color.ink,
       }}

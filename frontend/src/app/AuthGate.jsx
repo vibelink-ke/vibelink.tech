@@ -430,7 +430,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
             flexDirection: 'column',
             gap: 12,
             boxSizing: 'border-box',
-            maxHeight: mode === 'signup' ? 'none' : 'calc(100vh - 122px)',
+            maxHeight: mode === 'signup' ? 'none' : 'calc(calc(100vh / var(--z, 1)) - 122px)',
             minHeight: 0,
           }}
         >

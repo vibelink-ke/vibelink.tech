@@ -45,7 +45,7 @@ export default function AdminConsole() {
   const session = store.session;
   const root = window.location.hostname.replace(/^www\./, '');
 
-  const shell = { minHeight: '100vh', background: color.bg ?? '#f5f6f3', fontFamily: font.sans, color: color.ink };
+  const shell = { minHeight: 'calc(100vh / var(--z, 1))', background: color.bg ?? '#f5f6f3', fontFamily: font.sans, color: color.ink };
 
   if (!session?.superAdmin) {
     return (

@@ -55,7 +55,7 @@ export default function ClockInGate({ children }) {
   const first = String(store.session?.name ?? '').split(' ')[0];
   const link = { border: 0, background: 'none', color: color.green, fontWeight: 600, fontSize: 14, cursor: 'pointer', padding: 6 };
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: color.pageBg, fontFamily: font.sans, padding: 20 }}>
+    <div style={{ minHeight: 'calc(100vh / var(--z, 1))', display: 'grid', placeItems: 'center', background: color.pageBg, fontFamily: font.sans, padding: 20 }}>
       <div style={{ background: color.cardBg, border: `1px solid ${color.line}`, borderRadius: 16, padding: '32px 28px', maxWidth: 420, width: '100%', textAlign: 'center', boxShadow: '0 10px 30px -18px rgba(0,0,0,.25)' }}>
         <div style={{ fontSize: 40 }}>🕗</div>
         <div style={{ fontSize: 22, fontWeight: 700, marginTop: 6 }}>{hello}{first ? `, ${first}` : ''}</div>

@@ -288,7 +288,7 @@ export default function SiteEditor() {
 
         <div style={{ position: 'sticky', top: 12 }}>
           <div style={{ fontSize: 12, color: color.muted, marginBottom: 6 }}>Preview{dirty ? ' · unsaved changes' : ''}</div>
-          <div style={{ border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden', height: 'calc(100vh - 170px)', background: '#fff' }}>
+          <div style={{ border: `1px solid ${color.line}`, borderRadius: 12, overflow: 'hidden', height: 'calc(calc(100vh / var(--z, 1)) - 170px)', background: '#fff' }}>
             <div style={{ height: '100%', overflow: 'auto' }}>
               <div style={{ zoom: 0.5 }}>
                 <Landing content={draft} />

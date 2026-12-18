@@ -140,7 +140,7 @@ export default function Sidebar() {
         position: isMobile ? 'fixed' : 'sticky',
         left: 0,
         top: 0,
-        height: '100vh',
+        height: 'calc(100vh / var(--z, 1))',
         background: color.sideBg,
         zIndex: 41,
         // Kept mounted and slid off-screen so opening it does not re-run every

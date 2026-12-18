@@ -27,6 +27,7 @@ const root = createRoot(document.getElementById('root'));
 if (standalone) {
   standalone().then(({ default: Page }) => root.render(<React.StrictMode><Page /><CookieBanner /></React.StrictMode>));
 } else {
+  document.documentElement.classList.add('app-compact');
   Promise.all([import('./App'), import('./state/store'), import('react-router-dom')]).then(([{ default: App }, { StoreProvider }, { BrowserRouter }]) => root.render(
     <React.StrictMode>
       <BrowserRouter>

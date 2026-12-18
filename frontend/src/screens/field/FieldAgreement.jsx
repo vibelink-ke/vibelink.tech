@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { zoomFactor } from '../../ui/zoom';
 import { color } from '../../theme/tokens';
 import { api } from '../../api/client';
 import { useStore } from '../../state/store';
@@ -23,7 +24,7 @@ function SignaturePad({ onChange }) {
     g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
     g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#161a17';
   }, []);
-  const at = (e) => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const at = (e) => { const r = ref.current.getBoundingClientRect(); const z = zoomFactor(); return [(e.clientX - r.left) / z, (e.clientY - r.top) / z]; };
   const down = (e) => { e.preventDefault(); ref.current.setPointerCapture?.(e.pointerId); drawing.current = true; const g = ref.current.getContext('2d'); const [x, y] = at(e); g.beginPath(); g.moveTo(x, y); };
   const move = (e) => {
     if (!drawing.current) return;

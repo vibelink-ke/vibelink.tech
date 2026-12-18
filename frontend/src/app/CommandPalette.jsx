@@ -107,9 +107,9 @@ export default function CommandPalette({ open, onClose }) {
     <div
       role="presentation"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      style={{ position: 'fixed', inset: 0, zIndex: 900, background: 'rgba(18,23,21,.35)', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '10vh 12px 12px' }}
+      style={{ position: 'fixed', inset: 0, zIndex: 900, background: 'rgba(18,23,21,.35)', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 'calc(10vh / var(--z, 1)) 12px 12px' }}
     >
-      <div role="dialog" aria-modal="true" aria-label="Search" style={{ width: '100%', maxWidth: 560, background: color.cardBg, border: `1px solid ${color.line}`, borderRadius: 12, boxShadow: '0 24px 60px rgba(18,23,21,.25)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: '75vh' }}>
+      <div role="dialog" aria-modal="true" aria-label="Search" style={{ width: '100%', maxWidth: 560, background: color.cardBg, border: `1px solid ${color.line}`, borderRadius: 12, boxShadow: '0 24px 60px rgba(18,23,21,.25)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(75vh / var(--z, 1))' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderBottom: `1px solid ${color.line}` }}>
           <span aria-hidden="true" style={{ color: color.mutedSoft, fontSize: 16 }}>⌕</span>
           <input

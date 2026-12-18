@@ -62,7 +62,7 @@ export default function Landing({ onRegister, content }) {
   const cheaper = fee.usage <= fee.tier ? 'usage' : 'tier';
   const best = Math.min(fee.usage, fee.tier);
 
-  if (!ready) return <div style={{ minHeight: '100vh', background: '#fff' }} />;
+  if (!ready) return <div style={{ minHeight: 'calc(100vh / var(--z, 1))', background: '#fff' }} />;
 
   const wrap = { maxWidth: 1200, margin: '0 auto', padding: '0 24px' };
   const heading = { fontSize: 34, fontWeight: 800, margin: '0 0 10px', letterSpacing: '-.02em', color: B.ink, textAlign: 'center' };
@@ -76,7 +76,7 @@ export default function Landing({ onRegister, content }) {
   ].filter(Boolean);
 
   return (
-    <div style={{ minHeight: '100vh', background: '#fff', color: B.ink, fontFamily: "'Inter', system-ui, sans-serif", fontSize: 16, lineHeight: 1.6 }}>
+    <div style={{ minHeight: 'calc(100vh / var(--z, 1))', background: '#fff', color: B.ink, fontFamily: "'Inter', system-ui, sans-serif", fontSize: 16, lineHeight: 1.6 }}>
       <style>{`
         .vl-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
         .vl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }

@@ -1,5 +1,14 @@
 /* Mirrors the <helmet> block of BILLING.SYSTEM.dc.html. */
 
+/*
+ * The staff app is drawn at 88% on laptop and desktop screens so a page fits
+ * without zooming the browser out. Phones keep full size. --z lets heights in
+ * vh (which zoom would also shrink) be scaled back up: calc(100vh / var(--z)).
+ */
+@media (min-width: 1000px) {
+  html.app-compact { zoom: 0.88; --z: 0.88; }
+}
+
 body {
   margin: 0;
   background: #f5f6f3;
