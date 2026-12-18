@@ -19,6 +19,8 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, Screen, Select, Table,
 
 /** Kept in CHANNELS for anything already saved, but no longer offered: the platform's own direct settlement replaces them. */
 const RETIRED = ['bankstk', 'manual_till'];
+/** Gateways outside Kenya: the code box holds a country, not a shortcode. */
+const AFRICA = ["flutterwave", "paystack", "azampay", "yopayments"];
 const METHOD_ORDER = ['daraja', 'piggyback_till', 'kopokopo', 'flutterwave', 'paystack', 'azampay', 'yopayments'];
 
 export const CHANNELS = {
@@ -756,8 +758,8 @@ export default function Gateways({ platform = false }) {
       >
         {form && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <Field label="Name" span={2} hint="How you refer to this shortcode, e.g. “Main paybill” or “Eldoret till”">
-              <Input value={form.label} onChange={(e) => setForm((s) => ({ ...s, label: e.target.value }))} placeholder="Main paybill" />
+            <Field label="Name" span={2} hint={AFRICA.includes(form.provider) ? "Any name you will recognise, e.g. “Paystack Ghana”" : "How you refer to this shortcode, e.g. “Main paybill” or “Eldoret till”"}>
+              <Input value={form.label} onChange={(e) => setForm((s) => ({ ...s, label: e.target.value }))} placeholder={AFRICA.includes(form.provider) ? "Paystack Ghana" : "Main paybill"} />
             </Field>
 
             {form.provider === 'piggyback_till' && (
@@ -791,7 +793,7 @@ export default function Gateways({ platform = false }) {
               <Input
                 value={form.shortcode}
                 onChange={(e) => setForm((s) => ({ ...s, shortcode: e.target.value }))}
-                placeholder="4098221"
+                placeholder={AFRICA.includes(form.provider) ? "GH" : "4098221"}
                 style={{ fontFamily: font.mono }}
               />
             </Field>
