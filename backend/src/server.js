@@ -11379,7 +11379,8 @@ app.put('/api/settings/account-format', requirePermission('settings.edit'), wrap
   const fmt = cleanAccountFormat(req.body ?? {});
   if (fmt.enabled) {
     const len = fmt.prefix.length + fmt.digits;
-    if (len < 4 || len > 12) return res.status(400).json({ error: 'Prefix and digits together must make 4 to 12 characters (e.g. CDN + 3 digits).' });
+    if (len < 4) return res.status(400).json({ error: fmt.prefix ? 'Too short: prefix and digits together must make at least 4 characters.' : 'Type a prefix such as CDN, or use at least 4 digits.' });
+    if (len > 12) return res.status(400).json({ error: 'Too long: prefix and digits together must make at most 12 characters.' });
     if (!fmt.prefix && fmt.digits >= 10) return res.status(400).json({ error: 'Without a prefix, use at most 9 digits so it cannot look like a phone number.' });
     if (['SMSCREDIT', 'HOTSPOT', 'JOIN'].some((r) => fmt.prefix.startsWith(r))) return res.status(400).json({ error: 'That prefix is reserved for the system — choose another.' });
   }
@@ -11836,7 +11837,7 @@ app.post('/api/subscribers/:id/account-code', requirePermission('clients.edit'),
 }));
 
 /**
- * A line moved to a dearer package part-way through a paid period (Settings, Preferences, "Charge for a package change").
+ * A line moved to a dearer package part-way through a paid period. Always charged (it used to be optional).
  * The days still left were paid for at the old price, so the difference for those days is owed: it comes out of the wallet, and whatever
  * the wallet cannot cover is taken as days off the expiry, valued at the new package's daily price. A move to a cheaper or equally priced
  * package changes nothing. `before` is the line as it was ({ plan_id, custom_price }), `after` the row once the package was changed.
@@ -11846,8 +11847,7 @@ async function chargePlanChange(req, before, after) {
   try {
     if (!before?.plan_id || !after?.plan_id || before.plan_id === after.plan_id) return null;
     if (!['active', 'grace'].includes(after.status) || !after.expires_at) return null;
-    const { rows: [pref] } = await pool.query("select prefs->>'planChangeCharge' as v from app_settings where tenant_id=$1", [req.tenant.id]);
-    if (pref?.v !== 'Yes') return null;
+    // Always charged: no longer a per-tenant choice.
     const { rows: plans } = await pool.query('select id, title, price, duration_min from plans where tenant_id=$1 and id = any($2::uuid[])', [req.tenant.id, [before.plan_id, after.plan_id]]);
     const oldPlan = plans.find((p) => p.id === before.plan_id);
     const newPlan = plans.find((p) => p.id === after.plan_id);

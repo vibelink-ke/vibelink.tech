@@ -561,7 +561,8 @@
     "date": "2026-12-18",
     "title": "Your own account number pattern (optional)",
     "items": [
-      "Optional account number format under Settings → Preferences: give new clients numbers in your own pattern, such as CDN197, CDN198, instead of a random 5-digit number. Off by default; existing clients keep their numbers. Payments to the shared platform paybill now match an account number however the customer types the capitals, spaces or dashes."
+      "Optional account number format under Settings → Preferences: give new clients numbers in your own pattern, such as CDN197, CDN198, instead of a random 5-digit number. Off by default; existing clients keep their numbers. Payments to the shared platform paybill now match an account number however the customer types the capitals, spaces or dashes.",
+      "Moving a client to a dearer package before their expiry now always charges the difference for the days left: from their wallet first, then as days off the expiry. It is no longer optional. The account number format setting now says clearly when the prefix box is empty."
     ]
   }
 ]

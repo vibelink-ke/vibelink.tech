@@ -1696,9 +1696,7 @@ export default function ClientDetail() {
       >
         {switching && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <Field label="Package" hint={store.settings?.prefs?.planChangeCharge === 'Yes'
-              ? 'The speed changes straight away. A dearer package is charged for the days left: from the wallet first, then as days off the expiry.'
-              : 'The speed changes straight away; their expiry date stays as it is'}>
+            <Field label="Package" hint="The speed changes straight away. A dearer package is charged for the days left: from the wallet first, then as days off the expiry.">
               <Select
                 value={switching.planId}
                 onChange={(e) => setSwitching((s) => ({ ...s, planId: e.target.value }))}

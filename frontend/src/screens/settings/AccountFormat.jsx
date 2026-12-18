@@ -25,6 +25,10 @@ export default function AccountFormat() {
   const example = `${prefix}${String(Math.max(0, Number(f.start) || 0)).padStart(width, '0')}`;
 
   const save = async () => {
+    if (f.enabled && prefix.length + width < 4) {
+      store.toast(prefix ? 'Too short: add digits so prefix and digits make at least 4 characters' : 'Type a prefix such as CDN in the Prefix box, or use at least 4 digits');
+      return;
+    }
     setBusy(true);
     try {
       const saved = await api.saveAccountFormat({ enabled: !!f.enabled, prefix, start: Number(f.start) || 1, digits: width });
@@ -53,7 +57,7 @@ export default function AccountFormat() {
           <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
               <Field label="Prefix" hint="Letters or digits, up to 8. Can be empty">
-                <Input value={f.prefix ?? ''} onChange={set('prefix')} placeholder="CDN" maxLength={8} disabled={!canEdit} style={{ fontFamily: font.mono, textTransform: 'uppercase' }} />
+                <Input value={f.prefix ?? ''} onChange={set('prefix')} placeholder="e.g. CDN (type it)" maxLength={8} disabled={!canEdit} style={{ fontFamily: font.mono, textTransform: 'uppercase' }} />
               </Field>
               <Field label="Start from" hint="Used when no client has the pattern yet">
                 <Input type="number" min="0" value={f.start ?? ''} onChange={set('start')} placeholder="1" disabled={!canEdit} />
