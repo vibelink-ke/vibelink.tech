@@ -203,6 +203,11 @@ function PlatformBalance() {
 }
 
 export default function Gateways({ platform = false }) {
+  // Countries the platform serves, for the country picker on gateways outside Kenya.
+  const [countries, setCountries] = useState([]);
+  useEffect(() => {
+    fetch("/api/public/signup-country").then((r) => (r.ok ? r.json() : null)).then((j) => setCountries(j?.countries ?? [])).catch(() => {});
+  }, []);
   const store = useStore();
   const [gateways, setGateways] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -787,15 +792,30 @@ export default function Gateways({ platform = false }) {
             )}
 
             <Field
-              label={platform && ['flutterwave', 'paystack'].includes(form.provider) ? 'Country it takes licence payments for (UG, TZ, NG…) or ALL' : destCodeLabel(form)}
+              label={platform && ['flutterwave', 'paystack'].includes(form.provider) ? 'Country it takes licence payments for' : destCodeLabel(form)}
               span={2}
             >
-              <Input
-                value={form.shortcode}
-                onChange={(e) => setForm((s) => ({ ...s, shortcode: e.target.value }))}
-                placeholder={AFRICA.includes(form.provider) ? "GH" : "4098221"}
-                style={{ fontFamily: font.mono }}
-              />
+              {AFRICA.includes(form.provider) ? (
+                <Select
+                  value={String(form.shortcode ?? "").toUpperCase()}
+                  onChange={(e) => setForm((s) => ({ ...s, shortcode: e.target.value }))}
+                  options={[
+                    { value: "", label: "Choose a country…" },
+                    ...(platform ? [{ value: "ALL", label: "All countries (any without a gateway of its own)" }] : []),
+                    ...countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code}, ${c.currency})` })),
+                    // A code saved before this list existed, or one the list does not know, stays selectable.
+                    ...(form.shortcode && form.shortcode.toUpperCase() !== "ALL" && !countries.some((c) => c.code === form.shortcode.toUpperCase())
+                      ? [{ value: form.shortcode.toUpperCase(), label: form.shortcode.toUpperCase() }] : []),
+                  ]}
+                />
+              ) : (
+                <Input
+                  value={form.shortcode}
+                  onChange={(e) => setForm((s) => ({ ...s, shortcode: e.target.value }))}
+                  placeholder="4098221"
+                  style={{ fontFamily: font.mono }}
+                />
+              )}
             </Field>
 
             {form.provider === 'piggyback_till' && (form.credentials.dest_type ?? 'till') !== 'till' && (
