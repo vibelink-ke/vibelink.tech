@@ -11314,16 +11314,52 @@ async function accountCodeTaken(tenantId, code, crossTenant) {
   if (crossTenant) {
     const { rowCount } = await pool.query(
       `select 1 from subscribers s join tenants t on t.id = s.tenant_id
-        where t.platform_collect_enabled and s.account_code = $1`,
+        where t.platform_collect_enabled and upper(s.account_code) = upper($1)`,
       [code]);
     return rowCount > 0;
   }
   const { rowCount } = await pool.query(
-    'select 1 from subscribers where tenant_id=$1 and account_code=$2', [tenantId, code]);
+    'select 1 from subscribers where tenant_id=$1 and upper(account_code)=upper($2)', [tenantId, code]);
   return rowCount > 0;
 }
 
+/**
+ * The tenant's own account number pattern (Settings → Preferences), or null
+ * when it is off — the default, which keeps random 5-digit numbers.
+ */
+function cleanAccountFormat(f) {
+  const prefix = String(f?.prefix ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const start = Math.max(0, Math.min(99999999, Math.floor(Number(f?.start) || 0)));
+  const digits = Math.min(8, Math.max(1, Math.floor(Number(f?.digits) || 3)));
+  return { enabled: !!f?.enabled, prefix, start, digits };
+}
+async function accountFormatFor(tenantId) {
+  const { rows: [t] } = await pool.query('select account_format from tenants where id=$1', [tenantId]);
+  return t?.account_format ? cleanAccountFormat(t.account_format) : { enabled: false, prefix: '', start: 1, digits: 3 };
+}
+/** The next number in the pattern: after the highest one in use, skipping any taken. */
+async function nextPatternedCode(tenantId, fmt, crossTenant) {
+  const re = `^${fmt.prefix}([0-9]+)$`;
+  const { rows: [m] } = await pool.query(
+    `select max(substring(upper(account_code) from $2)::bigint) as n
+       from subscribers where tenant_id=$1 and upper(account_code) ~ $2`,
+    [tenantId, re]);
+  let n = Math.max(fmt.start, m?.n != null ? Number(m.n) + 1 : fmt.start);
+  for (let attempt = 0; attempt < 200; attempt++, n++) {
+    const code = `${fmt.prefix}${String(n).padStart(fmt.digits, '0')}`;
+    if (code.length > 12) return null;
+    if (!(await accountCodeTaken(tenantId, code, crossTenant))) return code;
+  }
+  return null;
+}
+
 async function allocateAccountCode(tenantId, crossTenant = false) {
+  const fmt = await accountFormatFor(tenantId).catch(() => null);
+  if (fmt?.enabled) {
+    const code = await nextPatternedCode(tenantId, fmt, crossTenant);
+    if (code) return code;
+    // Pattern exhausted (too long): fall back to a random number rather than fail.
+  }
   for (let attempt = 0; attempt < 40; attempt++) {
     const candidate = digits(5);
     if (!(await accountCodeTaken(tenantId, candidate, crossTenant))) return candidate;
@@ -11332,6 +11368,25 @@ async function allocateAccountCode(tenantId, crossTenant = false) {
   // here, and returning a duplicate would fail on insert anyway.
   return null;
 }
+
+app.get('/api/settings/account-format', requirePermission('settings.view'), wrap(async (req, res) => {
+  const fmt = await accountFormatFor(req.tenant.id);
+  const next = fmt.enabled ? await nextPatternedCode(req.tenant.id, fmt, req.tenant.platform_collect_enabled) : null;
+  res.json({ ...fmt, savedEnabled: fmt.enabled, next });
+}));
+
+app.put('/api/settings/account-format', requirePermission('settings.edit'), wrap(async (req, res) => {
+  const fmt = cleanAccountFormat(req.body ?? {});
+  if (fmt.enabled) {
+    const len = fmt.prefix.length + fmt.digits;
+    if (len < 4 || len > 12) return res.status(400).json({ error: 'Prefix and digits together must make 4 to 12 characters (e.g. CDN + 3 digits).' });
+    if (!fmt.prefix && fmt.digits >= 10) return res.status(400).json({ error: 'Without a prefix, use at most 9 digits so it cannot look like a phone number.' });
+    if (['SMSCREDIT', 'HOTSPOT', 'JOIN'].some((r) => fmt.prefix.startsWith(r))) return res.status(400).json({ error: 'That prefix is reserved for the system — choose another.' });
+  }
+  await pool.query('update tenants set account_format=$2 where id=$1', [req.tenant.id, JSON.stringify(fmt)]);
+  const next = fmt.enabled ? await nextPatternedCode(req.tenant.id, fmt, req.tenant.platform_collect_enabled) : null;
+  res.json({ ...fmt, savedEnabled: fmt.enabled, next });
+}));
 
 app.get('/api/subscribers/new-credentials', requirePermission('clients.view'), wrap(async (req, res) => {
   const account = await allocateAccountCode(req.tenant.id, req.tenant.platform_collect_enabled);

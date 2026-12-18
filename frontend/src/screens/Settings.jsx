@@ -10,6 +10,7 @@ import useLicence from '../app/useLicence';
 import PasswordHelper from '../ui/PasswordHelper';
 import { passwordProblem } from '../lib/password';
 import Gateways from './settings/Gateways';
+import AccountFormat from './settings/AccountFormat';
 import MpesaValidation from './settings/MpesaValidation';
 import Templates from './settings/Templates';
 import { Badge, Button, Card, Field, Input, Modal, Screen, Select, Tabs } from '../ui/primitives';
@@ -1116,6 +1117,8 @@ export default function Settings() {
           </div>
         </Card>
       )}
+
+      {tab === 'prefs' && <AccountFormat />}
 
       {tab === 'prefs' && (
         <Card title="Billing preferences">

@@ -276,6 +276,8 @@ export const api = {
 
   // ── SMS ──
   smsGateways: () => get('/api/sms/gateways'),
+  accountFormat: () => get('/api/settings/account-format'),
+  saveAccountFormat: (f) => put('/api/settings/account-format', f),
   smsGatewayCredentials: (provider) => get(`/api/sms/gateways/${provider}/credentials`),
   saveSmsGateway: (provider, cfg) => put(`/api/sms/gateways/${provider}`, cfg),
   vapidPublicKey: () => get('/api/push/vapid-public-key'),

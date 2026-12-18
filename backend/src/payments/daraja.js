@@ -786,7 +786,8 @@ router.post('/confirm', verifyWebhook, async (req, res) => {
     const { rows: candidates } = await pool.query(
       `select distinct s.tenant_id, t.settlement_commission_pct
          from subscribers s join tenants t on t.id = s.tenant_id
-        where t.platform_collect_enabled and s.account_code = $1`,
+        where t.platform_collect_enabled
+          and upper(regexp_replace(s.account_code, '[^A-Za-z0-9]', '', 'g')) = upper(regexp_replace($1, '[^A-Za-z0-9]', '', 'g'))`,
       [billRef]);
     if (candidates.length === 1) {
       const [c] = candidates;

@@ -556,5 +556,12 @@
       "Every password and key box now has an eye to show what is typed and a copy button. Saved M-Pesa, payment gateway, SMS and WhatsApp keys load back into their edit forms (masked) so they can be viewed and copied, by staff allowed to edit them. The sign-up page is laid out in sections with no inner scrolling.",
       "A page left open during an update no longer shows \"Failed to fetch dynamically imported module\". Screens from the previous version stay available for two weeks, and if one is still missing the page reloads itself into the new version."
     ]
+  },
+  {
+    "date": "2026-12-18",
+    "title": "Your own account number pattern (optional)",
+    "items": [
+      "Optional account number format under Settings → Preferences: give new clients numbers in your own pattern, such as CDN197, CDN198, instead of a random 5-digit number. Off by default; existing clients keep their numbers. Payments to the shared platform paybill now match an account number however the customer types the capitals, spaces or dashes."
+    ]
   }
 ]

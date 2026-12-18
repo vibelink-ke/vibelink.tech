@@ -4184,3 +4184,7 @@ create table if not exists contact_log (
 create index if not exists contact_log_lead on contact_log (lead_id, at desc);
 create index if not exists contact_log_ticket on contact_log (ticket_id, at desc);
 create index if not exists contact_log_tenant_at on contact_log (tenant_id, at desc);
+
+-- Optional account number pattern for new clients, e.g. {"enabled":true,"prefix":"CDN","start":1,"digits":3}.
+-- Null or enabled=false: random 5-digit numbers, as before.
+alter table tenants add column if not exists account_format jsonb;
