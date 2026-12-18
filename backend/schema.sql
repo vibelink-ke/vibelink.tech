@@ -4188,3 +4188,8 @@ create index if not exists contact_log_tenant_at on contact_log (tenant_id, at d
 -- Optional account number pattern for new clients, e.g. {"enabled":true,"prefix":"CDN","start":1,"digits":3}.
 -- Null or enabled=false: random 5-digit numbers, as before.
 alter table tenants add column if not exists account_format jsonb;
+
+-- Hotspot payment methods: Chapa (Ethiopia) and PayChangu (Malawi) added.
+alter table hotspot_settings drop constraint if exists payment_method_valid;
+alter table hotspot_settings add constraint payment_method_valid
+  check (payment_method in ('kopokopo','paybill','bankstk','till','piggyback','flutterwave','paystack','azampay','yopayments','chapa','paychangu'));

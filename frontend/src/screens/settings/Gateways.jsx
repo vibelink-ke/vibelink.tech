@@ -20,8 +20,28 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, Screen, Select, Table,
 /** Kept in CHANNELS for anything already saved, but no longer offered: the platform's own direct settlement replaces them. */
 const RETIRED = ['bankstk', 'manual_till'];
 /** Gateways outside Kenya: the code box holds a country, not a shortcode. */
-const AFRICA = ["flutterwave", "paystack", "azampay", "yopayments"];
-const METHOD_ORDER = ['daraja', 'piggyback_till', 'kopokopo', 'flutterwave', 'paystack', 'azampay', 'yopayments'];
+const AFRICA = ["flutterwave", "paystack", "azampay", "yopayments", "chapa", "paychangu"];
+const METHOD_ORDER = ['daraja', 'piggyback_till', 'kopokopo', 'flutterwave', 'paystack', 'azampay', 'yopayments', 'chapa', 'paychangu'];
+
+/**
+ * How people pay in each country the platform serves, and which gateway here collects it. Shown at the top of the
+ * tenant's Payment gateways page for their own country, with a button to set up the recommended one.
+ */
+const ONE_COUNTRY = { chapa: 'ET', paychangu: 'MW' };
+const LOCAL_METHODS = {
+  KE: { methods: 'M-Pesa, Airtel Money, bank', gateways: ['daraja', 'piggyback_till', 'kopokopo'] },
+  UG: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['yopayments', 'flutterwave'] },
+  TZ: { methods: 'M-Pesa (Vodacom), Mixx by Yas (Tigo Pesa), Airtel Money, Halopesa', gateways: ['azampay', 'flutterwave'] },
+  RW: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['flutterwave'] },
+  GH: { methods: 'MTN Mobile Money, Telecel Cash, AirtelTigo Money', gateways: ['paystack', 'flutterwave'] },
+  NG: { methods: 'Bank transfer, cards, USSD', gateways: ['paystack'] },
+  ZM: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['flutterwave'] },
+  ZA: { methods: 'Cards, instant EFT', gateways: ['paystack'] },
+  MW: { methods: 'Airtel Money, TNM Mpamba, cards', gateways: ['paychangu'] },
+  ET: { methods: 'telebirr, CBE Birr, M-Pesa Ethiopia, bank transfer, cards', gateways: ['chapa'] },
+  CM: { methods: 'MTN Mobile Money, Orange Money', gateways: ['flutterwave'] },
+  SN: { methods: 'Orange Money and other mobile money', gateways: ['flutterwave'] },
+};
 
 export const CHANNELS = {
   daraja: {
@@ -98,6 +118,26 @@ export const CHANNELS = {
       { key: 'client_secret', label: 'Client secret', secret: true },
       { key: 'token_key', label: 'API key (X-API-Key)', secret: true },
       { key: 'sandbox', label: 'Test mode', hint: 'Type yes to use AzamPay’s sandbox; leave blank for live', optional: true },
+    ],
+    services: { pppoe: true, hotspot: true },
+  },
+  chapa: {
+    name: 'Chapa (Ethiopia)',
+    blurb: 'telebirr, CBE Birr, M-Pesa Ethiopia, bank transfer and cards. The customer gets a Chapa payment link. Paid straight into your Chapa account.',
+    codeLabel: 'Country (Ethiopia)',
+    addLabel: 'gateway',
+    fields: [
+      { key: 'secret_key', label: 'Secret key', secret: true, hint: 'Chapa dashboard → Settings → API: the key starting CHASECK' },
+    ],
+    services: { pppoe: true, hotspot: true },
+  },
+  paychangu: {
+    name: 'PayChangu (Malawi)',
+    blurb: 'Airtel Money, TNM Mpamba and cards. The customer gets a PayChangu payment link. Paid straight into your PayChangu account.',
+    codeLabel: 'Country (Malawi)',
+    addLabel: 'gateway',
+    fields: [
+      { key: 'secret_key', label: 'Secret key', secret: true, hint: 'PayChangu dashboard → Settings → API & Webhooks' },
     ],
     services: { pppoe: true, hotspot: true },
   },
@@ -213,7 +253,9 @@ export default function Gateways({ platform = false }) {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null);
   // One dropdown holds every payment method.
-  const [method, setMethod] = useState('daraja');
+  const myCountry = String(store.settings?.org?.country ?? store.session?.country ?? 'KE').toUpperCase();
+  // Start on the gateway recommended for this ISP's country, unless one is already set up.
+  const [method, setMethod] = useState(LOCAL_METHODS[myCountry]?.gateways?.[0] ?? 'daraja');
   const [busy, setBusy] = useState(false);
 
   /**
@@ -401,6 +443,8 @@ export default function Gateways({ platform = false }) {
     paystack: 'Paystack dashboard → Settings → API Keys & Webhooks: paste this as the webhook URL.',
     azampay: 'AzamPay: paste this as the callback URL of your app.',
     yopayments: 'Yo! needs nothing pasted: the address is sent with every payment. Shown here for reference.',
+    chapa: 'Chapa sends payments here by itself. Optionally also paste it in Chapa dashboard → Settings → Webhooks.',
+    paychangu: 'PayChangu sends payments here by itself. Optionally also paste it in PayChangu dashboard → Settings → API & Webhooks.',
   };
   const showWebhook = async (g) => {
     try {
@@ -620,7 +664,23 @@ export default function Gateways({ platform = false }) {
         </Card>
       )}
 
-      {(platform ? ['daraja', 'flutterwave', 'paystack'] : [METHOD_ORDER.includes(method) ? method : 'daraja']).map((provider) => [provider, CHANNELS[provider]]).map(([provider, ch]) => {
+      {!platform && LOCAL_METHODS[myCountry] && (
+        <Card
+          title={`How people pay in ${countries.find((c) => c.code === myCountry)?.name ?? myCountry}`}
+          subtitle={LOCAL_METHODS[myCountry].methods}
+        >
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: 12.5, color: color.muted }}>Collect it with:</span>
+            {LOCAL_METHODS[myCountry].gateways.map((p, i) => (
+              <Button key={p} size="sm" variant={i === 0 ? 'primary' : 'default'} onClick={() => setMethod(p)}>
+                {CHANNELS[p].name}{i === 0 ? ' (recommended)' : ''}{gateways.some((g) => g.provider === p) ? ' ✓' : ''}
+              </Button>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {(platform ? ['daraja', 'flutterwave', 'paystack', 'chapa', 'paychangu'] : [METHOD_ORDER.includes(method) ? method : 'daraja']).map((provider) => [provider, CHANNELS[provider]]).map(([provider, ch]) => {
         const rows = gateways.filter((g) => g.provider === provider);
         const grouped = !platform;
         return (
@@ -715,7 +775,7 @@ export default function Gateways({ platform = false }) {
                           Register URLs
                         </span>
                       )}
-                      {['flutterwave', 'paystack', 'azampay', 'yopayments'].includes(g.provider) && (
+                      {AFRICA.includes(g.provider) && (
                         <span
                           onClick={() => showWebhook(g)}
                           title="The address to paste into the provider's dashboard so payments are confirmed"
@@ -792,7 +852,7 @@ export default function Gateways({ platform = false }) {
             )}
 
             <Field
-              label={platform && ['flutterwave', 'paystack'].includes(form.provider) ? 'Country it takes licence payments for' : destCodeLabel(form)}
+              label={platform && AFRICA.includes(form.provider) ? 'Country it takes licence payments for' : destCodeLabel(form)}
               span={2}
             >
               {AFRICA.includes(form.provider) ? (
@@ -801,8 +861,8 @@ export default function Gateways({ platform = false }) {
                   onChange={(e) => setForm((s) => ({ ...s, shortcode: e.target.value }))}
                   options={[
                     { value: "", label: "Choose a country…" },
-                    ...(platform ? [{ value: "ALL", label: "All countries (any without a gateway of its own)" }] : []),
-                    ...countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code}, ${c.currency})` })),
+                    ...(platform && !ONE_COUNTRY[form.provider] ? [{ value: "ALL", label: "All countries (any without a gateway of its own)" }] : []),
+                    ...countries.filter((c) => !ONE_COUNTRY[form.provider] || ONE_COUNTRY[form.provider] === c.code).map((c) => ({ value: c.code, label: `${c.name} (${c.code}, ${c.currency})` })),
                     // A code saved before this list existed, or one the list does not know, stays selectable.
                     ...(form.shortcode && form.shortcode.toUpperCase() !== "ALL" && !countries.some((c) => c.code === form.shortcode.toUpperCase())
                       ? [{ value: form.shortcode.toUpperCase(), label: form.shortcode.toUpperCase() }] : []),

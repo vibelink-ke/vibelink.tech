@@ -98,13 +98,14 @@ export async function platformLicenceGateway(country) {
   const code = String(country || 'KE').trim().toUpperCase();
   const { rows } = await pool.query(
     `select * from tenant_payment_config
-      where scope = 'platform' and provider in ('flutterwave', 'paystack') order by id`).catch(() => ({ rows: [] }));
-  const canServe = (g) => (g.provider === 'flutterwave' ? FLUTTERWAVE_MM.has(code) : true);
-  const exact = rows.find((g) => String(g.shortcode ?? '').trim().toUpperCase() === code);
+      where scope = 'platform' and provider in ('flutterwave', 'paystack', 'chapa', 'paychangu') order by id`).catch(() => ({ rows: [] }));
+  const ONLY = { chapa: 'ET', paychangu: 'MW' };
+  const canServe = (g) => (ONLY[g.provider] ? ONLY[g.provider] === code : g.provider === 'flutterwave' ? FLUTTERWAVE_MM.has(code) : true);
+  const exact = rows.find((g) => String(g.shortcode ?? '').trim().toUpperCase() === code && canServe(g));
   if (exact) return exact;
   const any = rows.filter((g) => ['ALL', '*', ''].includes(String(g.shortcode ?? '').trim().toUpperCase()) && canServe(g));
   // Mobile money first where Flutterwave has it; a Paystack checkout everywhere else.
-  return any.find((g) => g.provider === 'flutterwave') ?? any.find((g) => g.provider === 'paystack') ?? null;
+  return any.find((g) => ONLY[g.provider]) ?? any.find((g) => g.provider === 'flutterwave') ?? any.find((g) => g.provider === 'paystack') ?? null;
 }
 
 /** Defaults for a brand-new tenant in this country: its currency, timezone and licence rates. */

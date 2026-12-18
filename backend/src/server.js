@@ -16041,7 +16041,7 @@ async function tenantPromptStatus(tenantId, checkoutId) {
   const { rows: [pend] } = await pool.query(
     `select * from stk_requests
       where checkout_id = $1 and purpose->>'type' = 'tenant_fee' and purpose->>'tenant_id' = $2
-        and status = 'pending' and provider in ('flutterwave', 'paystack')`,
+        and status = 'pending' and provider in ('flutterwave', 'paystack', 'chapa', 'paychangu')`,
     [checkoutId, tenantId]);
   if (pend) {
     const { checkPending } = await import('./payments/africa.js');

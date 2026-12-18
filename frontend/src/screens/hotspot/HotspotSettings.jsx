@@ -17,6 +17,8 @@ const PAYMENT_METHODS = [
   { value: 'paystack', label: 'Paystack (Ghana, Nigeria, South Africa, Kenya)' },
   { value: 'azampay', label: 'AzamPay (Tanzania)' },
   { value: 'yopayments', label: 'Yo! Payments (Uganda)' },
+  { value: 'chapa', label: 'Chapa (Ethiopia: telebirr, CBE Birr)' },
+  { value: 'paychangu', label: 'PayChangu (Malawi: Airtel Money, TNM Mpamba)' },
 ];
 const EXPIRY = [
   { value: 'login', label: 'Expire after first login' },

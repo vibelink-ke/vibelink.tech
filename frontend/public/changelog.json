@@ -564,7 +564,8 @@
       "Optional account number format under Settings → Preferences: give new clients numbers in your own pattern, such as CDN197, CDN198, instead of a random 5-digit number. Off by default; existing clients keep their numbers. Payments to the shared platform paybill now match an account number however the customer types the capitals, spaces or dashes.",
       "Moving a client to a dearer package before their expiry now always charges the difference for the days left: from their wallet first, then as days off the expiry. It is no longer optional. The account number format setting now says clearly when the prefix box is empty.",
       "On laptop and desktop screens the whole app is drawn a little smaller (88%) so more of each page fits without zooming the browser out. Phones are unchanged.",
-      "Account number format: new clients now get the first free number in your pattern, so a gap left by a deleted client (for example CDN7 between CDN1 and CDN250) is filled before the sequence grows. A number whose old wallet still holds money is not reused."
+      "Account number format: new clients now get the first free number in your pattern, so a gap left by a deleted client (for example CDN7 between CDN1 and CDN250) is filled before the sequence grows. A number whose old wallet still holds money is not reused.",
+      "Payment gateways now open with how people pay in your country (for example MTN Mobile Money and Airtel Money in Uganda, telebirr and CBE Birr in Ethiopia) and which gateway collects it, with the recommended one first. New gateways: Chapa for Ethiopia (telebirr, CBE Birr, M-Pesa Ethiopia, bank, card) and PayChangu for Malawi (Airtel Money, TNM Mpamba, card), for internet bills, hotspot and licence payments."
     ]
   }
 ]

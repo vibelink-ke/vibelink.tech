@@ -15,13 +15,15 @@ import { COUNTRIES, normaliseMsisdn, tenantCountry } from '../phone.js';
  *   paystack     mobile money in Ghana and Kenya; hosted checkout (card, bank transfer) in Nigeria, South Africa and the rest
  *   azampay      Tanzania: M-Pesa, Tigo Pesa, Airtel Money, Halopesa, Azampesa
  *   yopayments   Uganda: MTN Mobile Money and Airtel Money
+ *   chapa        Ethiopia: telebirr, CBE Birr, M-Pesa Ethiopia, bank and card (hosted checkout)
+ *   paychangu    Malawi: Airtel Money, TNM Mpamba and card (hosted checkout)
  *
  * A payment is never credited because a webhook said so. Flutterwave and Paystack are asked directly (their verify
  * endpoints) before anything is applied; AzamPay and Yo! carry no checkable signature, so their callbacks are only
  * accepted on a URL holding the gateway's own secret, and the amount credited is always the one recorded when the charge
  * was started, never one the callback claims.
  */
-export const AFRICA_PROVIDERS = ['flutterwave', 'paystack', 'azampay', 'yopayments'];
+export const AFRICA_PROVIDERS = ['flutterwave', 'paystack', 'azampay', 'yopayments', 'chapa', 'paychangu'];
 
 /** Credentials each provider needs, for the "test" button and for validation. */
 export const REQUIRED = {
@@ -29,6 +31,8 @@ export const REQUIRED = {
   paystack: ['secret_key'],
   azampay: ['app_name', 'client_id', 'client_secret', 'token_key'],
   yopayments: ['api_username', 'api_password'],
+  chapa: ['secret_key'],
+  paychangu: ['secret_key'],
 };
 
 const http = axios.create({ timeout: 25000 });
@@ -216,7 +220,108 @@ const yopayments = {
   async test() { /* no read-only call to check the credentials with; the fields being present is all that can be said */ },
 };
 
-const ADAPTERS = { flutterwave: flw, paystack, azampay, yopayments };
+// ── Chapa (Ethiopia) and PayChangu (Malawi) ─────────────────────────────────
+// Both are a hosted checkout: the customer opens a link and pays with their local wallet (telebirr, CBE Birr…; Airtel
+// Money, TNM Mpamba…) or a card. Each payment carries its own callback address (the gateway's secret webhook URL), and a
+// payment is only credited after asking the provider directly, whatever the callback said.
+const ownCallback = (provider, c, creds) =>
+  `${process.env.BASE_URL ?? ''}/webhooks/africa/${provider}/${c.gatewayId}?k=${encodeURIComponent(creds.webhook_key ?? '')}`;
+const providerMessage = (data, fallback) => {
+  const m = data?.message;
+  if (!m) return fallback;
+  return typeof m === 'string' ? m : Object.values(m).flat().join(' ');
+};
+const splitName = (name) => {
+  const parts = String(name || 'Customer').trim().split(/\s+/);
+  return { first: parts[0] || 'Customer', last: parts.slice(1).join(' ') || 'Customer' };
+};
+// "Not found yet" from a verify call means the customer has not paid yet, not that the payment failed.
+const stillWaiting = (e) => [400, 404].includes(e?.response?.status);
+
+const chapa = {
+  async charge(creds, c) {
+    if (!['ETB', 'USD'].includes(c.currency)) throw new Error('Chapa takes Ethiopian birr (ETB) or US dollars only. Set the currency under Settings → General.');
+    const n = splitName(c.name);
+    const { data } = await http.post('https://api.chapa.co/v1/transaction/initialize', {
+      amount: String(c.amount), currency: c.currency, email: c.email, first_name: n.first, last_name: n.last,
+      tx_ref: c.txRef, callback_url: ownCallback('chapa', c, creds),
+    }, { headers: { Authorization: `Bearer ${creds.secret_key}` } }).catch((e) => ({ data: e.response?.data }));
+    const url = data?.data?.checkout_url;
+    if (!url) throw new Error(providerMessage(data, 'Chapa did not accept the charge'));
+    return { redirectUrl: url, note: 'Open the link to pay with telebirr, CBE Birr, M-Pesa or card' };
+  },
+  async verify(creds, stk) {
+    let data;
+    try {
+      ({ data } = await http.get(`https://api.chapa.co/v1/transaction/verify/${encodeURIComponent(stk.checkout_id)}`,
+        { headers: { Authorization: `Bearer ${creds.secret_key}` } }));
+    } catch (e) {
+      if (stillWaiting(e)) return { state: 'pending' };
+      throw e;
+    }
+    const d = data?.data;
+    const st = String(d?.status ?? '').toLowerCase();
+    if (st === 'success') {
+      if (Number(d.amount) + 0.01 < Number(stk.amount)) return { state: 'failed', desc: 'Amount paid is less than expected' };
+      return { state: 'success', ref: String(d.reference ?? stk.checkout_id) };
+    }
+    return ['failed', 'cancelled', 'canceled'].includes(st) ? { state: 'failed', desc: 'Payment was not completed' } : { state: 'pending' };
+  },
+  parse: (req) => {
+    const b = { ...(req.query ?? {}), ...(req.body ?? {}) };
+    return { checkoutId: b.tx_ref ?? b.trx_ref ?? null, claimed: String(b.status ?? b.event ?? '').toLowerCase() };
+  },
+  async test(creds) {
+    await http.get('https://api.chapa.co/v1/banks', { headers: { Authorization: `Bearer ${creds.secret_key}` } });
+  },
+};
+
+const paychangu = {
+  async charge(creds, c) {
+    if (!['MWK', 'USD'].includes(c.currency)) throw new Error('PayChangu takes Malawian kwacha (MWK) or US dollars only. Set the currency under Settings → General.');
+    const n = splitName(c.name);
+    const back = ownCallback('paychangu', c, creds);
+    const { data } = await http.post('https://api.paychangu.com/payment', {
+      amount: Math.round(c.amount), currency: c.currency, email: c.email, first_name: n.first, last_name: n.last,
+      tx_ref: c.txRef, callback_url: back, return_url: back,
+      customization: { title: 'Internet payment', description: c.description || 'Internet payment' },
+    }, { headers: { Authorization: `Bearer ${creds.secret_key}`, Accept: 'application/json' } }).catch((e) => ({ data: e.response?.data }));
+    const url = data?.data?.checkout_url;
+    if (!url) throw new Error(providerMessage(data, 'PayChangu did not accept the charge'));
+    return { redirectUrl: url, note: 'Open the link to pay with Airtel Money, TNM Mpamba or card' };
+  },
+  async verify(creds, stk) {
+    let data;
+    try {
+      ({ data } = await http.get(`https://api.paychangu.com/verify-payment/${encodeURIComponent(stk.checkout_id)}`,
+        { headers: { Authorization: `Bearer ${creds.secret_key}`, Accept: 'application/json' } }));
+    } catch (e) {
+      if (stillWaiting(e)) return { state: 'pending' };
+      throw e;
+    }
+    const d = data?.data;
+    const st = String(d?.status ?? '').toLowerCase();
+    if (st === 'success') {
+      if (Number(d.amount) + 0.5 < Number(stk.amount)) return { state: 'failed', desc: 'Amount paid is less than expected' };
+      return { state: 'success', ref: String(d.reference ?? stk.checkout_id) };
+    }
+    return ['failed', 'cancelled', 'canceled'].includes(st) ? { state: 'failed', desc: 'Payment was not completed' } : { state: 'pending' };
+  },
+  parse: (req) => {
+    const b = { ...(req.query ?? {}), ...(req.body ?? {}) };
+    return { checkoutId: b.tx_ref ?? b.data?.tx_ref ?? null, claimed: String(b.status ?? '').toLowerCase() };
+  },
+  async test(creds) {
+    // No read-only "who am I" call: ask about a payment that does not exist. A refused key says so; "not found" means the key works.
+    try {
+      await http.get('https://api.paychangu.com/verify-payment/vl-key-check', { headers: { Authorization: `Bearer ${creds.secret_key}`, Accept: 'application/json' } });
+    } catch (e) {
+      if ([401, 403].includes(e?.response?.status)) throw new Error('PayChangu refused the secret key');
+    }
+  },
+};
+
+const ADAPTERS = { flutterwave: flw, paystack, azampay, yopayments, chapa, paychangu };
 
 /** "Is this credential set accepted by the provider?" — null when fine, otherwise the problem in words. */
 export async function testCredentials(provider, gwId, creds) {
@@ -333,6 +438,13 @@ async function confirm(req) {
 }
 
 router.all(['/:provider/:gatewayId', '/:provider/:gatewayId/:outcome'], (req, res) => {
-  res.status(200).json({ ok: true });   // acknowledge at once; the work happens after
+  // Chapa and PayChangu send the customer's browser back here after paying: give them a page, not JSON.
+  if (req.method === 'GET' && req.accepts(['json', 'html']) === 'html') {
+    res.status(200).type('html').send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment</title>'
+      + '<body style="font-family:system-ui,sans-serif;text-align:center;padding:18vh 20px;color:#161a17"><h2>Thank you</h2>'
+      + '<p>Your payment is being confirmed. You can close this page and go back.</p></body>');
+  } else {
+    res.status(200).json({ ok: true });   // acknowledge at once; the work happens after
+  }
   confirm(req).catch((e) => console.error('africa webhook:', e.message));
 });
