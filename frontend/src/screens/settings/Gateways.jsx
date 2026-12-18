@@ -457,7 +457,7 @@ export default function Gateways({ platform = false }) {
 
   const test = async (g) => {
     try {
-      const r = await api.testPaymentMethod(g.provider);
+      const r = await api.testPaymentMethod(g.provider, g.id);
       store.toast(r.note ? `${CHANNELS[g.provider].name}: ${r.note}` : r.ok ? `${CHANNELS[g.provider].name}: credentials complete` : `Missing ${r.missing.join(', ')}`);
     } catch (e) {
       store.toast(e.message);

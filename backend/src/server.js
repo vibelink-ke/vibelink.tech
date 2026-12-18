@@ -13620,7 +13620,14 @@ app.post('/api/payment-methods/:provider/test', requireRole('owner'), wrap(async
   }[req.params.provider];
   if (!required) return res.status(400).json({ error: 'unknown channel' });
 
-  const { rows: [cfg] } = await pool.query(
+  // The row whose Test was pressed: one of this tenant's own, or (platform owner only) a platform gateway.
+  const wanted = req.body?.gatewayId;
+  const { rows: [cfg] } = wanted
+    ? await pool.query(
+      `select id, shortcode, credentials from tenant_payment_config
+        where id=$1 and provider=$2 and ((tenant_id=$3 and scope='tenant') or (scope='platform' and $4::boolean))`,
+      [wanted, req.params.provider, req.tenant.id, !!req.session?.is_super_admin])
+    : await pool.query(
     // A tenant can hold more than one gateway per provider now (e.g. an
     // ordinary Daraja paybill plus a dedicated platform-collect one) — this
     // tests the default, same as config() would pick for an ordinary charge.

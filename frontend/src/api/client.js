@@ -272,7 +272,7 @@ export const api = {
   addPaymentMethod: (cfg) => post('/api/payment-methods', cfg),
   setDefaultPaymentMethod: (id) => post(`/api/payment-methods/${id}/default`, {}),
   deletePaymentMethod: (id) => del(`/api/payment-methods/${id}`),
-  testPaymentMethod: (provider) => post(`/api/payment-methods/${provider}/test`, {}),
+  testPaymentMethod: (provider, gatewayId) => post(`/api/payment-methods/${provider}/test`, gatewayId ? { gatewayId } : {}),
 
   // ── SMS ──
   smsGateways: () => get('/api/sms/gateways'),
