@@ -95,17 +95,36 @@ const FLUTTERWAVE_MM = new Set(['UG', 'TZ', 'RW', 'GH', 'ZM', 'CM', 'CI', 'SN', 
  * takes licence payments for, or ALL for every country it can serve. null when nothing is set up for that country.
  */
 export async function platformLicenceGateway(country) {
+  return (await platformLicenceGateways(country))[0] ?? null;
+}
+
+/** What each licence gateway takes, in the words a paying ISP picks by. */
+export const LICENCE_METHOD_LABEL = {
+  mpesa: 'M-Pesa',
+  flutterwave: 'Mobile money (Flutterwave)',
+  paystack: 'Card, bank transfer or mobile money (Paystack)',
+  chapa: 'telebirr, CBE Birr or card (Chapa)',
+  paychangu: 'Airtel Money, TNM Mpamba or card (PayChangu)',
+};
+
+/**
+ * Every platform gateway an ISP in this country can pay its licence through, best first: one saved for that
+ * country, then the ones for ALL that can serve it. The ISP picks among them on its Licence page.
+ */
+export async function platformLicenceGateways(country) {
   const code = String(country || 'KE').trim().toUpperCase();
   const { rows } = await pool.query(
     `select * from tenant_payment_config
       where scope = 'platform' and provider in ('flutterwave', 'paystack', 'chapa', 'paychangu') order by id`).catch(() => ({ rows: [] }));
   const ONLY = { chapa: 'ET', paychangu: 'MW' };
   const canServe = (g) => (ONLY[g.provider] ? ONLY[g.provider] === code : g.provider === 'flutterwave' ? FLUTTERWAVE_MM.has(code) : true);
-  const exact = rows.find((g) => String(g.shortcode ?? '').trim().toUpperCase() === code && canServe(g));
-  if (exact) return exact;
+  const exact = rows.filter((g) => String(g.shortcode ?? '').trim().toUpperCase() === code && canServe(g));
   const any = rows.filter((g) => ['ALL', '*', ''].includes(String(g.shortcode ?? '').trim().toUpperCase()) && canServe(g));
-  // Mobile money first where Flutterwave has it; a Paystack checkout everywhere else.
-  return any.find((g) => ONLY[g.provider]) ?? any.find((g) => g.provider === 'flutterwave') ?? any.find((g) => g.provider === 'paystack') ?? null;
+  // Local wallets first (Chapa, PayChangu), then mobile money where Flutterwave has it, then a Paystack checkout.
+  const rank = (g) => (ONLY[g.provider] ? 0 : g.provider === 'flutterwave' ? 1 : 2);
+  const seen = new Set();
+  return [...exact.sort((a, b) => rank(a) - rank(b)), ...any.sort((a, b) => rank(a) - rank(b))]
+    .filter((g) => (seen.has(g.provider) ? false : seen.add(g.provider)));
 }
 
 /** Defaults for a brand-new tenant in this country: its currency, timezone and licence rates. */

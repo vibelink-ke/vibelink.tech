@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { color, font, kes } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
-import { Badge, Button, Card, Empty, Field, Grid, Input, Screen, Stat, Table } from '../ui/primitives';
+import { Badge, Button, Card, Empty, Field, Grid, Input, Screen, Select, Stat, Table } from '../ui/primitives';
 import { downloadStatement } from '../lib/export';
 
 const SALES_EMAIL = 'sales@vibelink.co.ke';
@@ -49,6 +49,9 @@ export default function Licence() {
   const [phone, setPhone] = useState('');
   const [amount, setAmount] = useState('');
   const [state, setState] = useState({ kind: 'idle' });   // idle | sending | waiting | done | failed
+  // How this ISP chose to pay last time, kept on this device.
+  const [method, setMethodState] = useState(() => localStorage.getItem('vibelink_licence_method') ?? '');
+  const setMethod = (v) => { setMethodState(v); localStorage.setItem('vibelink_licence_method', v); };
   const cancelled = useRef(false);
 
   const load = async () => {
@@ -75,7 +78,7 @@ export default function Licence() {
   const send = async () => {
     setState({ kind: 'sending' });
     try {
-      const { checkoutId, redirectUrl, note } = await api.billingPay({ phone, amount: amount === '' ? undefined : Number(amount) });
+      const { checkoutId, redirectUrl, note } = await api.billingPay({ phone, amount: amount === '' ? undefined : Number(amount), method: chosen?.id });
       // Paystack and some Flutterwave methods finish on their own page: open it, and keep checking here meanwhile.
       if (redirectUrl) window.open(redirectUrl, '_blank', 'noopener');
       setState({ kind: 'waiting', note: note ?? null, redirectUrl: redirectUrl ?? null });
@@ -131,7 +134,9 @@ export default function Licence() {
   const busy = state.kind === 'sending' || state.kind === 'waiting';
   // The ISP's own currency, and how it pays: M-Pesa in Kenya, the platform's Flutterwave or Paystack elsewhere.
   const cur = data.currency ?? 'KES';
-  const mpesa = (data.payWith ?? 'mpesa') === 'mpesa';
+  const options = data.payOptions ?? [];
+  const chosen = options.find((o) => o.id === method) ?? options[0] ?? null;
+  const mpesa = (chosen?.provider ?? data.payWith ?? 'mpesa') === 'mpesa';
 
   return (
     <Screen
@@ -186,6 +191,12 @@ export default function Licence() {
           >
             {data.canPrompt ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {options.length > 1 && (
+                  <Field label="Pay with" hint="Choose what suits you. We remember it on this device.">
+                    <Select value={chosen?.id ?? ''} onChange={(e) => setMethod(e.target.value)} disabled={busy}
+                      options={options.map((o) => ({ value: o.id, label: o.label }))} />
+                  </Field>
+                )}
                 <Field label={mpesa ? 'M-Pesa number' : `Mobile number${data.countryName ? ` (${data.countryName})` : ''}`}>
                   <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={mpesa ? '07xx xxx xxx' : 'Your mobile money number'} autoComplete="tel" disabled={busy} />
                 </Field>
@@ -215,7 +226,7 @@ export default function Licence() {
             )}
           </Card>
 
-          {mpesa && <Card title="Pay to our paybill" subtitle="From any phone, at any time. Use your reference as the account number so it credits you automatically.">
+          {data.paybill && <Card title="Pay to our paybill" subtitle="From any phone, at any time. Use your reference as the account number so it credits you automatically.">
             {data.paybill ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <CopyBox label="Paybill number" value={String(data.paybill)} />

@@ -15987,12 +15987,14 @@ async function promptTenantFee(tenantId, body) {
     };
   }
 
-  // Outside Kenya: the platform's own Flutterwave or Paystack account, charged in the ISP's own currency. The payment
+  // The method the ISP picked on its Licence page, or the default (the first) when it did not say.
+  const choice = summary.payOptions.find((o) => o.id === String(body?.method ?? '')) ?? summary.payOptions[0];
+
+  // A platform gateway (Flutterwave, Paystack, Chapa, PayChangu), charged in the ISP's own currency. The payment
   // comes back through the same tenant_fee path as an M-Pesa one (daraja.js handleStkResult → applyTenantPayment).
-  if (summary.country !== 'KE') {
-    const { platformLicenceGateway } = await import('./country-prices.js');
+  if (choice.provider !== 'mpesa') {
     const { africaStk } = await import('./payments/africa.js');
-    const gw = await platformLicenceGateway(summary.country);
+    const { rows: [gw] } = await pool.query("select * from tenant_payment_config where id=$1 and scope='platform'", [choice.id]);
     if (!gw) return { status: 503, json: { error: 'Online licence payments are not switched on for your country yet. Contact us to pay by bank transfer.' } };
     const amount = body?.amount == null || body.amount === '' ? summary.amountDue : Number(body.amount);
     if (!(amount >= 1)) return { status: 400, json: { error: summary.amountDue > 0 ? 'Enter the amount to pay.' : 'Nothing is due right now. Enter an amount to pay ahead.' } };

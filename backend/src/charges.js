@@ -1,5 +1,5 @@
 import { pool, config, platformCollectConfig } from './db.js';
-import { activationFeeFor, tierParam, pricesFor, platformLicenceGateway } from './country-prices.js';
+import { activationFeeFor, tierParam, pricesFor, platformLicenceGateways, LICENCE_METHOD_LABEL } from './country-prices.js';
 
 /**
  * What tenants are charged each month for using the platform — one of two
@@ -445,8 +445,13 @@ export async function billingSummary(tenantId) {
   const country = String(t?.country ?? 'KE').trim().toUpperCase();
   const price = await pricesFor(country);
   const act = price.activation;
-  const gateway = country === 'KE' ? null : await platformLicenceGateway(country);
-  const payWith = country === 'KE' ? (paybill ? 'mpesa' : null) : gateway?.provider ?? null;
+  // Every way this ISP can pay: M-Pesa through the platform paybill in Kenya, and each platform gateway that serves
+  // its country. The ISP picks one on its Licence page; the first is the default.
+  const payOptions = [
+    ...(country === 'KE' && paybill ? [{ id: 'mpesa', provider: 'mpesa', label: LICENCE_METHOD_LABEL.mpesa }] : []),
+    ...(await platformLicenceGateways(country).catch(() => [])).map((g) => ({ id: String(g.id), provider: g.provider, label: LICENCE_METHOD_LABEL[g.provider] ?? g.provider })),
+  ];
+  const payWith = payOptions[0]?.provider ?? null;
   const lapsed = ['active', 'trial'].includes(t?.status) && !!t?.licence_lapsed;
   const readOnly = t?.status === 'readonly' || (t?.status === 'suspended' && t?.suspended_reason === 'expired') || lapsed;
   const trialEnded = readOnly && !t?.converted_at;
@@ -493,5 +498,6 @@ export async function billingSummary(tenantId) {
     countryName: price.name,
     currency: price.currency,
     payWith,
+    payOptions,
   };
 }
