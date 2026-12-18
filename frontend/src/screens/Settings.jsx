@@ -1160,18 +1160,7 @@ export default function Settings() {
         </Card>
       )}
 
-      {tab === 'prefs' && (
-        <Card
-          title="Charge for a package change"
-          subtitle="When a client is moved to a dearer package before their expiry, charge the difference for the days they have left. It is taken from their wallet. If the wallet does not cover it, the rest is taken as days off their expiry, at the new package's daily price. Moving to a cheaper package changes nothing."
-          style={{ marginTop: 14 }}
-        >
-          <div style={{ fontSize: 13, color: color.neutralInk }}>
-            Always on. Example: 15 days left, moving from KES 1,500 to KES 2,500 a month, owes KES 500. With an empty wallet that is 6 days off the expiry.
-          </div>
-        </Card>
-      )}
-
+      {/* Charging for a package change is always on (see chargePlanChange in server.js): nothing to set here. */}
       {tab === 'prefs' && (
         <Card
           title="Tax"
