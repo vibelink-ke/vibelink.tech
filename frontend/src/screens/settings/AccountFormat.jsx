@@ -59,7 +59,7 @@ export default function AccountFormat() {
               <Field label="Prefix" hint="Letters or digits, up to 8. Can be empty">
                 <Input value={f.prefix ?? ''} onChange={set('prefix')} placeholder="e.g. CDN (type it)" maxLength={8} disabled={!canEdit} style={{ fontFamily: font.mono, textTransform: 'uppercase' }} />
               </Field>
-              <Field label="Start from" hint="Used when no client has the pattern yet">
+              <Field label="Start from" hint="The lowest number handed out">
                 <Input type="number" min="0" value={f.start ?? ''} onChange={set('start')} placeholder="1" disabled={!canEdit} />
               </Field>
               <Field label="Digits" hint="Padded with zeros: 3 gives 001">
@@ -69,7 +69,7 @@ export default function AccountFormat() {
             <div style={{ fontSize: 12.5, color: color.neutralInk }}>
               Looks like <strong style={{ fontFamily: font.mono }}>{example}</strong>
               {f.next && f.savedEnabled && <> · next new client: <strong style={{ fontFamily: font.mono }}>{f.next}</strong></>}
-              . The number continues after the highest one already in use, and any number already taken is skipped.
+              . New clients get the first free number from the start number up, so gaps left by deleted clients are filled first.
             </div>
           </>
         )}

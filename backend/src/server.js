@@ -11337,15 +11337,26 @@ async function accountFormatFor(tenantId) {
   const { rows: [t] } = await pool.query('select account_format from tenants where id=$1', [tenantId]);
   return t?.account_format ? cleanAccountFormat(t.account_format) : { enabled: false, prefix: '', start: 1, digits: 3 };
 }
-/** The next number in the pattern: after the highest one in use, skipping any taken. */
+/**
+ * The lowest free number in the pattern, from the start number up: a gap left
+ * by a deleted client (CDN1…CDN250 with CDN7 missing gives CDN7) is filled
+ * before the sequence grows. Compared by number, so CDN007 and CDN7 count as
+ * the same. A number whose wallet still holds money is not reused, or the new
+ * client would inherit someone else's balance.
+ */
 async function nextPatternedCode(tenantId, fmt, crossTenant) {
   const re = `^${fmt.prefix}([0-9]+)$`;
-  const { rows: [m] } = await pool.query(
-    `select max(substring(upper(account_code) from $2)::bigint) as n
-       from subscribers where tenant_id=$1 and upper(account_code) ~ $2`,
+  const { rows } = await pool.query(
+    `select substring(upper(account_code) from $2)::bigint as n from subscribers where tenant_id=$1 and upper(account_code) ~ $2
+     union
+     select substring(upper(account_code) from $2)::bigint from account_wallets where tenant_id=$1 and balance <> 0 and upper(account_code) ~ $2`,
     [tenantId, re]);
-  let n = Math.max(fmt.start, m?.n != null ? Number(m.n) + 1 : fmt.start);
-  for (let attempt = 0; attempt < 200; attempt++, n++) {
+  const used = new Set(rows.map((r) => Number(r.n)));
+  let n = fmt.start;
+  // Only numbers not already in use count as tries, so a long sequence never runs out.
+  for (let tries = 0; tries < 200; n++) {
+    if (used.has(n)) continue;
+    tries++;
     const code = `${fmt.prefix}${String(n).padStart(fmt.digits, '0')}`;
     if (code.length > 12) return null;
     if (!(await accountCodeTaken(tenantId, code, crossTenant))) return code;
