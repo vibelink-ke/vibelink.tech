@@ -568,5 +568,12 @@
       "Payment gateways now open with how people pay in your country (for example MTN Mobile Money and Airtel Money in Uganda, telebirr and CBE Birr in Ethiopia) and which gateway collects it, with the recommended one first. New gateways: Chapa for Ethiopia (telebirr, CBE Birr, M-Pesa Ethiopia, bank, card) and PayChangu for Malawi (Airtel Money, TNM Mpamba, card), for internet bills, hotspot and licence payments.",
       "Licence & billing: when more than one way to pay is set up for your country (for example M-Pesa and card through Paystack), choose the one that suits you under \"Pay with\". The choice is remembered on that device."
     ]
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Import an M-Pesa statement",
+    "items": [
+      "Payments → Reconcile statement: import an M-Pesa statement file (CSV from the M-Pesa org portal). Every customer payment on it that is not already recorded is applied to its account by the account number typed, so payments that never reached the system are caught up. Codes already recorded are skipped, so it is safe to repeat."
+    ]
   }
 ]

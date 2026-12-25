@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { readStatement } from '../lib/mpesaStatement';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { color, font, radius, kes, cur } from '../theme/tokens';
 import { useStore } from '../state/store';
@@ -536,6 +537,44 @@ export default function Payments() {
             `${r.skipped} unreadable`,
             ...(r.verified ? [`${r.refused} not confirmed by M-Pesa, so not applied`, `${r.waiting} still waiting for M-Pesa's answer`] : []),
             ...(r.lines ?? []).slice(0, 25).map((l) => (l.ref ? `${l.ref}  KES ${l.amount}: ${l.outcome}` : `"${l.line}": ${l.outcome}`)),
+          ],
+        }),
+      });
+      setReconcileText(null);
+    } catch {
+      // Reported in the dialog.
+    }
+  };
+
+  /**
+   * An M-Pesa statement file (CSV from the M-Pesa org portal): read here, then sent in batches so a long statement
+   * never runs into a request timeout. Payments already recorded are skipped by the server.
+   */
+  const importStatementFile = async (file) => {
+    if (!file) return;
+    const read = readStatement(await file.text());
+    if (read.error) return store.toast(read.error);
+    if (!read.rows.length) return store.toast('No customer payments found in that statement.');
+    if (!window.confirm(`${read.rows.length} customer payment(s), KES ${Math.round(read.total).toLocaleString('en-KE')} in all. Any not already recorded will be applied to their accounts now, and those customers get their usual receipt SMS. Continue?`)) return;
+    try {
+      await action.run('Importing the M-Pesa statement', async () => {
+        const sum = { applied: 0, unmatched: 0, duplicate: 0, skipped: read.skipped, amountApplied: 0, lines: [] };
+        for (let i = 0; i < read.rows.length; i += 40) {
+          const r = await api.importStatement(read.rows.slice(i, i + 40));
+          for (const k of ['applied', 'unmatched', 'duplicate', 'skipped', 'amountApplied']) sum[k] += r[k] ?? 0;
+          sum.lines.push(...(r.lines ?? []));
+        }
+        await store.reload();
+        return sum;
+      }, {
+        working: `Applying ${read.rows.length} payment(s)…`,
+        describe: (r) => ({
+          lines: [
+            `${r.applied} applied to an account (KES ${Math.round(r.amountApplied).toLocaleString('en-KE')})`,
+            `${r.duplicate} already recorded, left alone`,
+            `${r.unmatched} could not be matched — they are under Unmatched for a person`,
+            `${r.skipped} not customer payments, or unreadable`,
+            ...r.lines.slice(0, 25).map((l) => `${l.ref}  KES ${l.amount}${l.account ? ` (account ${l.account})` : ''}: ${l.outcome}`),
           ],
         }),
       });
@@ -1499,6 +1538,16 @@ export default function Payments() {
               )}
             </span>
           </label>
+          <div style={{ border: `1px dashed ${color.line}`, borderRadius: 8, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>Import an M-Pesa statement file</span>
+            <span style={{ fontSize: 12, color: color.neutralInk, lineHeight: 1.5 }}>
+              From the M-Pesa org portal, export the paybill's statement as CSV and choose it here. Every customer payment on it that is not
+              already recorded is applied to its account, matched by the account number the customer typed. Use it to catch up payments that
+              never reached the system. Safe to repeat: codes already recorded are skipped.
+            </span>
+            <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; importStatementFile(f); }} />
+          </div>
+          <span style={{ fontSize: 12, color: color.neutralInk }}>Or paste messages or codes:</span>
           <Textarea
             value={reconcileText ?? ''}
             onChange={(e) => setReconcileText(e.target.value)}

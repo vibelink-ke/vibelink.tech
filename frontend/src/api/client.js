@@ -201,6 +201,7 @@ export const api = {
   pushStk: (p) => post('/api/payments/stk', p),
   stkStatus: (checkoutId) => get(`/api/payments/stk/${checkoutId}`),
   reconcileStatement: (text, verify = false) => post('/api/payments/reconcile', { text, verify }),
+  importStatement: (rows) => post('/api/payments/import-statement', { rows }),
   mpesaConfirmations: () => get('/api/payments/confirmations'),
   settlements: () => get('/api/settlements'),
   requestSettlementPayout: (amount) => post('/api/settlements/payout', amount != null ? { amount } : {}),

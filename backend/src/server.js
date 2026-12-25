@@ -13465,6 +13465,44 @@ app.get('/api/payments/confirmations', requirePermission('payments.view'), wrap(
       where c.tenant_id = $1 order by c.created_at desc limit 40`, [req.tenant.id]);
   res.json({ can: await dv.canConfirm(req.tenant.id), rows });
 }));
+/**
+ * Import an M-Pesa organisation statement (read in the browser by lib/mpesaStatement.js): every customer payment on it
+ * that is not already in the ledger goes through the same applyPayment funnel as a paybill confirmation, so it is
+ * matched to its account, renews it and sends the receipt. This is how payments that never reached us (C2B URLs not
+ * registered, a webhook outage) are caught up. Sent in batches by the browser so no request runs long.
+ * Codes already recorded, from any channel (STK, paybill, typed in by hand), are skipped, so importing the same
+ * statement twice changes nothing.
+ */
+app.post('/api/payments/import-statement', requirePermission('payments.apply'), wrap(async (req, res) => {
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 300) : [];
+  if (!rows.length) return res.status(400).json({ error: 'No payments in the statement.' });
+  const { applyPayment } = await import('./payments/apply.js');
+  const out = { applied: 0, unmatched: 0, duplicate: 0, skipped: 0, amountApplied: 0, lines: [] };
+  for (const r of rows) {
+    const ref = String(r?.receipt ?? '').trim().toUpperCase();
+    const amount = Number(r?.amount);
+    if (!/^[A-Z0-9]{10}$/.test(ref) || !(amount > 0) || amount > 1000000) { out.skipped++; continue; }
+    const { rows: [have] } = await pool.query('select 1 from payments where tenant_id=$1 and upper(provider_ref)=$2 limit 1', [req.tenant.id, ref]);
+    if (have) { out.duplicate++; continue; }
+    const digits = String(r?.phone ?? '').replace(/[^0-9]/g, '');
+    const phone = digits.length >= 9 ? digits.replace(/^(?:254|0)?/, '254') : null;
+    try {
+      const result = await applyPayment(req.tenant.id, {
+        provider: 'daraja', ref, amount, phone,
+        name: r?.name ? String(r.name).slice(0, 120) : null,
+        rawAccount: r?.account ? String(r.account).slice(0, 40) : null,
+        payload: { source: 'statement', completed: r?.completed ?? null, details: r?.details ?? null, by: req.session?.email ?? 'unknown' },
+      });
+      if (result?.duplicate) out.duplicate++;
+      else if (result?.unmatched) { out.unmatched++; out.lines.push({ ref, amount, account: r?.account ?? null, outcome: 'not matched to an account: under Unmatched' }); }
+      else { out.applied++; out.amountApplied += amount; }
+    } catch (e) {
+      out.skipped++; out.lines.push({ ref, amount, outcome: `not applied: ${e.message}` });
+    }
+  }
+  res.json(out);
+}));
+
 /** Paste a block of forwarded M-Pesa SMS; each parseable line is applied. */
 app.post('/api/payments/reconcile', requirePermission('payments.apply'), wrap(async (req, res) => {
   const { text } = req.body;
