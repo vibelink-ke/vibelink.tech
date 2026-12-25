@@ -15519,7 +15519,7 @@ app.get('/api/holiday-today', wrap(async (req, res) => {
   const h = await import('./holidays.js');
   const { ownerTenantId } = await import('./charges.js');
   const owner = await ownerTenantId().catch(() => null);
-  if (!owner || owner === req.tenant.id) return res.json({});
+  if (!owner) return res.json({});   // the platform's own portal sees it too, so the owner can see what ISPs see
   const { rows: [p] } = await pool.query('select name, holiday_greetings from tenants where id=$1', [owner]);
   if (!h.cleanSettings(p?.holiday_greetings).isps) return res.json({});
   const { rows: [t] } = await pool.query('select country, timezone from tenants where id=$1', [req.tenant.id]);
