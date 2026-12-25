@@ -70,12 +70,9 @@ export default function HolidayGreetings() {
             detail="Each phone number gets one message, however many accounts or vouchers it has"
           />
           {d.platform && (
-            <Toggle
-              checked={!!cfg.isps}
-              onChange={(v) => setCfg((c) => ({ ...c, isps: v }))}
-              label="Platform: greet the ISPs using the software"
-              detail="Each ISP's owner gets an email on their country's holidays, and their staff see a greeting at the top of the dashboard that day"
-            />
+            <span style={{ fontSize: 12.5, color: color.neutralInk }}>
+              Greetings to the ISPs using the platform are set in the admin console, under <a href="/admin/holidays" style={{ color: color.green, fontWeight: 600 }}>Holiday greetings</a>.
+            </span>
           )}
           <div>
             <Button variant="primary" onClick={() => save()} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>

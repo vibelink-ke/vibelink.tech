@@ -15525,7 +15525,50 @@ app.get('/api/holiday-today', wrap(async (req, res) => {
   const { rows: [t] } = await pool.query('select country, timezone from tenants where id=$1', [req.tenant.id]);
   const today = h.holidayToday(t?.country ?? 'KE', t?.timezone);
   if (!today) return res.json({});
-  res.json({ id: today.id, date: today.date, name: today.name, message: h.ispGreeting(today, p?.name) });
+  const country = String(t?.country ?? 'KE').trim().toUpperCase();
+  res.json({ id: today.id, date: today.date, name: today.name, country, title: `${h.ispWish(today)}!`, message: h.ispGreeting(today, p?.name, h.cleanSettings(p?.holiday_greetings).ispText) });
+}));
+
+/**
+ * Admin console → Holiday greetings: the platform greeting its ISPs on their countries' holidays (an email to each
+ * owner and a floating card on their dashboard). Kept on the platform owner's own tenant row, beside its customer settings.
+ */
+async function platformHolidayView() {
+  const h = await import('./holidays.js');
+  const { COUNTRIES } = await import('./phone.js');
+  const { ownerTenantId } = await import('./charges.js');
+  const owner = await ownerTenantId();
+  const { rows: [p] } = await pool.query('select name, country, holiday_greetings from tenants where id=$1', [owner]);
+  const cfg = h.cleanSettings(p?.holiday_greetings);
+  const { rows: per } = await pool.query(
+    "select upper(trim(coalesce(country, 'KE'))) as country, count(*)::int as n from tenants where deleted_at is null and status in ('active','trial') group by 1 order by 2 desc");
+  const today = new Date().toISOString().slice(0, 10);
+  const end = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+  const countries = per.map((c) => ({
+    country: c.country, name: COUNTRIES[c.country]?.name ?? c.country, isps: c.n,
+    next: h.holidaysBetween(c.country, today, end).slice(0, 4),
+  }));
+  const { rows: log } = await pool.query(
+    `select l.id, l.holiday_name, l.sent, l.at, t.name as tenant from holiday_greetings_log l join tenants t on t.id = l.tenant_id
+      where l.kind = 'isp' order by l.at desc limit 30`);
+  const sample = h.holidaysBetween(p?.country ?? 'KE', today, end)[0] ?? { id: 'christmas', name: 'Christmas' };
+  return {
+    enabled: cfg.isps, ispText: cfg.ispText, defaultText: h.ISP_DEFAULT_TEXT, brand: p?.name ?? 'Vibelink',
+    countries, log,
+    preview: { ...sample, country: p?.country ?? 'KE', title: `${h.ispWish(sample)}!`, message: h.ispGreeting(sample, p?.name, cfg.ispText) },
+  };
+}
+app.get('/api/platform/holiday-greetings', superAdminOnly, wrap(async (_req, res) => {
+  res.json(await platformHolidayView());
+}));
+app.put('/api/platform/holiday-greetings', superAdminOnly, wrap(async (req, res) => {
+  const h = await import('./holidays.js');
+  const { ownerTenantId } = await import('./charges.js');
+  const owner = await ownerTenantId();
+  const { rows: [p] } = await pool.query('select holiday_greetings from tenants where id=$1', [owner]);
+  const next = h.cleanSettings({ ...(p?.holiday_greetings ?? {}), isps: !!req.body?.enabled, ispText: req.body?.ispText ?? '' });
+  await pool.query('update tenants set holiday_greetings=$2 where id=$1', [owner, JSON.stringify(next)]);
+  res.json(await platformHolidayView());
 }));
 
 app.post('/api/sms/bulk', requirePermission('messaging.send_bulk'), wrap(async (req, res) => {

@@ -144,6 +144,8 @@ export function cleanSettings(s) {
       : {},
     // Platform only: greet the ISPs that use the software.
     isps: !!s?.isps,
+    // Platform only: the owner's own wording for ISPs ({holiday} and {wish} are filled in), or empty for the written one.
+    ispText: String(s?.ispText ?? '').trim().slice(0, 400),
   };
 }
 
@@ -198,11 +200,17 @@ export async function sendTenantGreeting(t) {
 }
 
 /** The platform's greeting to an ISP on one of its country's holidays. */
-export function ispGreeting(h, brand) {
-  const from = brand || 'Vibelink';
-  const wish = ['christmas'].includes(h.id) ? 'Merry Christmas' : ['eid_fitr', 'eid_adha'].includes(h.id) ? 'Eid Mubarak'
-    : ['easter_monday', 'family_day', 'fasika'].includes(h.id) ? 'Happy Easter' : h.id === 'new_year' ? 'Happy New Year' : `Happy ${h.name}`;
-  return `${wish} from all of us at ${from}! Thank you for running your ISP with us. We wish you, your team and your customers a wonderful holiday.`;
+/** "Merry Christmas", "Eid Mubarak", "Happy Easter", "Happy Jamhuri Day"… */
+export function ispWish(h) {
+  return ['christmas'].includes(h.id) ? 'Merry Christmas' : ['genna'].includes(h.id) ? 'Melkam Genna'
+    : ['eid_fitr', 'eid_adha'].includes(h.id) ? 'Eid Mubarak'
+    : ['easter_monday', 'family_day', 'fasika'].includes(h.id) ? 'Happy Easter'
+    : h.id === 'new_year' ? 'Happy New Year' : h.id === 'enkutatash' ? 'Melkam Addis Amet' : `Happy ${h.name}`;
+}
+export const ISP_DEFAULT_TEXT = '{wish} from all of us at {brand}! Thank you for running your ISP with us. We wish you, your team and your customers a wonderful {holiday}.';
+export function ispGreeting(h, brand, custom = '') {
+  return String(custom || ISP_DEFAULT_TEXT)
+    .replace(/\{wish\}/g, ispWish(h)).replace(/\{holiday\}/g, h.name).replace(/\{brand\}/g, brand || 'Vibelink');
 }
 
 /**
@@ -232,8 +240,8 @@ export async function greetIsps() {
     let sent = 0;
     for (const o of owners) {
       const first = String(o.name ?? '').trim().split(/\s+/)[0] || 'there';
-      const out = await email.send(owner, o.email, `${h.name}: warm wishes from ${p?.name || 'Vibelink'}`,
-        `Hello ${first},\n\n${ispGreeting(h, p?.name)}\n\nThe ${p?.name || 'Vibelink'} team`).catch(() => null);
+      const out = await email.send(owner, o.email, `${ispWish(h)} from ${p?.name || 'Vibelink'}`,
+        `Hello ${first},\n\n${ispGreeting(h, p?.name, cleanSettings(p?.holiday_greetings).ispText)}\n\nThe ${p?.name || 'Vibelink'} team`).catch(() => null);
       if (out?.ok !== false) sent++;
     }
     await pool.query('update holiday_greetings_log set sent=$2 where id=$1', [claim.id, sent]);
