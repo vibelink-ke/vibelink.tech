@@ -4,6 +4,7 @@ import { useStore } from '../state/store';
 import { useAction, ActionResult } from '../ui/action';
 import { api } from '../api/client';
 import { Button, Card, Field, Input, Screen, Select, Table, Tabs, Textarea } from '../ui/primitives';
+import HolidayGreetings from './HolidayGreetings';
 
 // "By location" is absent on purpose: subscribers has no location column in
 // schema.sql, so the server could not narrow the audience and would silently
@@ -413,10 +414,13 @@ export default function Messaging() {
           { id: 'bulk', label: 'Bulk SMS' },
           { id: 'single', label: 'Single client' },
           { id: 'history', label: 'History' },
+          { id: 'holidays', label: 'Holiday greetings' },
         ]}
       />
 
-      {tab === 'history' ? (
+      {tab === 'holidays' ? (
+        <HolidayGreetings />
+      ) : tab === 'history' ? (
         <Card title="Sent messages">
           <Table
             rowKey={(h, i) => h.id ?? i}

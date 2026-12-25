@@ -5,6 +5,7 @@ import Sidebar from './app/Sidebar';
 import Topbar from './app/Topbar';
 import Toast from './app/Toast';
 import UpdateAvailableBanner from './app/UpdateAvailableBanner';
+import HolidayBanner from './app/HolidayBanner';
 import AuthGate from './app/AuthGate';
 import ResetPassword from './app/ResetPassword';
 import AcceptInvite from './app/AcceptInvite';
@@ -404,6 +405,7 @@ export default function App() {
       </main>
       <Toast />
       <UpdateAvailableBanner />
+      <HolidayBanner />
     </div>
     </ClockInGate>
   );

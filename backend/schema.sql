@@ -4193,3 +4193,18 @@ alter table tenants add column if not exists account_format jsonb;
 alter table hotspot_settings drop constraint if exists payment_method_valid;
 alter table hotspot_settings add constraint payment_method_valid
   check (payment_method in ('kopokopo','paybill','bankstk','till','piggyback','flutterwave','paystack','azampay','yopayments','chapa','paychangu'));
+
+-- Holiday greetings (holidays.js): an ISP's settings, and one row per holiday sent (the row is claimed before
+-- sending, so a greeting can never go out twice).
+alter table tenants add column if not exists holiday_greetings jsonb;
+create table if not exists holiday_greetings_log (
+  id           uuid primary key default gen_random_uuid(),
+  tenant_id    uuid not null references tenants on delete cascade,
+  holiday_id   text not null,
+  holiday_name text,
+  year         int not null,
+  kind         text not null default 'customers',
+  sent         int not null default 0,
+  at           timestamptz not null default now(),
+  unique (tenant_id, holiday_id, year, kind)
+);

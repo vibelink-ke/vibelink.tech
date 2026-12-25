@@ -172,6 +172,7 @@ export function startJobs() {
   cron.schedule('30 3 * * *', safely('purgeExpiredVouchers', purgeExpiredVouchers));
   cron.schedule('*/5 * * * *', safely('restoreDeviceLogins', restoreDeviceLogins));
   cron.schedule('*/30 * * * *', safely('expireUnusedVouchers', expireUnusedVouchers));
+  cron.schedule('7 * * * *', safely('holidayGreetings', holidayGreetings));
   cron.schedule('45 3 * * *', safely('dataRetention', dataRetention));
   cron.schedule('0 4 * * *', safely('dormantSweep', dormantSweep));
   cron.schedule('15 6 * * *', safely('generateMonthlyBills', generateMonthlyBills));
@@ -607,6 +608,23 @@ async function dataRetention() {
  * tenant_id in (${enabledTenants}) already means suspended/readonly tenants
  * are skipped, same as every other job here.
  */
+/**
+ * Holiday greetings (holidays.js), checked hourly: each ISP that switched them on greets its customers on its
+ * country's holidays at its chosen hour; and when the platform owner switched it on, each ISP's owner is emailed a
+ * greeting from the platform. Every greeting is claimed in holiday_greetings_log first, so none goes out twice.
+ */
+async function holidayGreetings() {
+  const h = await import('./holidays.js');
+  const { rows: tenants } = await pool.query(
+    `select id, name, country, timezone, holiday_greetings from tenants
+      where id in (${enabledTenants}) and coalesce((holiday_greetings->>'enabled')::boolean, false)`, ['holidayGreetings']);
+  for (const t of tenants) {
+    const r = await h.sendTenantGreeting(t).catch((e) => { console.error('holiday greeting', t.id, e.message); return null; });
+    if (r) console.log(`holidayGreetings: ${t.name}: ${r.holiday} sent to ${r.sent}`);
+  }
+  await h.greetIsps().catch((e) => console.error('holiday greetings to ISPs:', e.message));
+}
+
 async function purgeExpiredVouchers() {
   await pool.query("delete from usage_buckets where bucket < now() - interval '8 days'").catch(() => {});
   // left join, not join: a tenant with no hotspot_settings row yet (the

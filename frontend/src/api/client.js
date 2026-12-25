@@ -277,6 +277,9 @@ export const api = {
 
   // ── SMS ──
   smsGateways: () => get('/api/sms/gateways'),
+  holidayGreetings: () => get('/api/holiday-greetings'),
+  saveHolidayGreetings: (s) => put('/api/holiday-greetings', s),
+  holidayToday: () => get('/api/holiday-today'),
   accountFormat: () => get('/api/settings/account-format'),
   saveAccountFormat: (f) => put('/api/settings/account-format', f),
   smsGatewayCredentials: (provider) => get(`/api/sms/gateways/${provider}/credentials`),

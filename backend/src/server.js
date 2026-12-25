@@ -15472,6 +15472,62 @@ app.post('/api/sms/send', requirePermission('messaging.send'), wrap(async (req, 
 }));
 
 /** Bulk SMS. Audience is resolved server-side so the browser never sends a phone list. */
+/**
+ * Messaging → Holiday greetings: the ISP's settings, the coming holidays of its country with the greeting each would
+ * send, how many people that reaches, and what was sent. Sending itself is the hourly job (holidays.js).
+ */
+async function holidayGreetingsView(tenantId, isPlatform) {
+  const h = await import('./holidays.js');
+  const { COUNTRIES } = await import('./phone.js');
+  const { rows: [t] } = await pool.query('select country, timezone, holiday_greetings from tenants where id=$1', [tenantId]);
+  const country = String(t?.country ?? 'KE').trim().toUpperCase();
+  const today = h.localNow(t?.timezone).date;
+  const end = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+  const { rows: log } = await pool.query(
+    "select id, holiday_id, holiday_name, year, sent, at from holiday_greetings_log where tenant_id=$1 and kind='customers' order by at desc limit 12", [tenantId]);
+  const sentKey = new Map(log.map((l) => [`${l.holiday_id}:${l.year}`, l.sent]));
+  const upcoming = h.holidaysBetween(country, today, end).slice(0, 16).map((x) => ({
+    ...x, defaultText: h.defaultGreeting(x.id, x.name), sent: sentKey.get(`${x.id}:${x.year}`) ?? null,
+  }));
+  const { rows: [c] } = await pool.query(
+    `select count(distinct right(regexp_replace(phone, '\\D', '', 'g'), 9)) filter (where status = 'active') as active,
+            count(distinct right(regexp_replace(phone, '\\D', '', 'g'), 9)) as everyone
+       from subscribers where tenant_id=$1 and phone is not null`, [tenantId]);
+  const { rows: [hs] } = await pool.query(
+    `select count(distinct right(regexp_replace(phone, '\\D', '', 'g'), 9)) as n from vouchers
+      where tenant_id=$1 and phone is not null and created_at > now() - interval '60 days'`, [tenantId]);
+  return {
+    settings: h.cleanSettings(t?.holiday_greetings), country, countryName: COUNTRIES[country]?.name ?? country,
+    upcoming, log, platform: !!isPlatform,
+    counts: { active: Number(c?.active ?? 0), all: Number(c?.everyone ?? 0), hotspot: Number(hs?.n ?? 0) },
+  };
+}
+app.get('/api/holiday-greetings', requirePermission('messaging.send_bulk'), wrap(async (req, res) => {
+  res.json(await holidayGreetingsView(req.tenant.id, !!req.session?.is_super_admin));
+}));
+app.put('/api/holiday-greetings', requirePermission('messaging.send_bulk'), wrap(async (req, res) => {
+  const h = await import('./holidays.js');
+  const { rows: [t] } = await pool.query('select holiday_greetings from tenants where id=$1', [req.tenant.id]);
+  const next = h.cleanSettings(req.body ?? {});
+  // Greeting the platform's ISPs is the platform owner's switch alone.
+  if (!req.session?.is_super_admin) next.isps = h.cleanSettings(t?.holiday_greetings).isps;
+  await pool.query('update tenants set holiday_greetings=$2 where id=$1', [req.tenant.id, JSON.stringify(next)]);
+  res.json(await holidayGreetingsView(req.tenant.id, !!req.session?.is_super_admin));
+}));
+/** The platform's greeting for today, when it is a holiday in this ISP's country and the platform greets its ISPs. */
+app.get('/api/holiday-today', wrap(async (req, res) => {
+  const h = await import('./holidays.js');
+  const { ownerTenantId } = await import('./charges.js');
+  const owner = await ownerTenantId().catch(() => null);
+  if (!owner || owner === req.tenant.id) return res.json({});
+  const { rows: [p] } = await pool.query('select name, holiday_greetings from tenants where id=$1', [owner]);
+  if (!h.cleanSettings(p?.holiday_greetings).isps) return res.json({});
+  const { rows: [t] } = await pool.query('select country, timezone from tenants where id=$1', [req.tenant.id]);
+  const today = h.holidayToday(t?.country ?? 'KE', t?.timezone);
+  if (!today) return res.json({});
+  res.json({ id: today.id, date: today.date, name: today.name, message: h.ispGreeting(today, p?.name) });
+}));
+
 app.post('/api/sms/bulk', requirePermission('messaging.send_bulk'), wrap(async (req, res) => {
   const { audience = 'all', routerId, planId, body } = req.body;
   if (!body?.trim()) return res.status(400).json({ error: 'body is required' });
