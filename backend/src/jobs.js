@@ -6,7 +6,7 @@ import * as email from './email.js';
 import { fmtNairobi, fmtNairobiDate } from './nairobi-time.js';
 import { generateDueBills } from './bills.js';
 import { winner as eotmWinner } from './eotm.js';
-import { walledGarden, forgetVoucherAccess, expireVoucherNow, disconnectVoucherSession, ensureHotspotProfiles, forgetSubscriberCredentials } from './radius.js';
+import { walledGarden, forgetVoucherAccess, expireVoucherNow, disconnectVoucherSession, ensureHotspotProfiles, forgetSubscriberCredentials, ensureMacRadiusLogin } from './radius.js';
 import { enforceFup } from './fup.js';
 import * as daraja from './payments/daraja.js';
 import * as bank from './payments/bankstk.js';
@@ -170,6 +170,7 @@ export function startJobs() {
   // generation for the *next* day, so the dump reliably lands in the quiet gap.
   cron.schedule('0 3 * * *', safely('dbBackup', dbBackup));
   cron.schedule('30 3 * * *', safely('purgeExpiredVouchers', purgeExpiredVouchers));
+  cron.schedule('*/5 * * * *', safely('restoreDeviceLogins', restoreDeviceLogins));
   cron.schedule('*/30 * * * *', safely('expireUnusedVouchers', expireUnusedVouchers));
   cron.schedule('45 3 * * *', safely('dataRetention', dataRetention));
   cron.schedule('0 4 * * *', safely('dormantSweep', dormantSweep));
@@ -634,6 +635,22 @@ async function purgeExpiredVouchers() {
   for (const [tenantId, { codes, macs }] of byTenant) {
     await forgetVoucherAccess(pool, codes, tenantId, macs);
   }
+  await restoreDeviceLogins().catch((e) => console.error('restoreDeviceLogins:', e.message));
+}
+
+/**
+ * A running voucher whose device is known but has no MAC login (lost to the old purge bug above, or a write that
+ * failed) gets it back, so the device reconnects without its code again. Cheap: only vouchers missing one are touched.
+ */
+async function restoreDeviceLogins() {
+  const { rows } = await pool.query(
+    `select v.tenant_id, v.code from vouchers v
+      where v.status = 'in_use' and v.mac is not null and v.expires_at > now()
+        and v.tenant_id in (${enabledTenants})
+        and not exists (select 1 from radcheck r where r.tenant_id = v.tenant_id and r.username = upper(v.mac::text))
+      limit 500`, ['restoreDeviceLogins']);
+  for (const v of rows) await ensureMacRadiusLogin(pool, v.tenant_id, v.code).catch(() => {});
+  if (rows.length) console.log(`restoreDeviceLogins: gave ${rows.length} device(s) their login back`);
 }
 
 /**

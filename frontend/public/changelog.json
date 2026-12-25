@@ -573,7 +573,8 @@
     "date": "2026-12-25",
     "title": "Import an M-Pesa statement",
     "items": [
-      "Payments → Reconcile statement: import an M-Pesa statement file (CSV from the M-Pesa org portal). Every customer payment on it that is not already recorded is applied to its account by the account number typed, so payments that never reached the system are caught up. Codes already recorded are skipped, so it is safe to repeat."
+      "Payments → Reconcile statement: import an M-Pesa statement file (CSV from the M-Pesa org portal). Every customer payment on it that is not already recorded is applied to its account by the account number typed, so payments that never reached the system are caught up. Codes already recorded are skipped, so it is safe to repeat.",
+      "Hotspot: a visitor who buys again now reconnects automatically when they come back. Clearing an old expired bundle no longer removes the device's automatic login that belongs to their new one, a bundle bought on a known device gets its automatic login straight away, and devices that lost it get it back within five minutes."
     ]
   }
 ]

@@ -810,7 +810,29 @@ export async function forgetVoucherAccess(c, codes, tenantId, macs = []) {
   // one also got a MAC-keyed radcheck/radreply pair from ensureMacRadiusLogin
   // above; leaving those behind would let that device keep logging in by
   // MAC alone forever, for a voucher that no longer exists.
-  const usernames = [...codes, ...macs.filter(Boolean).map((m) => String(m).toUpperCase())];
+  //
+  // A device that bought again keeps its login: the expired voucher being cleared here is an OLD one, and the same
+  // MAC-keyed login now belongs to the newer voucher (or an access code) still running on that device. Deleting it
+  // anyway is what made a returning customer type their new code again a day after their previous bundle ran out.
+  let macUsers = [...new Set(macs.filter(Boolean).map((m) => String(m).toUpperCase()))];
+  if (macUsers.length) {
+    const { rows: busy } = await c.query(
+      `select upper(v.mac::text) as mac from vouchers v
+         where v.tenant_id=$1 and upper(v.mac::text) = any($2::text[]) and v.status in ('in_use','unused')
+           and (v.expires_at is null or v.expires_at > now())
+       union
+       select upper(d.mac::text) from voucher_devices d join vouchers v on v.id = d.voucher_id
+         where v.tenant_id=$1 and upper(d.mac::text) = any($2::text[]) and v.status in ('in_use','unused')
+           and (v.expires_at is null or v.expires_at > now())
+       union
+       select upper(mac) from access_code_auto_macs where tenant_id=$1 and upper(mac) = any($2::text[])
+       union
+       select upper(mac) from access_code_devices where tenant_id=$1 and upper(mac) = any($2::text[])`,
+      [tenantId, macUsers]).catch(() => ({ rows: [] }));
+    const keep = new Set(busy.map((r) => r.mac));
+    macUsers = macUsers.filter((m) => !keep.has(m));
+  }
+  const usernames = [...codes, ...macUsers];
   if (!usernames.length) return 0;
   const { rowCount } = await c.query(
     'delete from radcheck where tenant_id=$1 and username = any($2::text[])', [tenantId, usernames]);
@@ -1024,6 +1046,8 @@ export async function issueVoucherAccess(c, tenantId, planId, phone, mac, { star
      on conflict (tenant_id, username, attribute) do update set value = excluded.value`,
     [code, `${plan.rate_up}k/${plan.rate_down}k`, sessionSeconds ?? (expiresInSeconds != null ? expiresInSeconds : plan.duration_min * 60), tenantId,
      hotspotCookieProfile(plan.duration_min, plan.devices)]);
+  // Bought on a device we know and already running: that device can come back without the code from the start.
+  if (mac && expires) await ensureMacRadiusLogin(c, tenantId, code);
   return v;
 }
 
