@@ -5151,7 +5151,12 @@ app.post('/api/routers/:id/management', requirePermission('security.manage'), wr
 const chainRoute = (fn, status = 200) => wrap(async (req, res) => {
   try { res.status(status).json(await fn(req)); } catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); throw e; }
 });
-app.get('/api/router-chaining/enabled', requirePermission('chaining.view'), chainRoute(async (req) => ({ enabled: await (await import('./router-chaining.js')).chainingEnabled(req.tenant.id) })));
+app.get('/api/router-chaining/enabled', requirePermission('chaining.view'), chainRoute(async (req) => {
+  const ch = await import('./router-chaining.js');
+  return { enabled: await ch.chainingEnabled(req.tenant.id), notify: await ch.chainingNotify(req.tenant.id) };
+}));
+// The offline / back-online messages, on or off (the monitor keeps watching either way).
+app.put('/api/router-chaining/notify', requirePermission('chaining.manage'), chainRoute(async (req) => (await import('./router-chaining.js')).setChainingNotify(req.tenant.id, !!req.body?.notify)));
 app.put('/api/router-chaining/enabled', requirePermission('chaining.manage'), chainRoute(async (req) => (await import('./router-chaining.js')).setChainingEnabled(req.tenant.id, !!req.body?.enabled)));
 app.get('/api/router-chaining', requirePermission('chaining.view'), chainRoute(async (req) => (await import('./router-chaining.js')).listChained(req.tenant.id)));
 app.get('/api/router-chaining/scans', requirePermission('chaining.view'), chainRoute(async (req) => (await import('./router-chaining.js')).listScans(req.tenant.id)));

@@ -702,7 +702,21 @@ export async function setChainingEnabled(tenantId, on) {
   return { enabled: !!on };
 }
 
-export async function watchChainedRouters({ notify }) {
+/** Whether the owner is told when a chained device goes offline or comes back (on unless switched off). */
+export async function chainingNotify(tenantId) {
+  const { rows: [t] } = await pool.query('select chaining_notify from tenants where id=$1', [tenantId]).catch(() => ({ rows: [] }));
+  return t?.chaining_notify !== false;
+}
+export async function setChainingNotify(tenantId, on) {
+  await pool.query('update tenants set chaining_notify=$2 where id=$1', [tenantId, !!on]);
+  return { notify: !!on };
+}
+
+export async function watchChainedRouters({ notify: send }) {
+  // Businesses that switched the offline messages off: still watched (the list and its history stay current), never told.
+  const { rows: muted } = await pool.query('select id as id from tenants where chaining_notify = false').catch(() => ({ rows: [] }));
+  const quiet = new Set(muted.map((m) => String(m.id)));
+  const notify = (tenantId, ...rest) => (quiet.has(String(tenantId)) ? Promise.resolve() : send(tenantId, ...rest));
   const { rows: routers } = await pool.query(
     `select r.id, r.tenant_id, r.name, r.host, r.api_port, r.role, r.status, r.service_user, r.service_password_enc
        from routers r left join chained_scans s on s.router_id = r.id

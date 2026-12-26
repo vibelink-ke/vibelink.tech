@@ -33,7 +33,17 @@ export default function RouterChaining() {
   const canRestart = !!store.session?.perms?.['chaining.restart_port'];
   const [on, setOn] = useState(null);   // whether this business has router chaining switched on (null while loading)
   const [switching, setSwitching] = useState(false);
-  useEffect(() => { api.chainingEnabled().then((r) => setOn(!!r.enabled)).catch(() => setOn(false)); }, []);
+  const [notify, setNotify] = useState(true);   // whether offline / back-online messages are sent
+  useEffect(() => { api.chainingEnabled().then((r) => { setOn(!!r.enabled); setNotify(r.notify !== false); }).catch(() => setOn(false)); }, []);
+  const flipNotify = async () => {
+    const next = !notify;
+    setSwitching(true);
+    try {
+      await api.setChainingNotify(next);
+      setNotify(next);
+      store.toast(next ? 'You will be told when a chained device goes offline or comes back.' : 'Offline messages are off. Devices are still watched and shown here.');
+    } catch (e) { store.toast(e.message); } finally { setSwitching(false); }
+  };
   const flip = async (next) => {
     setSwitching(true);
     try { await api.setChainingEnabled(next); setOn(next); store.toast(next ? 'Router chaining is on. Use Scan & Import to bring in the devices on your routers.' : 'Router chaining is off.'); }
@@ -159,6 +169,13 @@ export default function RouterChaining() {
             {can && <Button size="sm" onClick={() => setAdding({ routerId: routers[0]?.id ?? allRouters[0]?.id ?? '', mac: '', name: '', kind: 'router' })}>+ Add device</Button>}
             {can && <Button size="sm" variant="primary" onClick={() => setImporting({ routerId: routers[0]?.id ?? allRouters[0]?.id ?? '', allPorts: false })}>Scan & Import</Button>}
             <Button size="sm" onClick={() => setHowTo(true)}>How it works</Button>
+            {can && (
+              <Button size="sm" onClick={flipNotify} disabled={switching}
+                title={notify ? 'Stop the messages when a chained device goes offline or comes back. Devices are still watched.' : 'Send a message when a chained device goes offline or comes back'}>
+                {notify ? '🔔 Offline alerts: on' : '🔕 Offline alerts: off'}
+              </Button>
+            )}
+            {!can && !notify && <Badge tone="neutral">Offline alerts off</Badge>}
             {can && <Button size="sm" onClick={() => { if (window.confirm('Turn router chaining off? Nothing is read from your routers and no offline messages are sent. The list is kept.')) flip(false); }} disabled={switching}>Turn off</Button>}
           </div>
         )}

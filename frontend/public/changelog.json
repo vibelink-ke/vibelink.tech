@@ -582,7 +582,8 @@
     "date": "2026-12-26",
     "title": "Holiday decorations for your visitors",
     "items": [
-      "On public holidays your hotspot sign-in page and customer portal are decorated with a garland of flowers and a greeting from you. Switch it off under Messaging → Holiday greetings."
+      "On public holidays your hotspot sign-in page and customer portal are decorated with a garland of flowers and a greeting from you. Switch it off under Messaging → Holiday greetings.",
+      "Router chaining: switch off the offline and back-online messages with the Offline alerts button. Devices are still watched and shown."
     ]
   }
 ]

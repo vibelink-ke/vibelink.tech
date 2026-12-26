@@ -329,6 +329,7 @@ export const api = {
   networkCalibration: () => get('/api/network/calibration'),
   chainingEnabled: () => get('/api/router-chaining/enabled'),
   setChainingEnabled: (enabled) => put('/api/router-chaining/enabled', { enabled }),
+  setChainingNotify: (notify) => put('/api/router-chaining/notify', { notify }),
   chainedRouters: () => get('/api/router-chaining'),
   chainingScans: () => get('/api/router-chaining/scans'),
   scanChaining: (body) => post('/api/router-chaining/scan', body),
