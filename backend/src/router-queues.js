@@ -207,9 +207,11 @@ async function holdSpeedInQueues({ tenantId, routerId, all, queued }) {
 async function customerProfiles(conn, { tenantId, routerId, all, queued }) {
   const { rows: [r] } = await pool.query('select pppoe_pool from routers where id=$1 and tenant_id=$2', [routerId, tenantId]);
   const gateway = gatewayOf(r?.pppoe_pool);
-  if (!gateway) return ['customer profiles skipped: this router has no PPPoE address pool set'];
-
-  const entitled = all.filter((l) => l.entitled && queued.has(`${ros.SUB_QUEUE_PREFIX}${l.pppoe_user}`));
+  // Everyone dials in on the one shared PPPoE profile. A profile of their own is written only for a customer switched
+  // to one (QUEUE_PROFILES / QUEUE_PROFILE_USERS): written for everyone, it filled the router's profile list with one
+  // per customer that nobody used. Those are removed here (one still in use by a live session is left until it ends).
+  const entitled = all.filter((l) => l.entitled && profileAllowed(l.pppoe_user) && queued.has(`${ros.SUB_QUEUE_PREFIX}${l.pppoe_user}`));
+  if (entitled.length && !gateway) return ['customer profiles skipped: this router has no PPPoE address pool set'];
   const names = entitled.map((l) => `${ros.SUB_QUEUE_PREFIX}${l.pppoe_user}`);
   const p = await ros.syncCustomerProfiles(conn, { wanted: names, gateway });
 
