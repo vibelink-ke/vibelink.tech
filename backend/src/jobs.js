@@ -2144,6 +2144,10 @@ export async function expireTenantLicences() {
  * every half hour regardless, to catch a queue someone edited on the router itself.
  */
 let queuePassRunning = false;
+// When the running pass started, and which one it is: a pass stuck on a router that stopped answering must not block every
+// pass after it (each one used to see "still running" and give up, so queues stopped being kept in line at all).
+let queuePassStarted = 0;
+let queuePassToken = null;
 
 let presencePassRunning = false;
 async function syncOnlineCustomersJob() {
@@ -2513,8 +2517,12 @@ async function checkOnlineLines() {
 }
 
 async function syncRouterQueuesJob() {
-  if (queuePassRunning) return;   // a slow pass must not stack another behind it
+  if (queuePassRunning && Date.now() - queuePassStarted < 10 * 60000) return;   // a slow pass must not stack another behind it
+  if (queuePassRunning) console.warn('syncRouterQueues: the last pass has been stuck for over 10 minutes; starting a new one');
+  const token = {};
+  queuePassToken = token;
   queuePassRunning = true;
+  queuePassStarted = Date.now();
   try {
     const { syncRouterNow } = await import('./router-queues.js');
     const { rows } = await pool.query(
@@ -2526,13 +2534,18 @@ async function syncRouterQueuesJob() {
 
     for (const r of rows) {
       try {
-        const out = await syncRouterNow(r);
+        // At most 3 minutes per router: one that stops answering mid-command is left, and the rest still get their pass.
+        let timer;
+        const out = await Promise.race([
+          syncRouterNow(r),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer from the router for 3 minutes; moved on to the next')), 180000); }),
+        ]).finally(() => clearTimeout(timer));
         if (out?.some((l) => /[1-9][0-9]* (added|updated|removed|failed)/.test(l))) console.log('syncRouterQueues:', r.name, '—', out.join('; '));
       } catch (e) {
         console.warn('syncRouterQueues:', r.name, '—', e.message);
       }
     }
   } finally {
-    queuePassRunning = false;
+    if (queuePassToken === token) queuePassRunning = false;
   }
 }

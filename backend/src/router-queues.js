@@ -413,7 +413,15 @@ export async function repairPppProfile(conn, pppoePool, profileName = 'vibelink-
 const chain = new Map();
 function serial(routerId, fn) {
   const prev = chain.get(routerId) ?? Promise.resolve();
-  const next = prev.catch(() => {}).then(fn);
+  // A job that never finishes (a router that stopped answering) must not hold every later one for this router.
+  const limited = () => {
+    let timer;
+    return Promise.race([
+      Promise.resolve().then(fn),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the router stopped answering (gave up after 4 minutes)')), 240000); }),
+    ]).finally(() => clearTimeout(timer));
+  };
+  const next = prev.catch(() => {}).then(limited);
   chain.set(routerId, next);
   next.catch(() => {}).finally(() => { if (chain.get(routerId) === next) chain.delete(routerId); });
   return next;
@@ -515,6 +523,7 @@ export async function syncRouterNow(r, { force = false } = {}) {
     state.set(r.id, { sig, at: Date.now() });
     return out;
   } finally {
+    // (A pass given up on by the job's time limit still ends here once the router answers or the connection drops.)
     if (conn) { try { ros.close(conn); } catch { /* already gone */ } }
   }
 }
