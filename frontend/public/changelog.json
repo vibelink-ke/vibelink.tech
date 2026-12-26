@@ -583,7 +583,8 @@
     "title": "Holiday decorations for your visitors",
     "items": [
       "On public holidays your hotspot sign-in page and customer portal are decorated with a garland of flowers and a greeting from you. Switch it off under Messaging → Holiday greetings.",
-      "Router chaining: switch off the offline and back-online messages with the Offline alerts button. Devices are still watched and shown."
+      "Router chaining: switch off the offline and back-online messages with the Offline alerts button. Devices are still watched and shown.",
+      "The dashboard greets you by name and wishes you a happy holiday on holidays and over the festive season. The holiday card now has a swaying garland and moving words."
     ]
   }
 ]

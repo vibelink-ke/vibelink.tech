@@ -57,6 +57,34 @@ const fmtBytes = (n) => {
 const greeting = (h = new Date().getHours()) =>
   h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 
+/** "Good afternoon, Peter", and on a holiday (or over the festive season) the wish for it. */
+function HeaderGreeting({ name }) {
+  const [wish, setWish] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.holidayToday().then((r) => { if (live && r?.local?.wish) setWish({ text: `${r.local.wish}!`, id: r.local.id }); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const first = String(name ?? '').trim().split(/\s+/)[0];
+  const d = new Date();
+  const festive = (d.getMonth() === 11 && d.getDate() >= 20) || (d.getMonth() === 0 && d.getDate() <= 3);
+  const line = wish?.text ?? (festive ? 'Happy holidays!' : null);
+  const icon = !line ? '' : wish && ['eid_fitr', 'eid_adha'].includes(wish.id) ? ' 🌙' : wish && wish.id === 'new_year' ? ' 🎆' : festive ? ' 🎄' : ' 🎉';
+  return (
+    <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: '-.02em' }}>
+      {line && <style>{'@keyframes dgWish{0%{background-position:0% 50%}100%{background-position:200% 50%}}'}</style>}
+      {greeting()}{first ? `, ${first}` : ''}
+      {line && (
+        <>
+          <span style={{ marginLeft: 10, fontWeight: 700, background: 'linear-gradient(90deg,#e11d48,#f59e0b,#16a34a,#e11d48)', backgroundSize: '200% auto', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent', animation: 'dgWish 4s linear infinite' }}>
+            {line}
+          </span>{icon}
+        </>
+      )}
+    </h1>
+  );
+}
+
 export default function Dashboard() {
   // Its own request: the dashboard should still render if the run log cannot
   // be read, since everything else on it comes from elsewhere.
@@ -308,7 +336,7 @@ export default function Dashboard() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: '-.02em' }}>{greeting()}</h1>
+          <HeaderGreeting name={store.session?.name} />
           <p style={{ margin: 0, fontSize: 13.5, color: color.neutralInk }}>
             {today} · everything below runs on autopilot
           </p>

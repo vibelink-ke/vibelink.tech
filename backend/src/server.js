@@ -15555,15 +15555,17 @@ app.put('/api/holiday-greetings', requirePermission('messaging.send_bulk'), wrap
 app.get('/api/holiday-today', wrap(async (req, res) => {
   const h = await import('./holidays.js');
   const { ownerTenantId } = await import('./charges.js');
-  const owner = await ownerTenantId().catch(() => null);
-  if (!owner) return res.json({});   // the platform's own portal sees it too, so the owner can see what ISPs see
-  const { rows: [p] } = await pool.query('select name, holiday_greetings from tenants where id=$1', [owner]);
-  if (!h.cleanSettings(p?.holiday_greetings).isps) return res.json({});
   const { rows: [t] } = await pool.query('select country, timezone from tenants where id=$1', [req.tenant.id]);
   const today = h.holidayToday(t?.country ?? 'KE', t?.timezone);
   if (!today) return res.json({});
   const country = String(t?.country ?? 'KE').trim().toUpperCase();
-  res.json({ id: today.id, date: today.date, name: today.name, country, title: `${h.ispWish(today)}!`, message: h.ispGreeting(today, p?.name, h.cleanSettings(p?.holiday_greetings).ispText) });
+  // Always: the day's wish, for the dashboard's own greeting ("Good afternoon, Peter. Happy Boxing Day!").
+  const local = { id: today.id, date: today.date, name: today.name, country, wish: h.ispWish(today) };
+  const owner = await ownerTenantId().catch(() => null);
+  if (!owner) return res.json({ local });   // the platform's own portal sees the card too, so the owner can see what ISPs see
+  const { rows: [p] } = await pool.query('select name, holiday_greetings from tenants where id=$1', [owner]);
+  if (!h.cleanSettings(p?.holiday_greetings).isps) return res.json({ local });
+  res.json({ local, id: today.id, date: today.date, name: today.name, country, title: `${h.ispWish(today)}!`, message: h.ispGreeting(today, p?.name, h.cleanSettings(p?.holiday_greetings).ispText) });
 }));
 
 /**
