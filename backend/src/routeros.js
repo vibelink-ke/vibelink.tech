@@ -2920,10 +2920,10 @@ export async function ensurePppoeKeepalive(conn, seconds = 60) {
 }
 
 /**
- * A visitor typed a code that the router says is already in use. Ask the router whether it really is: a session
- * that has moved no traffic for a couple of minutes belongs to a device that walked away without logging out, and
- * the router keeps it (and refuses everyone else) until its own idle timeout. Such stale sessions are removed, and
- * the visitor who asked is logged in. A session that is genuinely busy, or one belonging to this same device, is
+ * A visitor typed a code that the router says is already in use. Ask the router whether it really is. A device that is
+ * still on the network counts as using it even when it moves no data (a phone asleep in a pocket is still connected):
+ * only a session whose device has left the network (quiet for a couple of minutes AND not answering the router's
+ * ping) is stale. Such sessions are removed, and the visitor who asked is logged in. A session that is genuinely busy, or one belonging to this same device, is
  * left alone — the code really is in use.
  */
 export async function releaseStaleHotspotUser(conn, { user, mac, staleAfterSec = 120, login = true }) {
@@ -2949,6 +2949,14 @@ export async function releaseStaleHotspotUser(conn, { user, mac, staleAfterSec =
     }
     const idle = parseRouterOSDuration(a['idle-time']);
     if (idle == null || idle < staleAfterSec) { out.live++; continue; }   // busy, or cannot tell: leave it
+    // Quiet is not gone: a device that still answers on the network keeps its session.
+    if (a.address) {
+      const p = await pingHost(conn, a.address, 2).catch(() => null);
+      if (!p || p.received > 0) { out.live++; continue; }   // still connected (or cannot tell): leave it
+      // Some devices ignore ping (a laptop's firewall): the router having just heard from it on the LAN also counts.
+      const [arp] = await conn.write('/ip/arp/print', [`?address=${a.address}`]).catch(() => []);
+      if (['reachable', 'delay', 'probe'].includes(String(arp?.status ?? ''))) { out.live++; continue; }
+    }
     await cmd(conn, 'release stale hotspot session', '/ip/hotspot/active/remove', [`=.id=${idOf(a)}`]);
     if (rowMac) {
       const hosts = await conn.write('/ip/hotspot/host/print', [`?mac-address=${rowMac}`]).catch(() => []);

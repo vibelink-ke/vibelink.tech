@@ -584,7 +584,8 @@
     "items": [
       "On public holidays your hotspot sign-in page and customer portal are decorated with a garland of flowers and a greeting from you. Switch it off under Messaging → Holiday greetings.",
       "Router chaining: switch off the offline and back-online messages with the Offline alerts button. Devices are still watched and shown.",
-      "The dashboard greets you by name and wishes you a happy holiday on holidays and over the festive season. The holiday card now has a swaying garland and moving words."
+      "The dashboard greets you by name and wishes you a happy holiday on holidays and over the festive season. The holiday card now has a swaying garland and moving words.",
+      "Hotspot: a device that stays connected keeps its session even when it uses no data. It is signed out only when it leaves the network, so a quiet phone no longer loses its place to someone else typing the same code."
     ]
   }
 ]

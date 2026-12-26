@@ -148,8 +148,9 @@ export default function HotspotSettings() {
             <Field label="Free trial (minutes)">
               <Input type="number" value={f.trial_minutes ?? 0} onChange={set('trial_minutes')} />
             </Field>
-            <Field label="Idle timeout (seconds)" hint="How long a guest can go quiet before the router drops them and frees the code for someone else">
-              <Input type="number" value={f.idle_timeout_sec ?? 0} onChange={set('idle_timeout_sec')} />
+            {/* No idle timeout any more: a connected device is never dropped for using no data, only when it leaves the network. */}
+            <Field label="When a guest is signed out" hint="A device that stays on the WiFi keeps its session even when it uses no data. It is signed out only when it leaves the network (no answer for 5 minutes), or its bundle runs out. It is signed back in by itself when it returns.">
+              <span style={{ fontSize: 13, color: color.ink }}>Only when the device disconnects</span>
             </Field>
             <Toggle checked={!!f.bind_mac} onChange={setBool('bind_mac')} label="Bind to MAC on first login" detail="Stops one code being shared around" />
           </div>

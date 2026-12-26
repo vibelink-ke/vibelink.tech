@@ -147,6 +147,7 @@ export async function ensureHotspotProfiles(conn, dbClient, tenantId, hs) {
       name,
       sharedUsers: row.max_devices,
       idleSeconds: hs?.idle_timeout_sec ?? 1200,
+      neverIdle: true,   // a connected device keeps its place however quiet it is; only leaving the network (keepalive) frees it
       bindMac: hs?.bind_mac ?? true,
       cookieMinutes: 1440,
     });
