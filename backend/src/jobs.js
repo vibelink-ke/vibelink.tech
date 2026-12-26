@@ -128,6 +128,10 @@ export function startJobs() {
   setTimeout(safely('quietRouterLogs', quietRouterLogs), 120000).unref?.();
   cron.schedule('*/2 * * * *', safely('autoProvisionNewRouters', autoProvisionNewRouters));
   cron.schedule('*/2 * * * *', safely('syncRouterQueues', syncRouterQueuesJob));
+  // The per-customer PPP profiles nobody uses: cleared a minute after start, then every 30 minutes.
+  const profileCleanup = safely('cleanupCustomerProfiles', async () => (await import('./router-queues.js')).cleanupCustomerProfilesAll());
+  setTimeout(profileCleanup, 60000).unref?.();
+  cron.schedule('17,47 * * * *', profileCleanup);
   // Every 10 minutes: which online PPPoE lines are connected but passing nothing and not answering (online, no internet).
   cron.schedule('*/10 * * * *', safely('checkOnlineLines', checkOnlineLines));
   // Every 2 minutes: is each radio, switch or ONU with an address answering a ping from the router it is locked to?

@@ -3899,3 +3899,25 @@ export async function confirmManagementLock(conn) {
     await conn.write('/system/scheduler/remove', [`=.id=${idOf(old)}`]);
   }
 }
+
+/**
+ * Remove the per-customer PPP profiles (SiPLMT_US_<user>) that nobody should be on. keep(user) says which to leave.
+ * One that a live session is using is refused by the router and left for the next run. Returns what happened.
+ */
+export async function removeCustomerProfiles(conn, keep = () => false) {
+  const rows = await conn.write('/ppp/profile/print', ['=.proplist=.id,name']);
+  const out = { found: 0, removed: 0, refused: 0, firstError: null };
+  for (const p of rows) {
+    if (typeof p.name !== 'string' || !p.name.startsWith(SUB_QUEUE_PREFIX)) continue;
+    if (keep(p.name.slice(SUB_QUEUE_PREFIX.length))) continue;
+    out.found += 1;
+    try {
+      await conn.write('/ppp/profile/remove', [`=.id=${idOf(p)}`]);
+      out.removed += 1;
+    } catch (e) {
+      out.refused += 1;
+      out.firstError ??= `${p.name}: ${e.message}`;
+    }
+  }
+  return out;
+}

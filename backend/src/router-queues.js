@@ -549,3 +549,32 @@ export function queueRouterSync(tenantId, routerId, delayMs = 4000) {
   t.unref?.();
   timers.set(routerId, t);
 }
+
+/**
+ * Clear the per-customer PPP profiles off every working PPPoE router, on its own schedule (not the queue pass, which
+ * skips a router whose customers have not changed). Everyone dials in on the one shared profile; only a customer
+ * switched to their own (QUEUE_PROFILES / QUEUE_PROFILE_USERS) keeps theirs.
+ */
+export async function cleanupCustomerProfilesAll() {
+  const secrets = await import('./secrets.js');
+  const { rows } = await pool.query(
+    `select id, name, host, api_port, service_user, service_password_enc from routers
+      where status = 'up' and role in ('pppoe','both') and service_user is not null and service_password_enc is not null`);
+  for (const r of rows) {
+    let conn;
+    try {
+      const password = secrets.decrypt(r.service_password_enc);
+      if (!password) continue;
+      conn = await ros.connect({ host: String(r.host).split('/')[0], port: r.api_port ?? 8728, user: r.service_user, password, timeoutSec: 8 });
+      const out = await ros.removeCustomerProfiles(conn, profileAllowed);
+      if (out.found) {
+        console.log(`customer profile cleanup: ${r.name} — ${out.removed} removed`
+          + (out.refused ? `, ${out.refused} refused (first: ${out.firstError})` : ''));
+      }
+    } catch (e) {
+      console.warn(`customer profile cleanup: ${r.name} — ${e.message}`);
+    } finally {
+      if (conn) { try { ros.close(conn); } catch { /* already gone */ } }
+    }
+  }
+}
