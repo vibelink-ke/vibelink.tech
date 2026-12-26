@@ -2920,13 +2920,12 @@ export async function ensurePppoeKeepalive(conn, seconds = 60) {
 }
 
 /**
- * A visitor typed a code that the router says is already in use. Ask the router whether it really is. A device that is
- * still on the network counts as using it even when it moves no data (a phone asleep in a pocket is still connected):
- * only a session whose device has left the network (quiet for a couple of minutes AND not answering the router's
- * ping) is stale. Such sessions are removed, and the visitor who asked is logged in. A session that is genuinely busy, or one belonging to this same device, is
+ * A visitor typed a code that the router says is already in use. Only this same phone's own old session (left under an
+ * address it no longer holds) is cleared, so it can sign in again. Another device's session is never dropped for it,
+ * however idle: it is still connected, and the router ends it only when that device leaves the network. A session that is genuinely busy, or one belonging to this same device, is
  * left alone — the code really is in use.
  */
-export async function releaseStaleHotspotUser(conn, { user, mac, staleAfterSec = 120, login = true }) {
+export async function releaseStaleHotspotUser(conn, { user, mac, login = true }) {
   const MAC = String(mac ?? '').toUpperCase();
   const rows = await conn.write('/ip/hotspot/active/print', [`?user=${user}`]).catch(() => []);
   const out = { found: rows.length, live: 0, released: 0, connected: false };
@@ -2947,22 +2946,9 @@ export async function releaseStaleHotspotUser(conn, { user, mac, staleAfterSec =
       out.released++;
       continue;
     }
-    const idle = parseRouterOSDuration(a['idle-time']);
-    if (idle == null || idle < staleAfterSec) { out.live++; continue; }   // busy, or cannot tell: leave it
-    // Quiet is not gone: a device that still answers on the network keeps its session.
-    if (a.address) {
-      const p = await pingHost(conn, a.address, 2).catch(() => null);
-      if (!p || p.received > 0) { out.live++; continue; }   // still connected (or cannot tell): leave it
-      // Some devices ignore ping (a laptop's firewall): the router having just heard from it on the LAN also counts.
-      const [arp] = await conn.write('/ip/arp/print', [`?address=${a.address}`]).catch(() => []);
-      if (['reachable', 'delay', 'probe'].includes(String(arp?.status ?? ''))) { out.live++; continue; }
-    }
-    await cmd(conn, 'release stale hotspot session', '/ip/hotspot/active/remove', [`=.id=${idOf(a)}`]);
-    if (rowMac) {
-      const hosts = await conn.write('/ip/hotspot/host/print', [`?mac-address=${rowMac}`]).catch(() => []);
-      for (const h of hosts) await cmd(conn, 'clear stale hotspot host', '/ip/hotspot/host/remove', [`=.id=${idOf(h)}`]);
-    }
-    out.released++;
+    // Another device's session is never taken away, however quiet it is: it is still connected. The router itself
+    // ends it once that device has left the network (keepalive) or its bundle runs out; until then the code is in use.
+    out.live++;
   }
   if (login && out.released && !out.live && MAC) {
     const [host] = await conn.write('/ip/hotspot/host/print', [`?mac-address=${MAC}`]).catch(() => []);
