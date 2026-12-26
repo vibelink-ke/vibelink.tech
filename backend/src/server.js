@@ -16365,8 +16365,8 @@ app.get('/api/platform/revenue-overview', superAdminOnly, wrap(async (req, res) 
               (select c.total from tenant_charges c where c.tenant_id = t.id order by c.month desc limit 1), 0)), 0) as total,
             count(*)::int as n
        from tenants t
-      where (t.status in ('active', 'readonly') or (t.status = 'suspended' and t.suspended_reason = 'expired')) and t.converted_at is not null and t.subdomain <> 'demo'
-        and t.deleted_at is null and t.id is distinct from $1::uuid`, [owner]);
+      where t.status in ('active', 'readonly') and t.converted_at is not null and t.subdomain <> 'demo'
+        and t.deleted_at is null and t.id is distinct from $1::uuid`, [owner]);   // an expired tenant is not billed next month
 
   // The last closed month's billing by how each tenant is charged.
   const { rows: modeRows } = last ? await pool.query(

@@ -337,7 +337,7 @@ export default function SaasRevenue() {
           <Card title={`Charges — ${monthLabel(month)}`}>
             <Table
               rowKey={(r) => r.tenant_id}
-              empty="No billable tenants this month (trials, tenants not yet activated, the demo and your own tenant are not charged)"
+              empty="No billable tenants this month (trials, tenants not yet activated, tenants whose licence expired before this month, the demo and your own tenant are not charged)"
               rows={rows}
               columns={[
                 {

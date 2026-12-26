@@ -110,8 +110,12 @@ export function activationUntil(now = Date.now()) {
 // Tenants that pay: activated ones (converted_at), not the platform owner's own
 // tenant and not the public demo. The month a tenant signs up in is billed like any other (for the days they used it),
 // but not payable until the 5th of the next month: that wait is the free period (see signupLicenceEnds).
+// A tenant suspended because its licence expired is billed for the month the licence ended in, and not after it:
+// a lapsed tenant stops collecting statements (and debt) every month it stays away.
 const BILLABLE = `
-  (t.status in ('active', 'readonly') or (t.status = 'suspended' and t.suspended_reason = 'expired'))
+  (t.status in ('active', 'readonly')
+   or (t.status = 'suspended' and t.suspended_reason = 'expired'
+       and t.licence_ends >= ($1::timestamptz at time zone 'Africa/Nairobi')::date))
   and t.converted_at is not null and t.converted_at < $2::timestamptz
   and t.subdomain <> 'demo'
   and t.id is distinct from (select tenant_id from staff where is_super_admin and tenant_id is not null limit 1)`;
