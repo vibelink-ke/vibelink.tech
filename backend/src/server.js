@@ -1199,7 +1199,13 @@ app.get(['/hotspot/login', '/hotspot/login.html'], wrap(async (req, res) => {
     adText: hs?.ad_text ?? null,
     adUrl: hs?.banner_url ?? null,
   });
-  res.type('html').send(stampPage(html));
+  // On a holiday in the ISP's country: a garland and greeting across the top. Part of the page, so the router's own
+  // copy picks it up (and drops it the day after) through the 10-minute login page sync.
+  const hd = await import('./holidays.js');
+  // ?holiday=christmas (or any of the country's holiday ids) shows it on any day, to see how it looks.
+  const decor = hd.previewDecor(tenant, req.query.holiday) ?? hd.tenantDecor(tenant);
+  const i = decor ? html.lastIndexOf('</body>') : -1;
+  res.type('html').send(stampPage(i >= 0 ? html.slice(0, i) + hd.decorHtml(decor) + html.slice(i) : html));
 }));
 
 /**
@@ -1280,6 +1286,28 @@ app.get('/api/public/signup-country', wrap(async (req, res) => {
 app.get('/api/public/site', wrap(async (_req, res) => {
   const row = await pool.query('select content, updated_at from platform_site where id = 1').then((r) => r.rows[0]).catch(() => null);
   res.json({ content: row?.content ?? null, updatedAt: row?.updated_at ?? null });
+}));
+
+/**
+ * Today's holiday greeting for a public page (customer portal, website), or {} when it is not a holiday or it is
+ * switched off. A tenant's address: that ISP's country and name. The platform's own website: the visitor's country
+ * (Cloudflare's guess) when we know its holidays, else the platform's.
+ */
+app.get('/api/public/holiday', wrap(async (req, res) => {
+  const hd = await import('./holidays.js');
+  const tenant = await tenantByHost(req.hostname)
+    ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  // The markup is the hotspot page's own (holidays.js decorHtml), so every page shows the same decoration.
+  const send = (d) => res.json(d ? { ...d, html: hd.decorHtml(d) } : {});
+  if (tenant) return send(hd.previewDecor(tenant, req.query.holiday) ?? hd.tenantDecor(tenant));
+  const { ownerTenantId } = await import('./charges.js');
+  const owner = await ownerTenantId().catch(() => null);
+  const { rows: [p] } = owner ? await pool.query('select country, timezone, holiday_greetings from tenants where id=$1', [owner]) : { rows: [] };
+  if (req.query.holiday) return send(hd.previewDecor({ name: 'Vibelink', country: p?.country, timezone: p?.timezone }, req.query.holiday));
+  if (!hd.cleanSettings(p?.holiday_greetings).site) return send(null);
+  const guess = String(req.get('cf-ipcountry') ?? '').trim().toUpperCase();
+  const country = hd.knownCountry(guess) ? guess : String(p?.country ?? 'KE').trim().toUpperCase();
+  send(hd.tenantDecor({ name: 'Vibelink', country, timezone: hd.knownCountry(guess) ? (await import('./country-prices.js')).TIMEZONES[guess] : p?.timezone, holiday_greetings: { pages: true } }));
 }));
 
 app.get('/api/public/brand', wrap(async (req, res) => {
@@ -15510,7 +15538,11 @@ app.put('/api/holiday-greetings', requirePermission('messaging.send_bulk'), wrap
   const { rows: [t] } = await pool.query('select holiday_greetings from tenants where id=$1', [req.tenant.id]);
   const next = h.cleanSettings(req.body ?? {});
   // Greeting the platform's ISPs is the platform owner's switch alone.
-  if (!req.session?.is_super_admin) next.isps = h.cleanSettings(t?.holiday_greetings).isps;
+  const was = h.cleanSettings(t?.holiday_greetings);
+  if (!req.session?.is_super_admin) next.isps = was.isps;
+  // Set in the admin console only, so a save from this page keeps them.
+  next.ispText = was.ispText;
+  next.site = was.site;
   await pool.query('update tenants set holiday_greetings=$2 where id=$1', [req.tenant.id, JSON.stringify(next)]);
   res.json(await holidayGreetingsView(req.tenant.id, !!req.session?.is_super_admin));
 }));
@@ -15553,7 +15585,7 @@ async function platformHolidayView() {
       where l.kind = 'isp' order by l.at desc limit 30`);
   const sample = h.holidaysBetween(p?.country ?? 'KE', today, end)[0] ?? { id: 'christmas', name: 'Christmas' };
   return {
-    enabled: cfg.isps, ispText: cfg.ispText, defaultText: h.ISP_DEFAULT_TEXT, brand: p?.name ?? 'Vibelink',
+    enabled: cfg.isps, site: cfg.site, ispText: cfg.ispText, defaultText: h.ISP_DEFAULT_TEXT, brand: p?.name ?? 'Vibelink',
     countries, log,
     preview: { ...sample, country: p?.country ?? 'KE', title: `${h.ispWish(sample)}!`, message: h.ispGreeting(sample, p?.name, cfg.ispText) },
   };
@@ -15566,7 +15598,8 @@ app.put('/api/platform/holiday-greetings', superAdminOnly, wrap(async (req, res)
   const { ownerTenantId } = await import('./charges.js');
   const owner = await ownerTenantId();
   const { rows: [p] } = await pool.query('select holiday_greetings from tenants where id=$1', [owner]);
-  const next = h.cleanSettings({ ...(p?.holiday_greetings ?? {}), isps: !!req.body?.enabled, ispText: req.body?.ispText ?? '' });
+  const next = h.cleanSettings({ ...(p?.holiday_greetings ?? {}), isps: !!req.body?.enabled, ispText: req.body?.ispText ?? '',
+    site: req.body?.site === undefined ? p?.holiday_greetings?.site : !!req.body.site });
   await pool.query('update tenants set holiday_greetings=$2 where id=$1', [owner, JSON.stringify(next)]);
   res.json(await platformHolidayView());
 }));

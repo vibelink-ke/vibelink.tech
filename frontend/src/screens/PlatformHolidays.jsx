@@ -34,6 +34,18 @@ export default function PlatformHolidays() {
       setBusy(false);
     }
   };
+  // The website's decoration saves on its own, with the ISP greeting as it was last saved.
+  const saveSite = async (site) => {
+    setBusy(true);
+    try {
+      take(await api.savePlatformHolidays({ enabled: d.enabled, ispText: d.ispText, site }));
+      store.toast(site ? 'The website is decorated on holidays' : 'The website is no longer decorated');
+    } catch (e) {
+      store.toast(`Could not save: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
   const showPreview = () => {
     const wish = d.preview.title.replace(/!$/, '');
     const message = (text || d.defaultText).replace(/\{wish\}/g, wish).replace(/\{holiday\}/g, d.preview.name).replace(/\{brand\}/g, d.brand);
@@ -54,6 +66,18 @@ export default function PlatformHolidays() {
             <Button variant="primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
             <Button onClick={showPreview}>Preview the greeting</Button>
           </div>
+        </div>
+      </Card>
+
+      <Card title="Decorate the website" subtitle="On a holiday, visitors to the public website see a garland of flowers and a greeting across the top: their own country's holidays where we know them, else yours.">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <Toggle checked={d.site !== false} onChange={saveSite} label="Decorate the website on holidays"
+            detail={d.site !== false ? 'On: from midnight to midnight on each holiday' : 'Off: the website looks as usual'} />
+          <span style={{ fontSize: 12.5, color: color.neutralInk }}>
+            See how it looks for {d.preview.name}:{' '}
+            <a href={`/?holiday=${d.preview.id}`} target="_blank" rel="noreferrer" style={{ color: color.green, fontWeight: 600 }}>open the website</a>.
+            {' '}Each ISP decides for its own hotspot page and customer portal, under Messaging → Holiday greetings (on unless they switch it off).
+          </span>
         </div>
       </Card>
 

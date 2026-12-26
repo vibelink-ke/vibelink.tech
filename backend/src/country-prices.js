@@ -128,7 +128,7 @@ export async function platformLicenceGateways(country) {
 }
 
 /** Defaults for a brand-new tenant in this country: its currency, timezone and licence rates. */
-const TIMEZONES = {
+export const TIMEZONES = {
   KE: 'Africa/Nairobi', UG: 'Africa/Kampala', TZ: 'Africa/Dar_es_Salaam', RW: 'Africa/Kigali', GH: 'Africa/Accra',
   NG: 'Africa/Lagos', ZM: 'Africa/Lusaka', ZA: 'Africa/Johannesburg', MW: 'Africa/Blantyre', ET: 'Africa/Addis_Ababa',
   CM: 'Africa/Douala', CI: 'Africa/Abidjan', SN: 'Africa/Dakar',

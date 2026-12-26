@@ -51,6 +51,7 @@ import ErrorBoundary from './ui/boundary';
  * they move between them.
  */
 const Landing = lazy(() => import('./screens/Landing'));
+const HolidayDecor = lazy(() => import('./ui/HolidayDecor'));
 const Licence = lazy(() => import('./screens/Licence'));
 const Hotspot = lazy(() => import('./screens/Hotspot'));
 const Fup = lazy(() => import('./screens/Fup'));
@@ -263,6 +264,7 @@ export default function App() {
     return (
       <Suspense fallback={null}>
         <Landing onRegister={() => { window.location.href = '/signup'; }} />
+        <HolidayDecor />
       </Suspense>
     );
   }

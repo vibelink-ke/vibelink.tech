@@ -69,6 +69,22 @@ export default function HolidayGreetings() {
             label={`Also hotspot buyers of the last 60 days (${d.counts.hotspot.toLocaleString()})`}
             detail="Each phone number gets one message, however many accounts or vouchers it has"
           />
+          <Toggle
+            checked={cfg.pages !== false}
+            onChange={(v) => setCfg((c) => ({ ...c, pages: v }))}
+            label="Decorate your hotspot page and customer portal on holidays"
+            detail={cfg.pages !== false
+              ? 'Visitors see a garland of flowers and a greeting from you across the top of the page, all day. No SMS credit used'
+              : 'Off: the pages look as usual'}
+          />
+          {cfg.pages !== false && d.upcoming[0] && (
+            <span style={{ fontSize: 12.5, color: color.neutralInk }}>
+              See how it looks for {d.upcoming[0].name}:{' '}
+              <a href={`/hotspot/login?holiday=${d.upcoming[0].id}`} target="_blank" rel="noreferrer" style={{ color: color.green, fontWeight: 600 }}>hotspot page</a>
+              {' · '}
+              <a href={`/customer?holiday=${d.upcoming[0].id}`} target="_blank" rel="noreferrer" style={{ color: color.green, fontWeight: 600 }}>customer portal</a>
+            </span>
+          )}
           {d.platform && (
             <span style={{ fontSize: 12.5, color: color.neutralInk }}>
               Greetings to the ISPs using the platform are set in the admin console, under <a href="/admin/holidays" style={{ color: color.green, fontWeight: 600 }}>Holiday greetings</a>.

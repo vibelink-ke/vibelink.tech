@@ -84,6 +84,8 @@ export const api = {
   // Public, no session needed — just enough to brand the sign-in screen
   // itself, before there's anyone signed in to know a tenant from.
   publicBrand: () => get('/api/public/brand'),
+  // Today's holiday decoration for a public page ({} on an ordinary day); holiday=<id> previews one.
+  publicHoliday: (holiday) => get(`/api/public/holiday${holiday ? `?holiday=${encodeURIComponent(holiday)}` : ''}`),
   login: (creds) => post('/api/auth/login', creds),
   totpLogin: (b) => post('/api/auth/totp/login', b),
   totpStatus: () => get('/api/auth/totp'),

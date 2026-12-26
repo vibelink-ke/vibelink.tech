@@ -10,7 +10,7 @@ import './theme/global.css';
  */
 const standalone = (() => {
   const p = window.location.pathname;
-  if (p.startsWith('/customer')) return () => import('./screens/CustomerPortal');
+  if (p.startsWith('/customer')) return () => import('./screens/CustomerPortal').then((m) => ({ ...m, holiday: true }));
   if (p.startsWith('/invoice/')) return () => import('./screens/InvoiceView');
   if (p.startsWith('/verify-staff/')) return () => import('./screens/VerifyStaff');
   if (p.startsWith('/web/')) return () => import('./screens/WebClientPortal');
@@ -25,7 +25,11 @@ window.addEventListener('vite:preloadError', (event) => {
 
 const root = createRoot(document.getElementById('root'));
 if (standalone) {
-  standalone().then(({ default: Page }) => root.render(<React.StrictMode><Page /><CookieBanner /></React.StrictMode>));
+  // The customer portal wears the holiday decoration on holidays, like the hotspot sign-in page.
+  standalone().then(async ({ default: Page, holiday }) => {
+    const Decor = holiday ? (await import('./ui/HolidayDecor')).default : null;
+    root.render(<React.StrictMode><Page />{Decor && <Decor />}<CookieBanner /></React.StrictMode>);
+  });
 } else {
   document.documentElement.classList.add('app-compact');
   Promise.all([import('./App'), import('./state/store'), import('react-router-dom')]).then(([{ default: App }, { StoreProvider }, { BrowserRouter }]) => root.render(

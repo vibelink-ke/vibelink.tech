@@ -577,5 +577,12 @@
       "Hotspot: a visitor who buys again now reconnects automatically when they come back. Clearing an old expired bundle no longer removes the device's automatic login that belongs to their new one, a bundle bought on a known device gets its automatic login straight away, and devices that lost it get it back within five minutes.",
       "Messaging → Holiday greetings: switch on automatic SMS greetings to your customers on every public holiday in your country (Christmas, New Year, Easter, Eid, independence days and more). Each message is already written, can be changed or skipped, and goes out once at the hour you choose."
     ]
+  },
+  {
+    "date": "2026-12-26",
+    "title": "Holiday decorations for your visitors",
+    "items": [
+      "On public holidays your hotspot sign-in page and customer portal are decorated with a garland of flowers and a greeting from you. Switch it off under Messaging → Holiday greetings."
+    ]
   }
 ]

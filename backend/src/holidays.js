@@ -138,6 +138,10 @@ export function cleanSettings(s) {
     hour,
     audience,
     hotspot: !!s?.hotspot,
+    // Decorate the hotspot sign-in page and the customer portal on holidays (on unless switched off).
+    pages: s?.pages !== false,
+    // Platform only: decorate the public website on the visitor's holidays (on unless switched off).
+    site: s?.site !== false,
     skip: Array.isArray(s?.skip) ? s.skip.map(String).slice(0, 60) : [],
     texts: s?.texts && typeof s.texts === 'object'
       ? Object.fromEntries(Object.entries(s.texts).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => [String(k), String(v).slice(0, 480)]))
@@ -246,4 +250,107 @@ export async function greetIsps() {
     }
     await pool.query('update holiday_greetings_log set sent=$2 where id=$1', [claim.id, sent]);
   }
+}
+
+// ── Holiday decorations on public pages ──────────────────────────────────────
+// A garland of flowers (or baubles, stars, lanterns…) hanging across the top of the hotspot sign-in page, the customer
+// portal and the public website, with a greeting sign swinging under it. Plain HTML and CSS, with no script but a close
+// button, so the very same markup works in a router's copy of the sign-in page and inside the React pages.
+
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** The country's flag emoji, from its two-letter code. */
+export function flagEmoji(country) {
+  const c = String(country ?? '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(c) ? String.fromCodePoint(...[...c].map((ch) => 0x1f1a5 + ch.charCodeAt(0))) : '🌍';
+}
+
+/** What hangs from the garland, and the sign's colours, for each kind of holiday. */
+export function decorTheme(id, country) {
+  if (['christmas', 'genna'].includes(id)) return { hang: ['🎄', '🔔', '⭐', '🎁', '❄️', '🌺'], bg: 'linear-gradient(135deg,#b91c1c,#166534)', rope: '#14532d', ink: '#fff', accent: '#fde68a' };
+  if (['boxing', 'goodwill'].includes(id)) return { hang: ['🎁', '🎀', '🌺', '⭐', '🌸'], bg: 'linear-gradient(135deg,#be123c,#7c2d12)', rope: '#7c2d12', ink: '#fff', accent: '#fde68a' };
+  if (['new_year', 'enkutatash'].includes(id)) return { hang: ['🎆', '✨', '🎈', '⭐', '🎉', '🌼'], bg: 'linear-gradient(135deg,#1e1b4b,#7c3aed 60%,#d97706)', rope: '#a16207', ink: '#fff', accent: '#fde68a' };
+  if (['eid_fitr', 'eid_adha'].includes(id)) return { hang: ['🌙', '⭐', '🏮', '✨', '🌸'], bg: 'linear-gradient(135deg,#064e3b,#047857 55%,#b45309)', rope: '#a16207', ink: '#fff', accent: '#fde68a' };
+  if (['good_friday', 'easter_monday', 'family_day', 'fasika'].includes(id)) return { hang: ['🌷', '🐣', '🌸', '🕊️', '🌼', '🥚'], bg: 'linear-gradient(135deg,#6d28d9,#db2777 60%,#f59e0b)', rope: '#7c3aed', ink: '#fff', accent: '#fef3c7' };
+  if (['labour', 'workers'].includes(id)) return { hang: ['🌻', '🌼', '🛠️', '🌺', '⭐'], bg: 'linear-gradient(135deg,#1d4ed8,#0f766e)', rope: '#1e3a8a', ink: '#fff', accent: '#fde68a' };
+  // Independence, national and heroes' days: flowers and the country's own flag.
+  const flag = flagEmoji(country);
+  return { hang: [flag, '🌺', '🌸', '🌼', flag, '🌻'], bg: 'linear-gradient(135deg,#111827,#991b1b 50%,#15803d)', rope: '#374151', ink: '#fff', accent: '#fde68a' };
+}
+
+/** The greeting a visitor sees: "Merry Christmas!" and "<brand> wishes you a wonderful Christmas." */
+export function visitorGreeting(h, brand) {
+  const wish = ispWish(h);
+  const thing = h.id === 'new_year' ? 'New Year' : ['eid_fitr', 'eid_adha'].includes(h.id) ? 'Eid' : h.name;
+  return { title: `${wish}!`, message: `${brand || 'We'} ${brand ? 'wishes' : 'wish'} you and your loved ones a wonderful ${thing}.` };
+}
+
+/**
+ * The decoration's markup. id/date name the holiday (closing it hides it on that browser for the rest of the day);
+ * the sign rolls up on its own after a few seconds so it never sits over a sign-in form, leaving the garland.
+ */
+export function decorHtml({ id, date, name, country, title, message }) {
+  const t = decorTheme(id, country);
+  const key = `vibelink_hd_${id}_${date}`;
+  const n = 15;
+  const strands = Array.from({ length: n }, (_, i) => {
+    const left = ((i + 0.5) * 100) / n;
+    // Longer strands in the middle and at the ends, like a real garland; the curve dips in the middle.
+    const sag = Math.round(Math.sin((Math.PI * (i + 0.5)) / n) * 16);
+    const len = 14 + ((i * 7) % 4) * 9;
+    const icon = t.hang[i % t.hang.length];
+    return `<span class="vhd-s${i % 2 ? ' vhd-o' : ''}" style="left:${left.toFixed(2)}%;top:${sag}px;height:${len}px;animation-delay:-${((i * 0.37) % 2.4).toFixed(2)}s"><i>${icon}</i></span>`;
+  }).join('');
+  return `<div id="vhd" class="vhd" data-key="${escHtml(key)}" aria-label="${escHtml(title)}">
+<style>
+.vhd{position:absolute;left:0;right:0;top:0;height:240px;overflow:hidden;z-index:2147483000;pointer-events:none;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+.vhd-rope{position:absolute;left:-2%;right:-2%;top:-26px;height:46px;border-bottom:2px solid ${t.rope};border-radius:0 0 50% 50%/0 0 100% 100%;opacity:.85}
+.vhd-s{position:absolute;width:2px;margin-left:-1px;background:${t.rope};transform-origin:top center;animation:vhdSway 2.6s ease-in-out infinite alternate}
+.vhd-s i{position:absolute;left:50%;bottom:-20px;transform:translateX(-50%);font-style:normal;font-size:22px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.25))}
+.vhd-sign{position:absolute;left:50%;top:22px;width:min(330px,86vw);margin-left:calc(min(330px,86vw)/-2);transform-origin:top center;pointer-events:auto;
+  animation:vhdDrop .9s cubic-bezier(.2,1.4,.4,1) both,vhdSwing 3.2s ease-in-out .9s 2 alternate,vhdRoll .7s ease-in 9s forwards}
+.vhd-sign:before,.vhd-sign:after{content:'';position:absolute;top:-22px;width:2px;height:24px;background:${t.rope}}
+.vhd-sign:before{left:22%}.vhd-sign:after{right:22%}
+.vhd-card{position:relative;background:${t.bg};color:${t.ink};border-radius:14px;padding:12px 34px 12px 16px;box-shadow:0 12px 30px rgba(0,0,0,.28);overflow:hidden;text-align:center;border:2px solid ${t.accent}}
+.vhd-card:after{content:'';position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);animation:vhdShine 3.5s ease-in-out 1s infinite}
+.vhd-t{font-size:18px;font-weight:800;letter-spacing:.2px;color:${t.accent};text-shadow:0 1px 2px rgba(0,0,0,.3)}
+.vhd-m{font-size:13px;line-height:1.4;margin-top:3px;opacity:.95}
+.vhd-x{position:absolute;top:6px;right:8px;border:0;background:rgba(255,255,255,.2);color:#fff;width:22px;height:22px;border-radius:50%;font-size:14px;line-height:22px;padding:0;cursor:pointer}
+@keyframes vhdSway{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+@keyframes vhdDrop{from{transform:translateY(-140px) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes vhdSwing{0%{transform:rotate(0)}50%{transform:rotate(2.5deg)}100%{transform:rotate(-2.5deg)}}
+@keyframes vhdRoll{to{transform:translateY(-160px) scale(.9);opacity:0;visibility:hidden}}
+@keyframes vhdShine{0%{left:-60%}60%,100%{left:130%}}
+@media (max-width:560px){.vhd-o{display:none}.vhd-s i{font-size:19px}.vhd-t{font-size:16px}}
+@media (prefers-reduced-motion:reduce){.vhd-s,.vhd-sign,.vhd-card:after{animation:none}.vhd-sign{animation:vhdRoll .3s ease-in 9s forwards}}
+</style>
+<div class="vhd-rope"></div>${strands}
+<div class="vhd-sign" role="status"><div class="vhd-card"><button type="button" class="vhd-x" data-vhd-close aria-label="Close" onclick="try{localStorage.setItem('${key}','1')}catch(e){};var d=document.getElementById('vhd');if(d)d.parentNode.removeChild(d)">&times;</button>
+<div class="vhd-t">${escHtml(title)}</div><div class="vhd-m">${escHtml(message)}</div></div></div>
+<script>try{if(localStorage.getItem('${key}')){var v=document.getElementById('vhd');v.parentNode.removeChild(v)}}catch(e){}</script>
+</div>`;
+}
+
+/** Today's holiday decoration for a tenant's public pages, or null (not a holiday there, or switched off). */
+export function tenantDecor(t) {
+  if (!t || !cleanSettings(t.holiday_greetings).pages) return null;
+  const today = holidayToday(t.country ?? 'KE', t.timezone);
+  if (!today) return null;
+  const country = String(t.country ?? 'KE').trim().toUpperCase();
+  return { id: today.id, date: today.date, name: today.name, country, ...visitorGreeting(today, t.name) };
+}
+
+/** True when we know this country's holidays. */
+export function knownCountry(c) {
+  return !!CALENDAR[String(c ?? '').trim().toUpperCase()];
+}
+
+/** The decoration a page would show on one of the country's holidays (?holiday=<id>), to look at it on any day. */
+export function previewDecor(t, id) {
+  if (!id) return null;
+  const country = String(t?.country ?? 'KE').trim().toUpperCase();
+  const from = localNow(t?.timezone).date;
+  const to = `${Number(from.slice(0, 4)) + 1}${from.slice(4)}`;
+  const h = holidaysBetween(country, from, to).find((x) => x.id === String(id));
+  return h ? { id: h.id, date: `preview-${h.date}`, name: h.name, country, ...visitorGreeting(h, t?.name) } : null;
 }
