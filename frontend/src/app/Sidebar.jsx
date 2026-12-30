@@ -31,6 +31,7 @@ function Group({ item, store }) {
   return (
     <div>
       <div
+        className="vl-nav-item"
         onClick={() => setOpen((o) => !o)}
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
@@ -44,7 +45,7 @@ function Group({ item, store }) {
         </span>
       </div>
       {open && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 12 }}>
+        <div className="vl-nav-sub" style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 12 }}>
           {kids.map((child) => (
             <Row key={child.to} item={child} store={store} />
           ))}
@@ -59,6 +60,7 @@ function Row({ item, store }) {
     <NavLink to={item.to} end={item.end} style={{ textDecoration: 'none' }}>
       {({ isActive }) => (
         <div
+          className={isActive ? 'vl-nav-item vl-nav-active' : 'vl-nav-item'}
           style={{
             position: 'relative',
             padding: '9px 10px',
@@ -157,6 +159,7 @@ export default function Sidebar() {
             tenant's own uploaded favicon takes over this square when
             they have one; this generic mark is only the default. */}
         <div
+          className="vl-logo"
           style={{
             width: 30,
             height: 30,
@@ -200,7 +203,7 @@ export default function Sidebar() {
         </div>
       </div>
 
-      <nav style={{ padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto', overflowX: 'hidden', flex: 1 }}>
+      <nav className="vl-nav" style={{ padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto', overflowX: 'hidden', flex: 1 }}>
         {NAV_SECTIONS.filter((s) => !s.ownerOnly || store.isPlatformOwner).map((section, si) => (
           <React.Fragment key={section.heading}>
             <div style={{ ...heading, paddingTop: si === 0 ? 10 : 16 }}>{section.heading}</div>

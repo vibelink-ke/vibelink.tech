@@ -385,7 +385,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
 
   return (
     <div
-      className={glassOn ? 'vl-glass vl-auth' : undefined}
+      className={glassOn ? 'vl-ui vl-glass vl-auth' : 'vl-ui'}
       style={{
         position: 'fixed',
         inset: 0,

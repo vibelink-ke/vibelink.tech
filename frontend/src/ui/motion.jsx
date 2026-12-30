@@ -177,3 +177,22 @@ export function PageShimmer({ delay = 200 }) {
     </div>
   );
 }
+
+/**
+ * A ring of light from any button the moment it is pressed (theme/interactions.css draws it).
+ * One listener for the whole app instead of one per button; returns its own clean-up.
+ */
+export function installPressGlow() {
+  if (typeof document === 'undefined') return () => {};
+  const onDown = (e) => {
+    const el = e.target?.closest?.('button:not(:disabled), [role="button"]');
+    if (!el || reducedMotion()) return;
+    el.classList.remove('vl-pressed');
+    void el.offsetWidth;   // restart the animation on a quick second press
+    el.classList.add('vl-pressed');
+    clearTimeout(el.__vlPress);
+    el.__vlPress = setTimeout(() => el.classList.remove('vl-pressed'), 520);
+  };
+  document.addEventListener('pointerdown', onDown, true);
+  return () => document.removeEventListener('pointerdown', onDown, true);
+}

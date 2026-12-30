@@ -597,7 +597,8 @@
       "Faster and livelier: the dashboard now opens straight away with your last figures while the latest load behind them, numbers count up, a wrong password gently shakes the sign-in card, a right one shows a tick and \"Welcome back\", and a new ISP account gets a burst of confetti.",
       "While a page is loading you now see soft shimmering placeholders where the figures and rows will appear, instead of blank space or a wrong \"nothing here yet\". Two-step sign-in now has six separate boxes for the code: it moves to the next box as you type, accepts a pasted code, and signs you in as soon as the sixth digit is in. Backup codes still work from the link below the boxes.",
       "New Glass look: press ✦ Glass in the top bar and every page turns to frosted, see-through cards over a soft colourful background, including the sidebar, forms and the sign-in screen. It works with Dark too, and each device remembers its own choice. Figures on every page's summary cards now count up as well.",
-      "Glass is now everyone's look by default (anyone who prefers the old one can press ▢ Plain in the top bar on their device). Moving to another page now plays a short entrance: the page glides up and its sections follow one after another."
+      "Glass is now everyone's look by default (anyone who prefers the old one can press ▢ Plain in the top bar on their device). Moving to another page now plays a short entrance: the page glides up and its sections follow one after another.",
+      "The sidebar now comes alive: its menu slides in item by item, entries glide and light up as you point at them, the page you are on gets a glowing marker that grows in, and sub-menus open smoothly. Buttons lift slightly when you point at them, press in when clicked, and send out a soft ring of light."
     ]
   }
 ]

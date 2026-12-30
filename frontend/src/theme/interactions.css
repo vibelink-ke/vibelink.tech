@@ -1,0 +1,103 @@
+/*
+ * Sidebar and button motion. Scoped to .vl-ui (the signed-in app and the sign-in screen).
+ * Hover effects only on devices that really hover (a mouse), so nothing sticks on a phone;
+ * everything is off for anyone whose device asks for less motion.
+ */
+
+/* ── sidebar ─────────────────────────────────────────────── */
+
+@keyframes vl-nav-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes vl-bar-in { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes vl-sub-open { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes vl-logo-in { 0% { transform: scale(.6) rotate(-12deg); opacity: 0; } 70% { transform: scale(1.08) rotate(3deg); opacity: 1; } 100% { transform: none; } }
+
+/* The menu slides in item by item the first time it appears (the sidebar stays mounted after that). */
+.vl-ui .vl-nav > * { animation: vl-nav-in .38s cubic-bezier(.2,.7,.2,1) backwards; }
+.vl-ui .vl-nav > *:nth-child(1) { animation-delay: 58ms; }
+.vl-ui .vl-nav > *:nth-child(2) { animation-delay: 76ms; }
+.vl-ui .vl-nav > *:nth-child(3) { animation-delay: 94ms; }
+.vl-ui .vl-nav > *:nth-child(4) { animation-delay: 112ms; }
+.vl-ui .vl-nav > *:nth-child(5) { animation-delay: 130ms; }
+.vl-ui .vl-nav > *:nth-child(6) { animation-delay: 148ms; }
+.vl-ui .vl-nav > *:nth-child(7) { animation-delay: 166ms; }
+.vl-ui .vl-nav > *:nth-child(8) { animation-delay: 184ms; }
+.vl-ui .vl-nav > *:nth-child(9) { animation-delay: 202ms; }
+.vl-ui .vl-nav > *:nth-child(10) { animation-delay: 220ms; }
+.vl-ui .vl-nav > *:nth-child(11) { animation-delay: 238ms; }
+.vl-ui .vl-nav > *:nth-child(12) { animation-delay: 256ms; }
+.vl-ui .vl-nav > *:nth-child(13) { animation-delay: 274ms; }
+.vl-ui .vl-nav > *:nth-child(14) { animation-delay: 292ms; }
+.vl-ui .vl-nav > *:nth-child(15) { animation-delay: 310ms; }
+.vl-ui .vl-nav > *:nth-child(16) { animation-delay: 328ms; }
+.vl-ui .vl-nav > *:nth-child(17) { animation-delay: 346ms; }
+.vl-ui .vl-nav > *:nth-child(18) { animation-delay: 364ms; }
+.vl-ui .vl-nav > *:nth-child(19) { animation-delay: 382ms; }
+.vl-ui .vl-nav > *:nth-child(20) { animation-delay: 400ms; }
+.vl-ui .vl-nav > *:nth-child(21) { animation-delay: 418ms; }
+.vl-ui .vl-nav > *:nth-child(22) { animation-delay: 436ms; }
+.vl-ui .vl-nav > *:nth-child(23) { animation-delay: 454ms; }
+.vl-ui .vl-nav > *:nth-child(24) { animation-delay: 472ms; }
+.vl-ui .vl-nav > *:nth-child(25) { animation-delay: 490ms; }
+.vl-ui .vl-nav > *:nth-child(26) { animation-delay: 508ms; }
+.vl-ui .vl-nav > *:nth-child(27) { animation-delay: 526ms; }
+.vl-ui .vl-nav > *:nth-child(28) { animation-delay: 544ms; }
+.vl-ui .vl-nav > *:nth-child(29) { animation-delay: 562ms; }
+.vl-ui .vl-nav > *:nth-child(30) { animation-delay: 580ms; }
+.vl-ui .vl-nav > *:nth-child(31) { animation-delay: 598ms; }
+.vl-ui .vl-nav > *:nth-child(32) { animation-delay: 616ms; }
+.vl-ui .vl-nav > *:nth-child(33) { animation-delay: 634ms; }
+.vl-ui .vl-nav > *:nth-child(34) { animation-delay: 652ms; }
+.vl-ui .vl-nav > *:nth-child(35) { animation-delay: 670ms; }
+.vl-ui .vl-nav > *:nth-child(36) { animation-delay: 688ms; }
+.vl-ui .vl-nav > *:nth-child(37) { animation-delay: 706ms; }
+.vl-ui .vl-nav > *:nth-child(38) { animation-delay: 724ms; }
+.vl-ui .vl-nav > *:nth-child(39) { animation-delay: 742ms; }
+.vl-ui .vl-nav > *:nth-child(40) { animation-delay: 760ms; }
+
+.vl-ui .vl-logo { animation: vl-logo-in .55s cubic-bezier(.2,.7,.2,1) backwards; }
+
+.vl-ui .vl-nav-item {
+  transition: background-color .2s ease, transform .2s cubic-bezier(.2,.7,.2,1), color .2s ease, box-shadow .2s ease;
+}
+/* The page you are on: a glowing bar that grows in on the left. */
+.vl-ui .vl-nav-active { box-shadow: 0 2px 10px rgba(22, 82, 217, .10); }
+.vl-ui .vl-nav-active::before {
+  content: ''; position: absolute; left: -2px; top: 6px; bottom: 6px; width: 3px; border-radius: 3px;
+  background: linear-gradient(180deg, #4c8dff, #1652d9);
+  box-shadow: 0 0 8px rgba(76, 141, 255, .7);
+  transform-origin: center; animation: vl-bar-in .3s cubic-bezier(.2,.7,.2,1);
+}
+.vl-ui .vl-nav-sub { animation: vl-sub-open .22s ease-out; }
+
+@media (hover: hover) {
+  .vl-ui .vl-nav-item:hover { transform: translateX(4px); }
+  .vl-ui .vl-nav-item:not(.vl-nav-active):hover { background-color: rgba(22, 82, 217, .07) !important; }
+}
+
+/* ── buttons ─────────────────────────────────────────────── */
+
+@keyframes vl-press { from { box-shadow: 0 0 0 0 rgba(76, 141, 255, .45); } to { box-shadow: 0 0 0 10px rgba(76, 141, 255, 0); } }
+
+.vl-ui button, .vl-ui [role='button'] {
+  transition: transform .16s cubic-bezier(.2,.7,.2,1), box-shadow .2s ease, filter .2s ease, background-color .2s ease;
+}
+@media (hover: hover) {
+  .vl-ui button:not(:disabled):hover, .vl-ui [role='button']:hover {
+    transform: translateY(-1.5px);
+    box-shadow: 0 6px 16px rgba(22, 40, 90, .14);
+    filter: brightness(1.05);
+  }
+}
+.vl-ui button:not(:disabled):active, .vl-ui [role='button']:active {
+  transform: translateY(0) scale(.96);
+  box-shadow: 0 1px 4px rgba(22, 40, 90, .12);
+  transition-duration: .06s;
+}
+/* A ring of light spreading out from the button you pressed (ui/motion.jsx adds the class). */
+.vl-ui .vl-pressed { animation: vl-press .5s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vl-ui .vl-nav > *, .vl-ui .vl-logo, .vl-ui .vl-nav-sub, .vl-ui .vl-nav-active::before, .vl-ui .vl-pressed { animation: none; }
+  .vl-ui .vl-nav-item, .vl-ui button, .vl-ui [role='button'] { transition: none; }
+  .vl-ui .vl-nav-item:hover, .vl-ui button:hover, .vl-ui button:active { transform: none; }
+}
