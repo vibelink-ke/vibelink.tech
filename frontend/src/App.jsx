@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect } from 'react';
-import { PageShimmer, installPressGlow } from './ui/motion';
+import { PageShimmer, installPressGlow, installScrollShadow } from './ui/motion';
 import './theme/glass.css';
 import './theme/pages.css';
 import './theme/interactions.css';
@@ -93,6 +93,8 @@ export default function App() {
   const { dark, glass, session, signIn, reload } = useStore();
   // A ring of light from any button as it is pressed, app-wide (ui/motion.jsx).
   useEffect(() => installPressGlow(), []);
+  // The top bar casts a shadow once the page scrolls under it.
+  useEffect(() => installScrollShadow(), []);
   const isMobile = useMediaQuery('(max-width: 900px)');
   const { pathname } = useLocation();
   const navigate = useNavigate();

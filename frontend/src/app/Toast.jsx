@@ -1,15 +1,35 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { color, radius } from '../theme/tokens';
 import { createPortal } from 'react-dom';
 import { useStore } from '../state/store';
 import { useInDark } from '../ui/inDark';
+import { reducedMotion } from '../ui/motion';
 
 export default function Toast() {
   const { toastMsg, toastAction, dismissToast } = useStore();
   const [markRef, dark] = useInDark();
   const marker = <span ref={markRef} hidden />;
-  if (!toastMsg) return marker;
-  const clickable = !!toastAction;
+
+  // Kept on screen for a moment after it is dismissed so it can slip away (theme/interactions.css), showing
+  // what it last said rather than going blank.
+  const last = useRef({ msg: '', action: null });
+  if (toastMsg) last.current = { msg: toastMsg, action: toastAction };
+  const [shown, setShown] = useState(toastMsg);
+  const [leaving, setLeaving] = useState(false);
+  if (toastMsg !== shown) {
+    setShown(toastMsg);
+    setLeaving(!toastMsg && !!shown && !reducedMotion());
+  }
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const t = setTimeout(() => setLeaving(false), 230);
+    return () => clearTimeout(t);
+  }, [leaving]);
+
+  if (!toastMsg && !leaving) return marker;
+  const msg = toastMsg || last.current.msg;
+  const action = toastMsg ? toastAction : last.current.action;
+  const clickable = !!action;
   // Drawn on <body>: inside the dark page's filtered root, position: fixed meant "bottom of the whole page",
   // so on a long page the toast sat far below the screen. See useInDark.
   return (
@@ -17,10 +37,11 @@ export default function Toast() {
       {marker}
       {createPortal(
     <div
-      className={dark ? 'om-dark' : undefined}
+      key={msg}
+      className={['vl-toast', clickable && 'vl-toast-sticky', leaving && 'vl-toast-leaving', dark && 'om-dark'].filter(Boolean).join(' ')}
       role="status"
       aria-live="polite"
-      onClick={clickable ? () => { toastAction.onClick(); dismissToast(); } : undefined}
+      onClick={clickable && !leaving ? () => { action.onClick(); dismissToast(); } : undefined}
       style={{
         position: 'fixed',
         bottom: 22,
@@ -46,9 +67,12 @@ export default function Toast() {
         border: `${clickable ? 2 : 1}px solid ${clickable ? color.rust : `${color.mint}33`}`,
         cursor: clickable ? 'pointer' : 'default',
         display: 'flex', alignItems: 'center', gap: 12,
+        overflow: 'hidden',
       }}
     >
-      <span style={{ flex: 1 }}>{toastMsg}</span>
+      <span style={{ flex: 1 }}>{msg}</span>
+      {/* How long a plain confirmation stays (store.jsx clears it after 2.6 s). */}
+      {!clickable && !leaving && <span className="vl-toast-timer" aria-hidden="true" />}
       {clickable && (
         <>
           <span style={{ fontSize: 12.5, color: color.mint, fontWeight: 700, whiteSpace: 'nowrap' }}>View →</span>

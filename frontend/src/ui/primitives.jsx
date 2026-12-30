@@ -790,6 +790,8 @@ export function ActionMenu({ open, anchorRect, menuRef, onToggle, children }) {
       {open && anchorRect && createPortal(
         <div
           ref={menuRef}
+          className="vl-menu"
+          data-up={openUpward ? '' : undefined}
           onClick={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
@@ -818,6 +820,7 @@ export function MenuItem({ onClick, title, tone, children }) {
       type="button"
       onClick={onClick}
       title={title}
+      className="vl-menu-item"
       style={{
         display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 0,
         borderRadius: radius.sm ?? 6, padding: '8px 10px', fontSize: 13, color: tone ?? color.ink ?? '#161a17',

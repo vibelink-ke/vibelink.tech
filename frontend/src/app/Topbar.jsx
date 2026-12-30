@@ -74,9 +74,10 @@ function UpdatesBell({ store }) {
   return (
     <>
       <div style={{ ...chip, position: 'relative' }} onClick={openDrawer} title="What's new">
-        <span style={{ color: color.neutralInk }}>🔔</span>
+        <span className={store.updates.unread > 0 ? 'vl-bell-ring' : undefined} style={{ color: color.neutralInk }}>🔔</span>
         {store.updates.unread > 0 && (
           <span
+            className="vl-badge"
             style={{
               position: 'absolute', top: -4, right: -4, minWidth: 15, height: 15, borderRadius: radius.pill,
               background: color.rust, color: '#fff', fontSize: 9.5, fontWeight: 700,
@@ -244,6 +245,7 @@ export default function Topbar() {
 
   return (
     <header
+      className="vl-topbar"
       style={{
         height: TOPBAR_H,
         flex: `0 0 ${TOPBAR_H}px`,

@@ -208,3 +208,77 @@ div:has(> [role='dialog']) { animation: vl-overlay-in .2s ease-out; }
   div:has(> [role='dialog']), [role='dialog'], [role='dialog'] label, .vl-leaving, .vl-leaving [role='dialog'],
   .vl-ui input[type='checkbox']:checked, .vl-ui input[type='radio']:checked { animation: none !important; }
 }
+
+
+/* ── top bar ─────────────────────────────────────────────── */
+
+/* It drops in when the app opens and its chips follow one by one; it gains a soft shadow once the page scrolls
+   under it (ui/motion.jsx sets html.vl-scrolled). */
+@keyframes vl-top-in { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: none; } }
+@keyframes vl-chip-in { from { opacity: 0; transform: translateY(-8px) scale(.96); } to { opacity: 1; transform: none; } }
+.vl-topbar { animation: vl-top-in .45s cubic-bezier(.2,.7,.2,1) backwards; transition: box-shadow .25s ease; }
+.vl-topbar > * { animation: vl-chip-in .35s cubic-bezier(.2,.7,.2,1) backwards; }
+.vl-topbar > *:nth-child(1) { animation-delay: 155ms; }
+.vl-topbar > *:nth-child(2) { animation-delay: 190ms; }
+.vl-topbar > *:nth-child(3) { animation-delay: 225ms; }
+.vl-topbar > *:nth-child(4) { animation-delay: 260ms; }
+.vl-topbar > *:nth-child(5) { animation-delay: 295ms; }
+.vl-topbar > *:nth-child(6) { animation-delay: 330ms; }
+.vl-topbar > *:nth-child(7) { animation-delay: 365ms; }
+.vl-topbar > *:nth-child(8) { animation-delay: 400ms; }
+.vl-topbar > *:nth-child(9) { animation-delay: 435ms; }
+.vl-topbar > *:nth-child(10) { animation-delay: 470ms; }
+.vl-topbar > *:nth-child(11) { animation-delay: 505ms; }
+.vl-topbar > *:nth-child(12) { animation-delay: 540ms; }
+.vl-topbar > *:nth-child(13) { animation-delay: 575ms; }
+.vl-topbar > *:nth-child(14) { animation-delay: 610ms; }
+.vl-scrolled .vl-topbar { box-shadow: 0 8px 26px rgba(20, 30, 60, .10); }
+.vl-topbar > div[style*='cursor: pointer'] { transition: transform .18s cubic-bezier(.2,.7,.2,1), box-shadow .18s ease, background-color .18s ease; }
+@media (hover: hover) {
+  .vl-topbar > div[style*='cursor: pointer']:hover { transform: translateY(-1.5px); box-shadow: 0 4px 12px rgba(22, 40, 90, .12); }
+}
+.vl-topbar > div[style*='cursor: pointer']:active { transform: scale(.96); }
+
+/* The bell's count pops in and keeps pinging softly; the bell itself gives a little ring now and then. */
+@keyframes vl-badge-in { 0% { transform: scale(0); } 70% { transform: scale(1.25); } 100% { transform: none; } }
+@keyframes vl-ping { 0% { box-shadow: 0 0 0 0 rgba(165, 69, 31, .55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(165, 69, 31, 0); } }
+@keyframes vl-bell { 0%, 86%, 100% { transform: none; } 88% { transform: rotate(14deg); } 91% { transform: rotate(-12deg); } 94% { transform: rotate(8deg); } 97% { transform: rotate(-4deg); } }
+.vl-badge { animation: vl-badge-in .4s cubic-bezier(.2,.8,.2,1) backwards, vl-ping 2.2s .5s ease-out infinite; }
+.vl-bell-ring { display: inline-block; transform-origin: 50% 10%; animation: vl-bell 5s ease-in-out infinite; }
+
+/* ── toast ───────────────────────────────────────────────── */
+
+/* Springs up from the bottom; a thin bar shows how long it will stay; slips away when it goes.
+   One you can click (a new ticket, a waiting chat) pulses gently until you deal with it. */
+@keyframes vl-toast-in { 0% { opacity: 0; transform: translate(-50%, 26px) scale(.92); } 60% { opacity: 1; transform: translate(-50%, -4px) scale(1.02); } 100% { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes vl-toast-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 18px) scale(.96); } }
+@keyframes vl-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes vl-attn { 0%, 100% { box-shadow: 0 16px 40px rgba(18, 23, 21, .4), 0 0 0 0 rgba(165, 69, 31, 0); } 50% { box-shadow: 0 16px 40px rgba(18, 23, 21, .4), 0 0 0 7px rgba(165, 69, 31, .28); } }
+.vl-toast { animation: vl-toast-in .42s cubic-bezier(.2,.8,.2,1) both; }
+.vl-toast.vl-toast-sticky { animation: vl-toast-in .42s cubic-bezier(.2,.8,.2,1) both, vl-attn 2.4s .6s ease-in-out infinite; }
+.vl-toast.vl-toast-leaving { animation: vl-toast-out .22s ease-in forwards; pointer-events: none; }
+.vl-toast-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; transform-origin: left;
+  background: linear-gradient(90deg, #4c8dff, #a855f7); animation: vl-timer 2.6s linear forwards; }
+
+/* ── dropdown menus ──────────────────────────────────────── */
+
+@keyframes vl-menu-in { from { opacity: 0; transform: translateY(-6px) scale(.95); } to { opacity: 1; transform: none; } }
+@keyframes vl-menu-up { from { opacity: 0; transform: translateY(6px) scale(.95); } to { opacity: 1; transform: none; } }
+.vl-menu { animation: vl-menu-in .18s cubic-bezier(.2,.8,.2,1); transform-origin: top right; }
+.vl-menu[data-up] { animation-name: vl-menu-up; transform-origin: bottom right; }
+.vl-menu-item { transition: background-color .15s ease, padding-left .18s cubic-bezier(.2,.7,.2,1), color .15s ease; }
+@media (hover: hover) { .vl-menu-item:hover { padding-left: 15px !important; } }
+
+/* ── clickable cards ─────────────────────────────────────── */
+
+.vl-ui [style*='border-radius: 12px'] { transition: transform .2s cubic-bezier(.2,.7,.2,1), box-shadow .2s ease; }
+@media (hover: hover) {
+  .vl-ui [style*='cursor: pointer'][style*='border-radius: 12px']:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(22, 40, 90, .13); }
+}
+.vl-ui a { transition: color .15s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vl-topbar, .vl-topbar > *, .vl-badge, .vl-bell-ring, .vl-toast, .vl-toast.vl-toast-sticky, .vl-toast.vl-toast-leaving,
+  .vl-toast-timer, .vl-menu { animation: none !important; }
+  .vl-ui [style*='cursor: pointer'][style*='border-radius: 12px']:hover, .vl-topbar > div:hover { transform: none; }
+}

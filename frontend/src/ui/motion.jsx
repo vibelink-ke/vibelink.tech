@@ -196,3 +196,16 @@ export function installPressGlow() {
   document.addEventListener('pointerdown', onDown, true);
   return () => document.removeEventListener('pointerdown', onDown, true);
 }
+
+/** Marks the page as scrolled (html.vl-scrolled) so the top bar can cast a shadow over what passes under it. */
+export function installScrollShadow() {
+  if (typeof window === 'undefined') return () => {};
+  let on = null;
+  const check = () => {
+    const now = window.scrollY > 4;
+    if (now !== on) { on = now; document.documentElement.classList.toggle('vl-scrolled', now); }
+  };
+  check();
+  window.addEventListener('scroll', check, { passive: true });
+  return () => window.removeEventListener('scroll', check);
+}
