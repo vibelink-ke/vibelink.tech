@@ -710,7 +710,7 @@ export default function Payments() {
             ))}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 26, height: 220, paddingTop: 6 }}>
+        <div className="vl-chart" style={{ display: 'flex', alignItems: 'flex-end', gap: 26, height: 220, paddingTop: 6 }}>
           {months.map((m) => (
             <div
               key={m.label}
@@ -720,9 +720,9 @@ export default function Payments() {
             >
               <span style={{ fontFamily: font.mono, fontSize: 11.5, color: '#4a524c', textAlign: 'center' }}>{kes(m.total)}</span>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: '100%' }}>
-                <div style={{ flex: 1, height: `${m.pct}%`, background: '#1652d9', borderRadius: '4px 4px 0 0' }} />
-                <div style={{ flex: 1, height: `${m.pct * 0.4}%`, background: '#4c8dff', borderRadius: '4px 4px 0 0' }} />
-                <div style={{ flex: 1, height: `${Math.min(100, m.pct * 1.2)}%`, background: '#c9a227', borderRadius: '4px 4px 0 0', opacity: 0.55 }} />
+                <div className="vl-bar-v" style={{ flex: 1, height: `${m.pct}%`, background: '#1652d9', borderRadius: '4px 4px 0 0' }} />
+                <div className="vl-bar-v" style={{ flex: 1, height: `${m.pct * 0.4}%`, background: '#4c8dff', borderRadius: '4px 4px 0 0' }} />
+                <div className="vl-bar-v" style={{ flex: 1, height: `${Math.min(100, m.pct * 1.2)}%`, background: '#c9a227', borderRadius: '4px 4px 0 0', opacity: 0.55 }} />
               </div>
               <span style={{ fontSize: 11.5, color: color.muted, textAlign: 'center', borderTop: '1px solid #eef0ec', paddingTop: 6 }}>
                 {m.label}

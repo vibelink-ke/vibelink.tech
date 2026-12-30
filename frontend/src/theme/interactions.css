@@ -282,3 +282,67 @@ div:has(> [role='dialog']) { animation: vl-overlay-in .2s ease-out; }
   .vl-toast-timer, .vl-menu { animation: none !important; }
   .vl-ui [style*='cursor: pointer'][style*='border-radius: 12px']:hover, .vl-topbar > div:hover { transform: none; }
 }
+
+
+/* ── charts ──────────────────────────────────────────────── */
+
+/* Bars grow up from the bottom, one column after another (each column gets its number from nth-child), and the
+   figures above them fade in once they land. When a figure changes later, the bar glides to its new height.
+   Horizontal bars fill in from the left. Live traffic graphs draw in from left to right the first time. */
+@keyframes vl-grow-v { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes vl-grow-h { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes vl-fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes vl-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.vl-chart > *:nth-child(1) { --i: 0; }
+.vl-chart > *:nth-child(2) { --i: 1; }
+.vl-chart > *:nth-child(3) { --i: 2; }
+.vl-chart > *:nth-child(4) { --i: 3; }
+.vl-chart > *:nth-child(5) { --i: 4; }
+.vl-chart > *:nth-child(6) { --i: 5; }
+.vl-chart > *:nth-child(7) { --i: 6; }
+.vl-chart > *:nth-child(8) { --i: 7; }
+.vl-chart > *:nth-child(9) { --i: 8; }
+.vl-chart > *:nth-child(10) { --i: 9; }
+.vl-chart > *:nth-child(11) { --i: 10; }
+.vl-chart > *:nth-child(12) { --i: 11; }
+.vl-chart > *:nth-child(13) { --i: 12; }
+.vl-chart > *:nth-child(14) { --i: 13; }
+.vl-chart > *:nth-child(15) { --i: 14; }
+.vl-chart > *:nth-child(16) { --i: 15; }
+.vl-chart > *:nth-child(17) { --i: 16; }
+.vl-chart > *:nth-child(18) { --i: 17; }
+.vl-chart > *:nth-child(19) { --i: 18; }
+.vl-chart > *:nth-child(20) { --i: 19; }
+.vl-chart > *:nth-child(21) { --i: 20; }
+.vl-chart > *:nth-child(22) { --i: 21; }
+.vl-chart > *:nth-child(23) { --i: 22; }
+.vl-chart > *:nth-child(24) { --i: 23; }
+.vl-chart > *:nth-child(25) { --i: 24; }
+.vl-chart > *:nth-child(26) { --i: 25; }
+.vl-chart > *:nth-child(27) { --i: 26; }
+.vl-chart > *:nth-child(28) { --i: 27; }
+.vl-chart > *:nth-child(29) { --i: 28; }
+.vl-chart > *:nth-child(30) { --i: 29; }
+.vl-chart > *:nth-child(31) { --i: 30; }
+.vl-bar-v {
+  transform-origin: bottom;
+  animation: vl-grow-v .75s cubic-bezier(.2,.8,.2,1) backwards;
+  animation-delay: calc(var(--i, 0) * 55ms + 120ms);
+  transition: height .6s cubic-bezier(.2,.7,.2,1);
+}
+.vl-chart > * > span:first-child {
+  animation: vl-fade-up .4s ease-out backwards;
+  animation-delay: calc(var(--i, 0) * 55ms + 520ms);
+}
+.vl-bar-h {
+  transform-origin: left;
+  animation: vl-grow-h .8s cubic-bezier(.2,.8,.2,1) .15s backwards;
+  transition: width .6s cubic-bezier(.2,.7,.2,1);
+}
+.vl-graph { animation: vl-wipe 1.1s cubic-bezier(.3,.7,.2,1) backwards; }
+@media (hover: hover) {
+  .vl-chart > *[style*='cursor: pointer']:hover .vl-bar-v { filter: brightness(1.12) saturate(1.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vl-bar-v, .vl-bar-h, .vl-graph, .vl-chart > * > span:first-child { animation: none; transition: none; }
+}

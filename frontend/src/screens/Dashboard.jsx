@@ -611,7 +611,7 @@ export default function Dashboard() {
               <span style={{ fontSize: 14.5, fontWeight: 600 }}>Collections by channel · last 7 days</span>
               <span style={{ fontFamily: font.mono, fontSize: 12, color: color.neutralInk }}>{cur()} {kes(collected7d)}</span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, height: 170 }}>
+            <div className="vl-chart" style={{ display: 'flex', alignItems: 'flex-end', gap: 14, height: 170 }}>
               {chartDays.map((day, i) => (
                 <div
                   key={i}
@@ -623,6 +623,7 @@ export default function Dashboard() {
                     <>
                       <span style={{ textAlign: 'center', fontSize: 10.5, fontFamily: font.mono, color: color.neutralInk }}>{kes(day.total)}</span>
                       <div
+                        className="vl-bar-v"
                         style={{
                           height: `${Math.max(2, (day.total / chartPeak) * 100)}%`,
                           display: 'flex', flexDirection: 'column-reverse',
@@ -666,7 +667,7 @@ export default function Dashboard() {
                           <span style={{ fontFamily: font.mono, color: color.muted, width: 38, textAlign: 'right' }}>{pct}%</span>
                         </div>
                         <div style={{ height: 6, borderRadius: 3, background: 'rgba(127,127,127,.18)', overflow: 'hidden' }}>
-                          <div style={{ width: `${pct}%`, height: '100%', background: r.swatch }} />
+                          <div className="vl-bar-h" style={{ width: `${pct}%`, height: '100%', background: r.swatch }} />
                         </div>
                       </div>
                     );

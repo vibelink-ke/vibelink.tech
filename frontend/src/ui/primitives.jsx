@@ -709,7 +709,7 @@ export const KV = ({ k, v }) => (
 /** Thin progress/utilisation bar used on tickets, pools and capacity tiles. */
 export const Bar = ({ pct = 0, tone = color.green }) => (
   <div style={{ height: 5, borderRadius: radius.pill, background: color.tileBg, overflow: 'hidden' }}>
-    <div style={{ width: `${Math.max(0, Math.min(100, pct))}%`, height: '100%', background: tone }} />
+    <div className="vl-bar-h" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, height: '100%', background: tone }} />
   </div>
 );
 

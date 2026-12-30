@@ -2231,7 +2231,7 @@ Revoke anyway?`
                         )}
                       </td>
                       <td style={{ ...td, width: 90 }}>
-                        <svg viewBox="0 0 90 28" preserveAspectRatio="none" style={{ width: 90, height: 28, display: 'block' }}>
+                        <svg className="vl-graph" viewBox="0 0 90 28" preserveAspectRatio="none" style={{ width: 90, height: 28, display: 'block' }}>
                           <path d={areaPath(rxSeries, 90, 28, peak)} fill={color.rust} opacity={0.3} />
                           <path d={areaPath(rxSeries, 90, 28, peak)} fill="none" stroke={color.rust} strokeWidth={1} />
                           <path d={areaPath(txSeries, 90, 28, peak)} fill={color.mint} opacity={0.3} />

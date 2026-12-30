@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import SecretInput from '../ui/SecretInput';
 import Footer from '../app/Footer';
+// Opened on its own (main.jsx), not inside App.jsx, so it brings the chart and pop-up animation styles itself.
+import '../theme/interactions.css';
 import { font, cur } from '../theme/tokens';
 import { downloadInvoice } from '../lib/export';
 
@@ -839,12 +841,13 @@ export default function CustomerPortal() {
         {usage?.length > 0 && (
           <div style={card}>
             <span style={{ fontSize: 14, fontWeight: 700 }}>Data used, last 30 days</span>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 70, overflowX: 'auto' }}>
+            <div className="vl-chart" style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 70, overflowX: 'auto' }}>
               {(() => {
                 const max = Math.max(1, ...usage.map((u) => u.mb));
                 return usage.map((u) => (
                   <div
                     key={u.day}
+                    className="vl-bar-v"
                     title={`${new Date(u.day).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}: ${formatUsage(u.mb)}`}
                     style={{
                       flex: '0 0 8px', height: `${Math.max(3, (u.mb / max) * 100)}%`,

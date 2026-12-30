@@ -1490,7 +1490,7 @@ export default function ClientDetail() {
             const peak = Math.max(1, ...downSeries, ...upSeries);
             return (
               <>
-                <svg viewBox="0 0 600 160" preserveAspectRatio="none" style={{ width: '100%', height: 160, display: 'block' }}>
+                <svg className="vl-graph" viewBox="0 0 600 160" preserveAspectRatio="none" style={{ width: '100%', height: 160, display: 'block' }}>
                   <path d={areaPath(downSeries, 600, 160, peak)} fill={color.rust} opacity={0.3} />
                   <path d={areaPath(downSeries, 600, 160, peak)} fill="none" stroke={color.rust} strokeWidth={1.5} />
                   <path d={areaPath(upSeries, 600, 160, peak)} fill={color.mint} opacity={0.3} />

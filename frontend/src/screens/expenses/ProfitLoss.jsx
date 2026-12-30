@@ -88,15 +88,17 @@ export default function ProfitLoss() {
           </Grid>
 
           <Card title="Income and expenses by month">
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, height: 170, padding: '4px 4px 0' }}>
+            <div className="vl-chart" style={{ display: 'flex', alignItems: 'flex-end', gap: 14, height: 170, padding: '4px 4px 0' }}>
               {rows.map((r) => (
                 <div key={r.month} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 136, width: '100%', justifyContent: 'center' }}>
                     <div
+                      className="vl-bar-v"
                       title={`Income ${kes(r.income)}`}
                       style={{ width: '38%', maxWidth: 34, height: `${(r.income / peak) * 100}%`, minHeight: r.income ? 2 : 0, background: color.green, borderRadius: '3px 3px 0 0' }}
                     />
                     <div
+                      className="vl-bar-v"
                       title={`Expenses ${kes(r.expenses)}`}
                       style={{ width: '38%', maxWidth: 34, height: `${(r.expenses / peak) * 100}%`, minHeight: r.expenses ? 2 : 0, background: color.amber, borderRadius: '3px 3px 0 0' }}
                     />
