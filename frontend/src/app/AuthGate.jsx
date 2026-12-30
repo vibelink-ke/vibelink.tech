@@ -380,8 +380,12 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
     boxShadow: on ? '0 1px 3px rgba(18,23,21,.1)' : 'none',
   });
 
+  // The glass look follows this device's choice (made in the app's top bar) onto the sign-in screen too.
+  const glassOn = (() => { try { return localStorage.getItem('vibelink.glass') === '1'; } catch { return false; } })();
+
   return (
     <div
+      className={glassOn ? 'vl-glass vl-auth' : undefined}
       style={{
         position: 'fixed',
         inset: 0,

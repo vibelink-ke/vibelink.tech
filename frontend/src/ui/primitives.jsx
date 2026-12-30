@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { StoreContext } from '../state/store';
-import { Shimmer, ShimmerRows } from './motion';
+import { CountUp, Shimmer, ShimmerRows } from './motion';
 import { zoomFactor } from './zoom';
 import { createPortal } from 'react-dom';
 import { color, font, radius, toneFor } from '../theme/tokens';
@@ -95,7 +95,7 @@ export function Stat({ label, value, hint, tone }) {
       <span style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '.06em', color: color.muted, textTransform: 'uppercase' }}>
         {label}
       </span>
-      {storeLoading ? <Shimmer w="62%" h={24} style={{ margin: '2px 0' }} /> : <span style={{ fontFamily: font.mono, fontSize: 24, color: tone ?? color.ink }}>{value}</span>}
+      {storeLoading ? <Shimmer w="62%" h={24} style={{ margin: '2px 0' }} /> : <span style={{ fontFamily: font.mono, fontSize: 24, color: tone ?? color.ink }}><CountUp value={value} /></span>}
       {hint && <span style={{ fontSize: 12.5, color: color.neutralInk }}>{hint}</span>}
     </div>
   );

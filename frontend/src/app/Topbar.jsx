@@ -377,6 +377,9 @@ export default function Topbar() {
       <div style={{ ...chip, background: '#fff', fontWeight: 500 }} onClick={() => store.setDark(!store.dark)}>
         {store.dark ? '☀ Light' : '☾ Dark'}
       </div>
+      <div style={{ ...chip, background: '#fff', fontWeight: 500 }} onClick={() => store.setGlass(!store.glass)} title="Frosted glass look on every page">
+        {store.glass ? '▢ Plain' : '✦ Glass'}
+      </div>
 
       {/* Only a super admin can actually reach the platform screens, so the
           toggle is theirs alone — everyone else just sees their tenant. */}

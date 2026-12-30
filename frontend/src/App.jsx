@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect } from 'react';
 import { PageShimmer } from './ui/motion';
+import './theme/glass.css';
 import Footer from './app/Footer';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './app/Sidebar';
@@ -87,7 +88,7 @@ const SalesApp = lazy(() => import('./screens/sales/SalesApp'));
 const FieldTeam = lazy(() => import('./screens/FieldTeam'));
 
 export default function App() {
-  const { dark, session, signIn, reload } = useStore();
+  const { dark, glass, session, signIn, reload } = useStore();
   const isMobile = useMediaQuery('(max-width: 900px)');
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -310,7 +311,7 @@ export default function App() {
     {/* `om-dark` is the mockup's rootClass: it inverts the whole tree, and
         global.css inverts media back so photos stay right side up. */}
     <div
-      className={dark ? 'om-dark' : undefined}
+      className={[dark && 'om-dark', glass && 'vl-glass'].filter(Boolean).join(' ') || undefined}
       style={{
         display: 'flex',
         minHeight: 'calc(100vh / var(--z, 1))',

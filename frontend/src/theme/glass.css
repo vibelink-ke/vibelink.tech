@@ -1,0 +1,99 @@
+/*
+ * Glass theme: frosted, see-through cards over a soft colourful background, on every screen.
+ *
+ * Colours here are written into each screen's own inline styles (about a thousand of them),
+ * so like dark mode this works across the whole tree rather than screen by screen. It
+ * matches the few surface colours the app is built from, as the browser writes them in
+ * the style attribute:
+ *   white cards / panels / inputs  #fff     -> rgb(255, 255, 255)
+ *   page                           #f5f6f3  -> rgb(245, 246, 243)
+ *   sidebar                        #f4f6f2  -> rgb(244, 246, 242)
+ *   tiles / tab strips             #f2f4f0  -> rgb(242, 244, 240)
+ *   subtle rows                    #fafbf9  -> rgb(250, 251, 249)
+ *   hairlines                      #e4e6e1  -> rgb(228, 230, 225)
+ * Only backgrounds and borders are touched, never text colour, so white text on a
+ * button stays white. Works together with dark mode (which inverts it all into dark glass).
+ */
+
+.vl-glass {
+  background:
+    radial-gradient(70vmax 70vmax at -10% -10%, rgba(76, 141, 255, 0.55), transparent 60%),
+    radial-gradient(60vmax 60vmax at 110% 0%, rgba(168, 85, 247, 0.42), transparent 60%),
+    radial-gradient(70vmax 70vmax at 95% 110%, rgba(20, 184, 166, 0.42), transparent 60%),
+    radial-gradient(55vmax 55vmax at 0% 100%, rgba(251, 146, 60, 0.32), transparent 60%),
+    radial-gradient(40vmax 40vmax at 50% 45%, rgba(236, 72, 153, 0.14), transparent 65%),
+    #e6ecf8 !important;
+  background-attachment: fixed !important;
+}
+
+/* Cards, panels, white buttons and inputs: frosted glass. */
+.vl-glass [style*="background: rgb(255, 255, 255)"],
+.vl-glass [style*="background-color: rgb(255, 255, 255)"] {
+  background: rgba(255, 255, 255, 0.46) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  border-color: rgba(255, 255, 255, 0.75) !important;
+  box-shadow: 0 10px 34px rgba(31, 45, 90, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* Glass inside glass: a lighter frost and no second blur (blur on blur is slow and muddy). */
+.vl-glass [style*="background: rgb(255, 255, 255)"] [style*="background: rgb(255, 255, 255)"],
+.vl-glass [style*="background: rgb(255, 255, 255)"] [style*="background-color: rgb(255, 255, 255)"],
+.vl-glass [style*="background-color: rgb(255, 255, 255)"] [style*="background: rgb(255, 255, 255)"] {
+  background: rgba(255, 255, 255, 0.42) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* Dialogs and drawers float over a dimmed page, so they keep more white to stay easy to read. */
+.vl-glass [style*="position: fixed"] [style*="background: rgb(255, 255, 255)"] {
+  background: rgba(255, 255, 255, 0.86) !important;
+}
+
+/* Typing boxes stay clearly typeable. */
+.vl-glass input[style*="rgb(255, 255, 255)"],
+.vl-glass select[style*="rgb(255, 255, 255)"],
+.vl-glass textarea[style*="rgb(255, 255, 255)"] {
+  background: rgba(255, 255, 255, 0.72) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* The page colour itself becomes see-through so the background shows. */
+.vl-glass [style*="background: rgb(245, 246, 243)"] {
+  background: transparent !important;
+}
+
+/* Sidebar: a tall pane of glass. */
+.vl-glass [style*="background: rgb(244, 246, 242)"] {
+  background: rgba(255, 255, 255, 0.38) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.6) !important;
+}
+
+/* Tiles, tab strips and subtle rows: a faint frost. */
+.vl-glass [style*="background: rgb(242, 244, 240)"],
+.vl-glass [style*="background: rgb(250, 251, 249)"] {
+  background: rgba(255, 255, 255, 0.3) !important;
+}
+
+/* Hairlines turn to light edges, the way glass catches the light. */
+.vl-glass [style*="rgb(228, 230, 225)"],
+.vl-glass [style*="rgb(224, 229, 221)"],
+.vl-glass [style*="rgb(238, 240, 236)"] {
+  border-color: rgba(255, 255, 255, 0.6) !important;
+}
+
+/* Grey placeholder shimmer reads better a touch whiter on glass. */
+.vl-glass .vl-shimmer {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.35) 30%, rgba(255, 255, 255, 0.75) 50%, rgba(255, 255, 255, 0.35) 70%);
+  background-size: 300% 100%;
+}
+
+/* The sign-in screen is itself a fixed layer: keep its card frosted rather than near-white. */
+.vl-glass.vl-auth [style*="background: rgb(255, 255, 255)"] {
+  background: rgba(255, 255, 255, 0.5) !important;
+}

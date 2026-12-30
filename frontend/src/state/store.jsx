@@ -103,6 +103,13 @@ export function StoreProvider({ children }) {
       return false;   // private browsing can throw on localStorage
     }
   });
+  // Glass theme (theme/glass.css): frosted cards over a soft colourful background. Remembered per device, like dark.
+  const [glass, setGlass] = useState(() => {
+    try { return localStorage.getItem('vibelink.glass') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('vibelink.glass', glass ? '1' : '0'); } catch { /* private mode */ }
+  }, [glass]);
   const [role, setRole] = useState('owner');
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMsg, setToastMsg] = useState('');
@@ -553,6 +560,8 @@ export function StoreProvider({ children }) {
       signIn,
       signOut,
       dark,
+      glass,
+      setGlass,
       navOpen,
       setNavOpen,
       setDark,
@@ -581,7 +590,7 @@ export function StoreProvider({ children }) {
     }),
     [
       data, unmatched, hotspotSettings, smsGateways, smsCredits, paymentMethods, settings, updates,
-      loading, errors, session, signIn, signOut, dark, navOpen, role, searchQuery, toastMsg, toastAction, toast,
+      loading, errors, session, signIn, signOut, dark, glass, navOpen, role, searchQuery, toastMsg, toastAction, toast,
       dismissToast, reload, setCollection, markUpdatesSeen,
     ]
   );
