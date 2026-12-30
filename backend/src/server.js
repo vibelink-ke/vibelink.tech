@@ -13003,6 +13003,9 @@ app.get('/api/dashboard/collections', requirePermission('payments.view'), wrap(a
   let todayPppoe = 0;
   const todayProviders = new Set();
   const byDay = new Map();   // Nairobi 'YYYY-MM-DD' -> { provider: total }
+  // The same days split by what was paid for — hotspot vouchers vs PPPoE
+  // accounts — for the breakdown shown when a bar on the dashboard is clicked.
+  const byServiceDay = new Map();   // Nairobi 'YYYY-MM-DD' -> { hotspot|pppoe|other: { amount, count } }
 
   for (const p of rows) {
     const amount = Number(p.amount ?? 0);
@@ -13010,6 +13013,10 @@ app.get('/api/dashboard/collections', requirePermission('payments.view'), wrap(a
     const bucket = byDay.get(day) ?? {};
     bucket[p.provider] = (bucket[p.provider] ?? 0) + amount;
     byDay.set(day, bucket);
+    const svc = byServiceDay.get(day) ?? {};
+    const kind = p.service === 'pppoe' || p.service === 'hotspot' ? p.service : 'other';
+    svc[kind] = { amount: (svc[kind]?.amount ?? 0) + amount, count: (svc[kind]?.count ?? 0) + 1 };
+    byServiceDay.set(day, svc);
 
     if (new Date(p.received_at) >= todayStart) {
       todayTotal += amount;
@@ -13025,7 +13032,7 @@ app.get('/api/dashboard/collections', requirePermission('payments.view'), wrap(a
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const iso = fmtNairobiIso(nairobiMidnight(now, -i));
-    days.push({ iso, byProvider: byDay.get(iso) ?? {} });
+    days.push({ iso, byProvider: byDay.get(iso) ?? {}, byService: byServiceDay.get(iso) ?? {} });
   }
 
   // "Collected this month" (Payments screen) — a separate query rather than folding

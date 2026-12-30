@@ -588,5 +588,12 @@
       "Hotspot: a device that stays connected keeps its session even when it uses no data. It is signed out only when it leaves the network, so a quiet phone no longer loses its place to someone else typing the same code.",
       "PPPoE: customers no longer get a PPP profile each on the router. Everyone uses the one shared profile, and the unused per-customer profiles are cleared from your routers by themselves."
     ]
+  },
+  {
+    "date": "2026-12-30",
+    "title": "Hotspot vs PPPoE per day",
+    "items": [
+      "Click a day on the dashboard's collections chart to see how much came from hotspot and how much from PPPoE that day, with the number of payments for each."
+    ]
   }
 ]

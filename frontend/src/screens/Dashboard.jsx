@@ -276,9 +276,12 @@ export default function Dashboard() {
     // d.iso is the Nairobi calendar date the backend already bucketed by — read as a plain UTC
     // date purely to get its weekday name, not to re-derive the boundary itself.
     const label = new Date(`${d.iso}T00:00:00Z`).toLocaleDateString('en-KE', { weekday: 'short', timeZone: 'UTC' });
-    return { label, iso: d.iso, total: segments.reduce((a, s) => a + s.total, 0), segments };
+    return { label, iso: d.iso, total: segments.reduce((a, s) => a + s.total, 0), segments, byService: d.byService ?? {} };
   }), [collections]);
   const chartPeak = Math.max(1, ...chartDays.map((d) => d.total));
+  // Clicking a bar opens that day's hotspot / PPPoE split under the chart; clicking it again closes it.
+  const [openDayIso, setOpenDayIso] = useState(null);
+  const openDay = chartDays.find((d) => d.iso === openDayIso) ?? null;
 
   const expiring = useMemo(() => {
     const limit = Date.now() + 72 * 3600 * 1000;
@@ -610,9 +613,9 @@ export default function Dashboard() {
               {chartDays.map((day, i) => (
                 <div
                   key={i}
-                  onClick={() => day.total > 0 && navigate(`/payments?tab=all&day=${day.iso}`)}
-                  title={day.total > 0 ? `${cur()} ${kes(day.total)} — click to see these transactions` : undefined}
-                  style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 3, height: '100%', cursor: day.total > 0 ? 'pointer' : 'default' }}
+                  onClick={() => day.total > 0 && setOpenDayIso((prev) => (prev === day.iso ? null : day.iso))}
+                  title={day.total > 0 ? `${cur()} ${kes(day.total)} — click for hotspot and PPPoE` : undefined}
+                  style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 3, height: '100%', cursor: day.total > 0 ? 'pointer' : 'default', opacity: openDayIso && openDayIso !== day.iso ? 0.45 : 1, transition: 'opacity .15s' }}
                 >
                   {day.total > 0 ? (
                     <>
@@ -636,6 +639,42 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
+            {openDay && (() => {
+              const rows = [
+                { key: 'hotspot', label: 'Hotspot', swatch: '#f59e0b' },
+                { key: 'pppoe', label: 'PPPoE', swatch: '#3b82f6' },
+                { key: 'other', label: 'Other', swatch: '#9ca3af' },
+              ].filter((r) => r.key !== 'other' || openDay.byService.other?.amount > 0);
+              const longDate = new Date(`${openDay.iso}T00:00:00Z`).toLocaleDateString('en-KE', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, border: '1px solid rgba(127,127,127,.25)', borderRadius: 8, padding: '12px 14px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>{longDate} · {cur()} {kes(openDay.total)}</span>
+                    <span onClick={() => setOpenDayIso(null)} title="Close" style={{ cursor: 'pointer', fontSize: 15, color: color.muted, padding: '0 4px' }}>✕</span>
+                  </div>
+                  {rows.map((r) => {
+                    const v = openDay.byService[r.key] ?? { amount: 0, count: 0 };
+                    const pct = openDay.total > 0 ? Math.round((v.amount / openDay.total) * 100) : 0;
+                    return (
+                      <div key={r.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+                          <span style={{ width: 9, height: 9, borderRadius: 2, background: r.swatch }} />
+                          <span style={{ flex: 1 }}>{r.label} <span style={{ color: color.muted }}>· {v.count} payment{v.count === 1 ? '' : 's'}</span></span>
+                          <span style={{ fontFamily: font.mono }}>{cur()} {kes(v.amount)}</span>
+                          <span style={{ fontFamily: font.mono, color: color.muted, width: 38, textAlign: 'right' }}>{pct}%</span>
+                        </div>
+                        <div style={{ height: 6, borderRadius: 3, background: 'rgba(127,127,127,.18)', overflow: 'hidden' }}>
+                          <div style={{ width: `${pct}%`, height: '100%', background: r.swatch }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <span onClick={() => navigate(`/payments?tab=all&day=${openDay.iso}`)} style={{ alignSelf: 'flex-start', fontSize: 12.5, color: '#3b82f6', cursor: 'pointer' }}>
+                    See these transactions →
+                  </span>
+                </div>
+              );
+            })()}
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', borderTop: '1px solid #eef0ec', paddingTop: 12 }}>
               {CHANNELS.map((c) => (
                 <span
