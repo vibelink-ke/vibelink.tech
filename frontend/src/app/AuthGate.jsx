@@ -4,6 +4,7 @@ import Footer from './Footer';
 import { passkeySupported, passkeyOnThisDevice, signInWithPasskey } from '../lib/passkey';
 import { color, font } from '../theme/tokens';
 import { api } from '../api/client';
+import { burstConfetti, reducedMotion, riseIn, SuccessTick, useShakeOnError } from '../ui/motion';
 import PasswordHelper from '../ui/PasswordHelper';
 import { passwordProblem } from '../lib/password';
 
@@ -136,6 +137,14 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
     try { const m = sessionStorage.getItem('vibelink:blocked'); if (m) sessionStorage.removeItem('vibelink:blocked'); return m ?? ''; } catch { return ''; }
   });
   const [busy, setBusy] = useState(false);
+  // A wrong password or code shakes the card; a right one shows a tick and "Welcome back" for a moment.
+  const shake = useShakeOnError(error);
+  const [welcome, setWelcome] = useState(null);
+  const enter = (session, message) => {
+    if (reducedMotion()) return onSignedIn(session, message);
+    setWelcome(String(session?.name ?? '').trim().split(/\s+/)[0] || '');
+    setTimeout(() => onSignedIn(session, message), 900);
+  };
   const [notice, setNotice] = useState('');
   // Forgot password by phone: after asking, the code from the text and a new password, right here.
   const [resetStep, setResetStep] = useState(false);
@@ -207,7 +216,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
         return;
       }
 
-      onSignedIn(session, `Signed in as ${session.company}`);
+      enter(session, `Signed in as ${session.company}`);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -225,7 +234,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
         window.location.assign(session.redirectTo);
         return;
       }
-      onSignedIn(session, `Signed in as ${session.company}`);
+      enter(session, `Signed in as ${session.company}`);
     } catch (e) {
       setError(e.message);
       if (e.body?.expired) setChallenge(null);
@@ -243,7 +252,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
         window.location.assign(session.redirectTo);
         return;
       }
-      onSignedIn(session, `Signed in as ${session.company}`);
+      enter(session, `Signed in as ${session.company}`);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -322,7 +331,9 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
       // the apex. The URL carries a one-use ticket that the subdomain trades for
       // its own cookie, which is why they do not have to sign in again.
       if (session.redirectTo) {
-        window.location.assign(session.redirectTo);
+        // A new ISP account is worth a moment of celebration before its own portal opens.
+        burstConfetti();
+        setTimeout(() => window.location.assign(session.redirectTo), 1100);
         return;   // leave the spinner up; the page is on its way out
       }
       // No link back (an older server): the account exists, so go to its own portal to sign in rather than stay on this form.
@@ -331,6 +342,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
         return;
       }
 
+      burstConfetti();
       onSignedIn(
         session,
         `${session.company} created at ${session.subdomain}.vibelink.tech — credentials emailed, first month free`
@@ -430,6 +442,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
             flexDirection: 'column',
             gap: 12,
             boxSizing: 'border-box',
+            animation: shake,
             maxHeight: mode === 'signup' ? 'none' : 'calc(calc(100vh / var(--z, 1)) - 122px)',
             minHeight: 0,
           }}
@@ -446,7 +459,13 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
             </div>
           )}
 
-          {mode === 'login' && challenge ? (
+          {welcome !== null ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '26px 0' }}>
+              <SuccessTick />
+              <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-.01em', ...riseIn(150) }}>{welcome ? `Welcome back, ${welcome}` : 'Welcome back'}</span>
+              <span style={{ fontSize: 12.5, color: color.neutralInk, ...riseIn(260) }}>Opening your dashboard…</span>
+            </div>
+          ) : mode === 'login' && challenge ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-.01em' }}>Two-step sign-in</span>

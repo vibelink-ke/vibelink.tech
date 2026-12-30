@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { clearSnapshots, readSnapshot, saveSnapshot } from './snapshot';
 import { isPlatformHost } from '../app/host';
 import { setCurrency } from '../theme/tokens';
 
@@ -241,7 +242,19 @@ export function StoreProvider({ children }) {
     // owner's own included, is an ordinary ISP portal.
     const isPlatformOwner = isPlatformHost() && !!session?.superAdmin && session?.role === 'owner';
     const entries = Object.entries(COLLECTIONS).filter(([key]) => key !== 'tenants' || isPlatformOwner);
-    const settled = await Promise.allSettled(entries.map(([, fn]) => fn()));
+    // Both batches at once. The second used to start only after every collection in the first had
+    // answered, so the slowest list held up even the settings and the SMS balance behind it.
+    const settledP = Promise.allSettled(entries.map(([, fn]) => fn()));
+    const extrasP = Promise.allSettled([
+      api.unmatchedPayments(),
+      api.hotspotSettings(),
+      api.smsGateways(),
+      api.smsBalance(),
+      api.paymentMethods(),
+      api.settings(),
+      api.platformUpdates(),
+    ]);
+    const settled = await settledP;
     // Starts from EMPTY, not {}: a skipped collection (tenants, for anyone
     // but a platform owner) needs to land on its usual [] rather than
     // undefined — every screen already reads its slice as `store.x ?? []`,
@@ -258,15 +271,7 @@ export function StoreProvider({ children }) {
       }
     });
 
-    const extras = await Promise.allSettled([
-      api.unmatchedPayments(),
-      api.hotspotSettings(),
-      api.smsGateways(),
-      api.smsBalance(),
-      api.paymentMethods(),
-      api.settings(),
-      api.platformUpdates(),
-    ]);
+    const extras = await extrasP;
     const val = (i, fallback) => (extras[i].status === 'fulfilled' ? extras[i].value ?? fallback : fallback);
 
     notifyNewCustomerActivity(next.tickets, next.liveQueue);
@@ -283,6 +288,7 @@ export function StoreProvider({ children }) {
     setUpdates({ items: updatesVal.updates ?? [], unread: updatesVal.unread ?? 0 });
     setErrors(errs);
     setLoading(false);
+    saveSnapshot(session, { data: next, unmatched: val(0, []), settings: loadedSettings });
   }, [session, notifyNewCustomerActivity]);
 
   /**
@@ -344,8 +350,23 @@ export function StoreProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (session) reload();
-    else if (session === null) setLoading(false);
+    if (session) {
+      // Instant start: draw the last figures this same person saw (state/snapshot.js) and fetch the
+      // real ones quietly behind them, instead of a blank screen until every list has answered.
+      const usable = !session.licenceExpired && !(session.role === 'technician' && !session.superAdmin);
+      const snap = usable ? readSnapshot(session) : null;
+      if (snap) {
+        setData({ ...EMPTY, ...snap.data });
+        setUnmatched(Array.isArray(snap.unmatched) ? snap.unmatched : []);
+        setCurrency(snap.settings?.org?.currency);
+        setSettings((s) => ({ ...s, ...snap.settings }));
+        setLoading(false);
+        reload({ quiet: true });
+      } else reload();
+    } else if (session === null) {
+      clearSnapshots();
+      setLoading(false);
+    }
   }, [session, reload]);
 
   /**
@@ -387,6 +408,7 @@ export function StoreProvider({ children }) {
       setSession(null);
       setData(EMPTY);
       setUnmatched([]);
+      clearSnapshots();
       // A string, not the click event a button handler would pass.
       toast(typeof reason === 'string' && reason ? reason : 'Signed out');
     }

@@ -593,7 +593,8 @@
     "date": "2026-12-30",
     "title": "Hotspot vs PPPoE per day",
     "items": [
-      "Click a day on the dashboard's collections chart to see how much came from hotspot and how much from PPPoE that day, with the number of payments for each."
+      "Click a day on the dashboard's collections chart to see how much came from hotspot and how much from PPPoE that day, with the number of payments for each.",
+      "Faster and livelier: the dashboard now opens straight away with your last figures while the latest load behind them, numbers count up, a wrong password gently shakes the sign-in card, a right one shows a tick and \"Welcome back\", and a new ISP account gets a burst of confetti."
     ]
   }
 ]
