@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CountUp } from '../ui/motion';
+import { CountUp, Shimmer } from '../ui/motion';
 import { color, font, radius, kes, cur } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
@@ -27,6 +27,7 @@ const card = {
 };
 
 function Tile({ label, value, hint, onClick, valueColor }) {
+  const loading = useStore().loading;
   return (
     <div
       onClick={onClick}
@@ -39,9 +40,9 @@ function Tile({ label, value, hint, onClick, valueColor }) {
     >
       <span style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '.06em', color: color.muted }}>{label}</span>
       <span style={{ fontFamily: font.mono, fontSize: 26, fontWeight: 500, letterSpacing: '-.02em', color: valueColor ?? color.ink }}>
-        <CountUp value={value} />
+        {loading ? <Shimmer w="64%" h={26} /> : <CountUp value={value} />}
       </span>
-      <span style={{ fontSize: 12.5, color: color.neutralInk }}>{hint}</span>
+      {loading ? <Shimmer w="80%" h={11} /> : <span style={{ fontSize: 12.5, color: color.neutralInk }}>{hint}</span>}
     </div>
   );
 }

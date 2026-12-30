@@ -6,6 +6,7 @@ import { color, font } from '../theme/tokens';
 import { api } from '../api/client';
 import { burstConfetti, reducedMotion, riseIn, SuccessTick, useShakeOnError } from '../ui/motion';
 import PasswordHelper from '../ui/PasswordHelper';
+import CodeBoxes from '../ui/CodeBoxes';
 import { passwordProblem } from '../lib/password';
 
 /**
@@ -152,6 +153,8 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
   // Set when the password was right but the account also wants a code from its authenticator app.
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState('');
+  // Six boxes for the authenticator code; a backup code (a different shape) gets the plain field.
+  const [useBackup, setUseBackup] = useState(false);
   // A tenant's own uploaded favicon doubles as their sign-in logo — /api/public/favicon
   // 404s when nothing has been uploaded, which is the signal to fall back to the plain
   // letter badge rather than show a broken image.
@@ -224,12 +227,13 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
     }
   };
 
-  const submitCode = async () => {
-    if (!code.trim()) return setError('Enter the code from your authenticator app.');
+  const submitCode = async (given) => {
+    const entered = typeof given === 'string' ? given : code;
+    if (!entered.trim()) return setError(useBackup ? 'Enter one of your backup codes.' : 'Enter the code from your authenticator app.');
     setBusy(true);
     setError('');
     try {
-      const session = await api.totpLogin({ challengeId: challenge, code });
+      const session = await api.totpLogin({ challengeId: challenge, code: entered });
       if (session.redirectTo) {
         window.location.assign(session.redirectTo);
         return;
@@ -238,6 +242,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
     } catch (e) {
       setError(e.message);
       if (e.body?.expired) setChallenge(null);
+      else if (!useBackup) setTimeout(() => setCode(''), 650);   // red for a moment, then empty boxes for the next try
     } finally {
       setBusy(false);
     }
@@ -473,18 +478,34 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
                   Open your authenticator app and enter the 6-digit code. Lost your phone? Use one of your backup codes.
                 </span>
               </div>
-              <Field text="Code">
-                <input
+              {useBackup ? (
+                <Field text="Backup code">
+                  <input
+                    value={code}
+                    onChange={(e) => { setCode(e.target.value); setError(''); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') submitCode(); }}
+                    placeholder="One of your backup codes"
+                    autoComplete="off"
+                    autoFocus
+                    style={input}
+                  />
+                </Field>
+              ) : (
+                <CodeBoxes
                   value={code}
-                  onChange={(e) => { setCode(e.target.value); setError(''); }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') submitCode(); }}
-                  placeholder="123456"
-                  inputMode="text"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  style={input}
+                  onChange={(v) => { setCode(v); setError(''); }}
+                  onComplete={(c) => { if (!busy) submitCode(c); }}
+                  invalid={!!error}
+                  disabled={busy}
+                  accent={color.green}
                 />
-              </Field>
+              )}
+              <span
+                onClick={() => { setUseBackup((b) => !b); setCode(''); setError(''); }}
+                style={{ fontSize: 12.5, color: color.neutralInk, cursor: 'pointer', textAlign: 'center', textDecoration: 'underline' }}
+              >
+                {useBackup ? 'Use the 6-digit code from my app' : 'Lost your phone? Use a backup code'}
+              </span>
               {error && <div style={{ fontSize: 12.5, color: color.rust }}>{error}</div>}
               <button onClick={submitCode} disabled={busy} style={{ height: 44, borderRadius: 10, border: 'none', background: color.green, color: '#fff', fontWeight: 600, fontSize: 14.5, cursor: 'pointer' }}>
                 {busy ? 'Checking…' : 'Verify and sign in'}

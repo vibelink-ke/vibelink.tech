@@ -114,3 +114,66 @@ export function burstConfetti({ x = window.innerWidth / 2, y = window.innerHeigh
 }
 
 export const riseIn = (delayMs = 0) => (reducedMotion() ? {} : (injectKeyframes(), { animation: `vl-rise .35s ${delayMs}ms ease-out both` }));
+
+/* ── shimmer placeholders ─────────────────────────────────── */
+
+let shimmerInjected = false;
+function injectShimmer() {
+  if (shimmerInjected || typeof document === 'undefined') return;
+  shimmerInjected = true;
+  const s = document.createElement('style');
+  s.textContent = `
+@keyframes vl-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+.vl-shimmer { background: linear-gradient(90deg, rgba(127,127,127,.11) 30%, rgba(127,127,127,.26) 50%, rgba(127,127,127,.11) 70%);
+  background-size: 300% 100%; animation: vl-shimmer 1.3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .vl-shimmer { animation: none; } }
+`;
+  document.head.appendChild(s);
+}
+
+/** One grey bar with light sweeping across it, standing in for text that is still loading. */
+export function Shimmer({ w = '100%', h = 12, r = 6, style }) {
+  injectShimmer();
+  return <span className="vl-shimmer" aria-hidden="true" style={{ display: 'block', width: w, height: h, borderRadius: r, ...style }} />;
+}
+
+/** A table that is still loading: a header strip and a few rows of bars. */
+export function ShimmerRows({ rows = 6, cols = 4 }) {
+  const n = Math.max(2, Math.min(cols, 6));
+  return (
+    <div role="status" aria-label="Loading" style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '18px 16px' }}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} style={{ display: 'grid', gridTemplateColumns: `repeat(${n}, 1fr)`, gap: 18, alignItems: 'center' }}>
+          {Array.from({ length: n }, (__, j) => (
+            <Shimmer key={j} h={i === 0 ? 9 : 12} w={`${[88, 64, 74, 52, 80, 60][(i + j) % 6]}%`} style={{ opacity: i === 0 ? 0.7 : 1 }} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Stands in for a whole screen while its code downloads. Shows nothing for the
+ * first moment, so a fast connection never sees it flash.
+ */
+export function PageShimmer({ delay = 200 }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setShow(true), delay); return () => clearTimeout(t); }, [delay]);
+  if (!show) return null;
+  const card = { border: '1px solid rgba(127,127,127,.18)', borderRadius: 12, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 10 };
+  return (
+    <div role="status" aria-label="Loading" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <Shimmer w={260} h={22} />
+        <Shimmer w={180} h={11} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} style={card}><Shimmer w="45%" h={9} /><Shimmer w="70%" h={22} /><Shimmer w="55%" h={10} /></div>
+        ))}
+      </div>
+      <div style={{ ...card, padding: 0 }}><ShimmerRows rows={7} cols={5} /></div>
+    </div>
+  );
+}

@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import { StoreContext } from '../state/store';
+import { Shimmer, ShimmerRows } from './motion';
 import { zoomFactor } from './zoom';
 import { createPortal } from 'react-dom';
 import { color, font, radius, toneFor } from '../theme/tokens';
@@ -76,6 +78,7 @@ export const Grid = ({ min = 220, gap = 12, children, style }) => (
 /* ── data display ─────────────────────────────────────────── */
 
 export function Stat({ label, value, hint, tone }) {
+  const storeLoading = useContext(StoreContext)?.loading;
   return (
     <div
       style={{
@@ -92,7 +95,7 @@ export function Stat({ label, value, hint, tone }) {
       <span style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '.06em', color: color.muted, textTransform: 'uppercase' }}>
         {label}
       </span>
-      <span style={{ fontFamily: font.mono, fontSize: 24, color: tone ?? color.ink }}>{value}</span>
+      {storeLoading ? <Shimmer w="62%" h={24} style={{ margin: '2px 0' }} /> : <span style={{ fontFamily: font.mono, fontSize: 24, color: tone ?? color.ink }}>{value}</span>}
       {hint && <span style={{ fontSize: 12.5, color: color.neutralInk }}>{hint}</span>}
     </div>
   );
@@ -144,7 +147,9 @@ export const Dot = ({ on = true }) => (
  */
 export function Table({ columns, rows, empty = 'Nothing here yet', rowKey = (_, i) => i, onRowClick, select, toolbar = 'always' }) {
   const t = useTable(rows);
-  if (!rows?.length) return <Empty>{empty}</Empty>;
+  // While the app's data is still on its way, an empty table is not "nothing here yet": show where the rows will be.
+  const storeLoading = useContext(StoreContext)?.loading;
+  if (!rows?.length) return storeLoading ? <ShimmerRows cols={columns?.length ?? 4} /> : <Empty>{empty}</Empty>;
 
   // A tickable first column: the header box ticks the batch on screen; "Select all N"
   // (in the toolbar) reaches past it to every match.
@@ -249,7 +254,8 @@ export function Table({ columns, rows, empty = 'Nothing here yet', rowKey = (_, 
   );
 }
 
-export const Empty = ({ children, action }) => (
+// Every "nothing here" message, while the app's data is still arriving, is not true yet: show shimmer rows instead.
+export const Empty = ({ children, action }) => (useContext(StoreContext)?.loading ? <ShimmerRows rows={5} /> : (
   <div
     style={{
       padding: '28px 16px',
@@ -265,7 +271,7 @@ export const Empty = ({ children, action }) => (
     <span>{children}</span>
     {action}
   </div>
-);
+));
 
 /* ── controls ─────────────────────────────────────────────── */
 

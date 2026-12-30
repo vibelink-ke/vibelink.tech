@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect } from 'react';
+import { PageShimmer } from './ui/motion';
 import Footer from './app/Footer';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './app/Sidebar';
@@ -340,7 +341,8 @@ export default function App() {
               flashes reads as jank. */}
           {/* Keyed on the path so navigating away clears a previous crash. */}
           <ErrorBoundary resetKey={pathname}>
-          <Suspense fallback={null}>
+          {/* Shimmer placeholders, but only after 200 ms: on a fast connection the chunk lands first and nothing flashes. */}
+          <Suspense fallback={<PageShimmer />}>
             <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />
