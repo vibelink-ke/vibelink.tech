@@ -599,7 +599,8 @@
       "New Glass look: press ✦ Glass in the top bar and every page turns to frosted, see-through cards over a soft colourful background, including the sidebar, forms and the sign-in screen. It works with Dark too, and each device remembers its own choice. Figures on every page's summary cards now count up as well.",
       "Glass is now everyone's look by default (anyone who prefers the old one can press ▢ Plain in the top bar on their device). Moving to another page now plays a short entrance: the page glides up and its sections follow one after another.",
       "The sidebar now comes alive: its menu slides in item by item, entries glide and light up as you point at them, the page you are on gets a glowing marker that grows in, and sub-menus open smoothly. Buttons lift slightly when you point at them, press in when clicked, and send out a soft ring of light.",
-      "Tables and tabs now move too: rows slide in one after another and light up under your pointer, the tab underline glides across to the tab you pick, and what the tab shows rises into place. Buttons and tables inside pop-up forms and side panels get the same motion."
+      "Tables and tabs now move too: rows slide in one after another and light up under your pointer, the tab underline glides across to the tab you pick, and what the tab shows rises into place. Buttons and tables inside pop-up forms and side panels get the same motion.",
+      "Pop-up forms and panels now open and close smoothly: the page dims gently, the box rises into place with its fields arriving one by one, and it slips away when closed. Clicking into any field gives it a soft blue glow and lights up its label, and ticking a box gives it a little pop."
     ]
   }
 ]

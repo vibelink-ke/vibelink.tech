@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { StoreContext } from '../state/store';
-import { CountUp, Shimmer, ShimmerRows } from './motion';
+import { CountUp, Shimmer, ShimmerRows, reducedMotion } from './motion';
 import { zoomFactor } from './zoom';
 import { createPortal } from 'react-dom';
 import { color, font, radius, toneFor } from '../theme/tokens';
@@ -466,11 +466,37 @@ export function Tabs({ tabs, value, onChange }) {
 const darkClass = () => (document.documentElement.classList.contains('om-dark-root') ? 'om-dark' : undefined);
 const overlayText = { fontFamily: font.sans, color: color.ink };
 
+/**
+ * Keeps a Modal or Drawer on screen for a moment after it is closed, so it can play its closing animation
+ * (theme/interactions.css). What it shows in that moment is what it last showed while open: a screen that
+ * clears its data as it closes ({picked && <Details …/>}) must not leave an empty box shrinking away.
+ */
+function useLeaving(open, props, ms = 180) {
+  const last = useRef(props);
+  if (open) last.current = props;
+  const [wasOpen, setWasOpen] = useState(open);
+  const [leaving, setLeaving] = useState(false);
+  if (open !== wasOpen) {
+    // Adjusting state while rendering, so the closing frame is drawn straight away rather than one blank frame later.
+    setWasOpen(open);
+    setLeaving(!open && !reducedMotion());
+  }
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const t = setTimeout(() => setLeaving(false), ms);
+    return () => clearTimeout(t);
+  }, [leaving, ms]);
+  if (open) return { props, leaving: false };
+  return leaving ? { props: last.current, leaving: true } : null;
+}
+
 export function Modal({ open, title, onClose, footer, width = 520, children }) {
-  if (!open) return null;
+  const live = useLeaving(open, { title, footer, children });
+  if (!live) return null;
+  ({ title, footer, children } = live.props);
   return createPortal(
     <div
-      className={['vl-ui', darkClass()].filter(Boolean).join(' ')}
+      className={['vl-ui', live.leaving && 'vl-leaving', darkClass()].filter(Boolean).join(' ')}
       onClick={onClose}
       style={{
         ...overlayText,
@@ -555,13 +581,15 @@ export function Modal({ open, title, onClose, footer, width = 520, children }) {
  * { label, onClick, tone: 'primary'|'danger'|undefined, disabled, title }.
  */
 export function Drawer({ open, title, subtitle, actions, onClose, children, width = 640 }) {
-  if (!open) return null;
+  const live = useLeaving(open, { title, subtitle, actions, children });
+  if (!live) return null;
+  ({ title, subtitle, actions, children } = live.props);
   const initials = typeof title === 'string'
     ? title.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
     : '';
   return createPortal(
     <div
-      className={['vl-ui', darkClass()].filter(Boolean).join(' ')}
+      className={['vl-ui', live.leaving && 'vl-leaving', darkClass()].filter(Boolean).join(' ')}
       onClick={onClose}
       style={{
         ...overlayText,

@@ -152,3 +152,59 @@
 @keyframes vl-underline-in { from { transform: scaleX(0); opacity: .4; } to { transform: scaleX(1); opacity: 1; } }
 .vl-tab-underline { animation: vl-underline-in .3s cubic-bezier(.2,.7,.2,1); box-shadow: 0 0 8px rgba(76, 141, 255, .55); }
 @media (prefers-reduced-motion: reduce) { .vl-tab-underline { animation: none; } }
+
+
+/* ── modals and drawers ──────────────────────────────────── */
+
+/* Opening: the dimmed backdrop fades in and the box rises and grows into place. Closing plays the reverse
+   (ui/primitives.jsx keeps a Modal or Drawer on screen for that moment, with the class vl-leaving).
+   Matched by role so pop-ups a screen draws itself get the opening too. */
+@keyframes vl-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vl-overlay-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes vl-dialog-in { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes vl-dialog-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(10px) scale(.97); } }
+div:has(> [role='dialog']) { animation: vl-overlay-in .2s ease-out; }
+[role='dialog'] { animation: vl-dialog-in .3s cubic-bezier(.2, .8, .25, 1.05); }
+.vl-leaving { animation: vl-overlay-out .18s ease-in forwards !important; pointer-events: none; }
+.vl-leaving [role='dialog'] { animation: vl-dialog-out .18s ease-in forwards !important; }
+
+/* The fields in a pop-up form arrive one after another. */
+@keyframes vl-field-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+[role='dialog'] label { animation: vl-field-in .32s cubic-bezier(.2, .7, .2, 1) backwards; }
+[role='dialog'] label:nth-child(1) { animation-delay: 115ms; }
+[role='dialog'] label:nth-child(2) { animation-delay: 150ms; }
+[role='dialog'] label:nth-child(3) { animation-delay: 185ms; }
+[role='dialog'] label:nth-child(4) { animation-delay: 220ms; }
+[role='dialog'] label:nth-child(5) { animation-delay: 255ms; }
+[role='dialog'] label:nth-child(6) { animation-delay: 290ms; }
+[role='dialog'] label:nth-child(7) { animation-delay: 325ms; }
+[role='dialog'] label:nth-child(8) { animation-delay: 360ms; }
+[role='dialog'] label:nth-child(9) { animation-delay: 395ms; }
+[role='dialog'] label:nth-child(10) { animation-delay: 430ms; }
+[role='dialog'] label:nth-child(11) { animation-delay: 465ms; }
+[role='dialog'] label:nth-child(12) { animation-delay: 500ms; }
+
+/* ── form fields ─────────────────────────────────────────── */
+
+/* Clicking into a field: its edge turns blue with a soft glowing ring, and its label lights up to match. */
+.vl-ui input:not([type='checkbox']):not([type='radio']):not([type='range']),
+.vl-ui select, .vl-ui textarea {
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+.vl-ui input:not([type='checkbox']):not([type='radio']):not([type='range']):focus,
+.vl-ui select:focus, .vl-ui textarea:focus {
+  outline: none;
+  border-color: #4c8dff !important;
+  box-shadow: 0 0 0 3px rgba(76, 141, 255, .22) !important;
+}
+.vl-ui label > span:first-child { transition: color .18s ease; }
+.vl-ui label:focus-within > span:first-child { color: #1652d9 !important; }
+
+/* Ticking a box or picking an option gives it a little pop. */
+@keyframes vl-tick { 0% { transform: scale(.7); } 60% { transform: scale(1.18); } 100% { transform: none; } }
+.vl-ui input[type='checkbox']:checked, .vl-ui input[type='radio']:checked { animation: vl-tick .26s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  div:has(> [role='dialog']), [role='dialog'], [role='dialog'] label, .vl-leaving, .vl-leaving [role='dialog'],
+  .vl-ui input[type='checkbox']:checked, .vl-ui input[type='radio']:checked { animation: none !important; }
+}
