@@ -752,7 +752,7 @@ export default function Payments() {
                   whiteSpace: 'nowrap',
                 }}
               >
-                {on && <span style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: 2, background: color.green }} />}
+                {on && <span className="vl-tab-underline" style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: 2, background: color.green }} />}
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {t.label}
                   {n !== null && (
@@ -779,7 +779,8 @@ export default function Payments() {
           })}
         </div>
 
-        <div style={{ padding: '16px 20px' }}>
+        {/* Keyed on the tab so each switch plays the rise-in (theme/interactions.css). */}
+        <div key={tab} className="vl-tab-in" style={{ padding: '16px 20px' }}>
           {tab === 'unmatched' && unmatched.length > 0 && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
               <Button size="sm" onClick={() => rematch(null)} disabled={busy}>{busy ? 'Working…' : `Re-run matching (${unmatched.length})`}</Button>

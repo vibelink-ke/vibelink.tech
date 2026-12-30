@@ -101,3 +101,54 @@
   .vl-ui .vl-nav-item, .vl-ui button, .vl-ui [role='button'] { transition: none; }
   .vl-ui .vl-nav-item:hover, .vl-ui button:hover, .vl-ui button:active { transform: none; }
 }
+
+
+/* ── tables ──────────────────────────────────────────────── */
+
+/* Rows slide in one after another when a table appears or a new page of it is shown.
+   Rows already on screen keep their place when the figures refresh, so this does not replay every 30 s. */
+@keyframes vl-row-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.vl-ui tbody tr {
+  animation: vl-row-in .32s cubic-bezier(.2,.7,.2,1) backwards;
+  transition: background-color .15s ease;
+}
+.vl-ui tbody tr:nth-child(1) { animation-delay: 22ms; }
+.vl-ui tbody tr:nth-child(2) { animation-delay: 44ms; }
+.vl-ui tbody tr:nth-child(3) { animation-delay: 66ms; }
+.vl-ui tbody tr:nth-child(4) { animation-delay: 88ms; }
+.vl-ui tbody tr:nth-child(5) { animation-delay: 110ms; }
+.vl-ui tbody tr:nth-child(6) { animation-delay: 132ms; }
+.vl-ui tbody tr:nth-child(7) { animation-delay: 154ms; }
+.vl-ui tbody tr:nth-child(8) { animation-delay: 176ms; }
+.vl-ui tbody tr:nth-child(9) { animation-delay: 198ms; }
+.vl-ui tbody tr:nth-child(10) { animation-delay: 220ms; }
+.vl-ui tbody tr:nth-child(11) { animation-delay: 242ms; }
+.vl-ui tbody tr:nth-child(12) { animation-delay: 264ms; }
+.vl-ui tbody tr:nth-child(13) { animation-delay: 286ms; }
+.vl-ui tbody tr:nth-child(14) { animation-delay: 308ms; }
+.vl-ui tbody tr:nth-child(15) { animation-delay: 330ms; }
+.vl-ui tbody tr:nth-child(n + 16) { animation-delay: 350ms; }
+@media (hover: hover) {
+  .vl-ui tbody tr:hover { background-color: rgba(22, 82, 217, .05); }
+  .vl-ui tbody tr:hover > td:first-child { box-shadow: inset 3px 0 0 rgba(76, 141, 255, .9); }
+}
+
+/* ── tabs ────────────────────────────────────────────────── */
+
+/* The underline slides to the tab you pick (ui/primitives.jsx Tabs), and what the tab shows rises in. */
+@keyframes vl-tab-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.vl-tab-in { animation: vl-tab-in .3s cubic-bezier(.2,.7,.2,1) backwards; }
+.vl-ui button.vl-tab { transition: color .2s ease; }
+.vl-ui button.vl-tab:hover, .vl-ui button.vl-tab:active { transform: none; box-shadow: none; filter: none; }
+@media (hover: hover) { .vl-ui button.vl-tab:hover { color: #161a17 !important; } }
+.vl-tab-bar { transition: left .3s cubic-bezier(.2,.7,.2,1), width .3s cubic-bezier(.2,.7,.2,1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .vl-ui tbody tr, .vl-tab-in { animation: none; }
+  .vl-tab-bar { transition: none; }
+}
+
+/* Tab strips a screen draws itself (Payments): the underline grows out from the middle of the picked tab. */
+@keyframes vl-underline-in { from { transform: scaleX(0); opacity: .4; } to { transform: scaleX(1); opacity: 1; } }
+.vl-tab-underline { animation: vl-underline-in .3s cubic-bezier(.2,.7,.2,1); box-shadow: 0 0 8px rgba(76, 141, 255, .55); }
+@media (prefers-reduced-motion: reduce) { .vl-tab-underline { animation: none; } }

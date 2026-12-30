@@ -391,8 +391,30 @@ export function Toggle({ checked, onChange, label, detail }) {
 }
 
 export function Tabs({ tabs, value, onChange }) {
+  // A single underline that slides to the picked tab, and the content just after the tabs rises in on each
+  // switch (theme/interactions.css). Until the underline has been measured, the active tab draws its own.
+  const wrap = useRef(null);
+  const [bar, setBar] = useState(null);
+  const switched = useRef(false);
+  React.useLayoutEffect(() => {
+    const measure = () => {
+      const el = wrap.current?.querySelector('[data-on="1"]');
+      setBar(el ? { left: el.offsetLeft, width: el.offsetWidth } : null);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [value, tabs.length]);
+  useEffect(() => {
+    if (!switched.current) { switched.current = true; return; }
+    const next = wrap.current?.nextElementSibling;
+    if (!next) return;
+    next.classList.remove('vl-tab-in');
+    void next.offsetWidth;   // restart on a quick second switch
+    next.classList.add('vl-tab-in');
+  }, [value]);
   return (
-    <div style={{ display: 'flex', gap: 2, borderBottom: `1px solid ${color.line}`, overflowX: 'auto' }}>
+    <div ref={wrap} style={{ position: 'relative', display: 'flex', gap: 2, borderBottom: `1px solid ${color.line}`, overflowX: 'auto' }}>
       {tabs.map((t) => {
         const id = typeof t === 'string' ? t : t.id;
         const label = typeof t === 'string' ? t : t.label;
@@ -401,6 +423,8 @@ export function Tabs({ tabs, value, onChange }) {
           <button
             key={id}
             type="button"
+            className="vl-tab"
+            data-on={on ? '1' : undefined}
             onClick={() => onChange(id)}
             style={{
               padding: '9px 13px',
@@ -410,7 +434,7 @@ export function Tabs({ tabs, value, onChange }) {
               fontSize: 13,
               fontWeight: on ? 600 : 500,
               color: on ? color.green : color.muted,
-              borderBottom: `2px solid ${on ? color.green : 'transparent'}`,
+              borderBottom: `2px solid ${on && !bar ? color.green : 'transparent'}`,
               marginBottom: -1,
               whiteSpace: 'nowrap',
             }}
@@ -419,6 +443,13 @@ export function Tabs({ tabs, value, onChange }) {
           </button>
         );
       })}
+      {bar && (
+        <span
+          className="vl-tab-bar"
+          aria-hidden="true"
+          style={{ position: 'absolute', bottom: 0, left: bar.left, width: bar.width, height: 2, borderRadius: 2, background: color.green, boxShadow: '0 0 8px rgba(76,141,255,.55)', pointerEvents: 'none' }}
+        />
+      )}
     </div>
   );
 }
@@ -439,7 +470,7 @@ export function Modal({ open, title, onClose, footer, width = 520, children }) {
   if (!open) return null;
   return createPortal(
     <div
-      className={darkClass()}
+      className={['vl-ui', darkClass()].filter(Boolean).join(' ')}
       onClick={onClose}
       style={{
         ...overlayText,
@@ -530,7 +561,7 @@ export function Drawer({ open, title, subtitle, actions, onClose, children, widt
     : '';
   return createPortal(
     <div
-      className={darkClass()}
+      className={['vl-ui', darkClass()].filter(Boolean).join(' ')}
       onClick={onClose}
       style={{
         ...overlayText,
