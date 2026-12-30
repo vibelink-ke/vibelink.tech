@@ -103,12 +103,13 @@ export function StoreProvider({ children }) {
       return false;   // private browsing can throw on localStorage
     }
   });
-  // Glass theme (theme/glass.css): frosted cards over a soft colourful background. Remembered per device, like dark.
+  // Glass theme (theme/glass.css): frosted cards over a soft colourful background. Everyone's look unless
+  // they press Plain on this device (a new key: the first version saved "off" for everyone who never chose).
   const [glass, setGlass] = useState(() => {
-    try { return localStorage.getItem('vibelink.glass') === '1'; } catch { return false; }
+    try { return localStorage.getItem('vibelink.look') !== 'plain'; } catch { return true; }
   });
   useEffect(() => {
-    try { localStorage.setItem('vibelink.glass', glass ? '1' : '0'); } catch { /* private mode */ }
+    try { localStorage.setItem('vibelink.look', glass ? 'glass' : 'plain'); } catch { /* private mode */ }
   }, [glass]);
   const [role, setRole] = useState('owner');
   const [searchQuery, setSearchQuery] = useState('');

@@ -1,0 +1,37 @@
+/*
+ * Moving between pages: the new page glides up into place, and its sections follow one
+ * after another (a short stagger), instead of the content just swapping.
+ *
+ * App.jsx gives the page wrapper a key per section (/clients, /payments …), so this runs
+ * once each time you go to a different page, not on every refresh of the figures.
+ *
+ * On glass the motion uses movement only, no fading: a fading parent stops the frosted
+ * blur behind its cards from drawing until the fade ends, which would flicker.
+ */
+@keyframes vl-page-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes vl-page-glide {
+  from { transform: translateY(18px); }
+  to { transform: none; }
+}
+
+.vl-page > * > * {
+  /* backwards, not both: once it ends nothing is left on the element (a leftover transform would
+     make a pop-up inside the page position itself against the section instead of the screen). */
+  animation: vl-page-in 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.vl-glass .vl-page > * > * {
+  animation-name: vl-page-glide;
+}
+.vl-page > * > *:nth-child(2) { animation-delay: 45ms; }
+.vl-page > * > *:nth-child(3) { animation-delay: 90ms; }
+.vl-page > * > *:nth-child(4) { animation-delay: 135ms; }
+.vl-page > * > *:nth-child(5) { animation-delay: 180ms; }
+.vl-page > * > *:nth-child(6) { animation-delay: 220ms; }
+.vl-page > * > *:nth-child(n + 7) { animation-delay: 260ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vl-page > * > * { animation: none; }
+}

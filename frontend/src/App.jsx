@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect } from 'react';
 import { PageShimmer } from './ui/motion';
 import './theme/glass.css';
+import './theme/pages.css';
 import Footer from './app/Footer';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './app/Sidebar';
@@ -344,6 +345,8 @@ export default function App() {
           <ErrorBoundary resetKey={pathname}>
           {/* Shimmer placeholders, but only after 200 ms: on a fast connection the chunk lands first and nothing flashes. */}
           <Suspense fallback={<PageShimmer />}>
+            {/* Keyed per section so each move to another page plays its entrance (theme/pages.css). */}
+            <div key={pathname.split('/')[1] || 'home'} className="vl-page" style={{ display: 'contents' }}>
             <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />
@@ -403,6 +406,7 @@ export default function App() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </div>
           </Suspense>
           </ErrorBoundary>
         </div>

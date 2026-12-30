@@ -381,7 +381,7 @@ export default function AuthGate({ onSignedIn, brandName = 'Vibelink', only = nu
   });
 
   // The glass look follows this device's choice (made in the app's top bar) onto the sign-in screen too.
-  const glassOn = (() => { try { return localStorage.getItem('vibelink.glass') === '1'; } catch { return false; } })();
+  const glassOn = (() => { try { return localStorage.getItem('vibelink.look') !== 'plain'; } catch { return true; } })();
 
   return (
     <div
