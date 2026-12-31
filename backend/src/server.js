@@ -2737,6 +2737,10 @@ function filter(){
  * conversation. Without it the chat id alone would let anyone read somebody
  * else's by guessing.
  */
+/** Someone on this ISP's team has the app open (the presence heartbeat keeps staff.last_seen current). */
+const teamOnline = async (tenantId) => (await pool.query(
+  "select exists(select 1 from staff where tenant_id=$1 and last_seen > now() - interval '2 minutes') as any", [tenantId])).rows[0]?.any === true;
+
 app.post('/chat/start', chatStartLimiter, wrap(async (req, res) => {
   const tenant = await tenantByHost(req.hostname)
     ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
@@ -2826,7 +2830,9 @@ app.post('/chat/start', chatStartLimiter, wrap(async (req, res) => {
   }
 
   // The assistant's hello, if the tenant has it on. Never allowed to fail the chat.
-  await (await import('./chatbot.js')).botStart({ id: chat.id, tenant_id: tenant.id, display_name: name, device_router: deviceRouter, subscriber_id: subscriberId }).catch((e) => console.error('chat bot:', e.message));
+  // The assistant's hello, if the tenant has it on, or whenever nobody is online to answer. Never allowed to fail the chat.
+  const nobodyOnline = !(await teamOnline(tenant.id).catch(() => true));
+  await (await import('./chatbot.js')).botStart({ id: chat.id, tenant_id: tenant.id, display_name: name, device_router: deviceRouter, subscriber_id: subscriberId }, { force: nobodyOnline }).catch((e) => console.error('chat bot:', e.message));
   res.json({ chatId: chat.id, token });
 }));
 
@@ -2846,7 +2852,20 @@ app.post('/chat/:id/message', chatMessageLimiter, wrap(async (req, res) => {
     [chat.tenant_id, chat.id, body]);
   await pool.query('update live_chats set last_visitor_at=now() where id=$1', [chat.id]);
   // Answers while nobody has taken the chat; a failure here must never lose the visitor's own message.
-  await (await import('./chatbot.js')).botReply(chat.id, body).catch((e) => console.error('chat bot:', e.message));
+  const nobodyOnline = !(await teamOnline(chat.tenant_id).catch(() => true));
+  await (await import('./chatbot.js')).botReply(chat.id, body, { force: nobodyOnline }).catch((e) => console.error('chat bot:', e.message));
+  res.json({ ok: true });
+}));
+
+/** The visitor ends the conversation. */
+app.post('/chat/:id/end', chatMessageLimiter, wrap(async (req, res) => {
+  const { rows: [chat] } = await pool.query(
+    "select id, tenant_id, status from live_chats where id=$1 and token=$2", [req.params.id, String(req.body?.token ?? '')]);
+  if (!chat) return res.status(404).json({ error: 'That conversation has ended' });
+  if (chat.status !== 'closed') {
+    await pool.query("insert into chat_messages (tenant_id, chat_id, sender, body) values ($1,$2,'bot',$3)", [chat.tenant_id, chat.id, 'The customer ended the chat.']);
+    await pool.query("update live_chats set status='closed', closed_at=now() where id=$1", [chat.id]);
+  }
   res.json({ ok: true });
 }));
 

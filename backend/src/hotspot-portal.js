@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 export const MARKER = 'vibelink-hotspot-login';
 // Bump when the page changes in a way a guest would miss on an old copy: Routers → Login pages shows which routers are behind.
-export const PAGE_VERSION = 16;
+export const PAGE_VERSION = 17;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -191,6 +191,11 @@ function loginPageRaw({
   hotspotGateway = null, adText = null, adUrl = null, deviceMac = null, currency = 'KES',
 }) {
   pageCurrency = String(currency || 'KES').trim().slice(0, 3).toUpperCase() || 'KES';
+  // The support number in international form for a WhatsApp link (a local 0… number takes the country code of the
+  // currency the page charges in).
+  const CC = { KES: '254', UGX: '256', TZS: '255', RWF: '250', GHS: '233', NGN: '234', ZMW: '260', ZAR: '27', MWK: '265', ETB: '251', XAF: '237', XOF: '225' };
+  const supportDigits = String(supportPhone ?? '').replace(/[^0-9]/g, '');
+  const waNumber = !supportDigits ? '' : supportDigits.startsWith('0') ? (CC[pageCurrency] ?? '254') + supportDigits.slice(1) : supportDigits;
   const t = TEMPLATES[template] ?? TEMPLATES.sleek;
   const btnInk = bestInkOn(t.accent);
   // bingwa fronts its longest-duration (monthly) plans; every other template
@@ -519,6 +524,29 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
   .chat { margin-top:10px; padding:10px; border:1px solid var(--line); border-radius:10px;
           background:var(--bg); display:none; }
   .chat.on { display:block; }
+  /* Talk to support: a round button pinned to the corner of the screen and the chat panel it opens. */
+  .sb-btn { position:fixed; right:18px; bottom:18px; z-index:60; width:58px; height:58px; margin:0; padding:0 !important; border:none; border-radius:50%;
+            display:grid; place-items:center; cursor:pointer; background:radial-gradient(circle at 35% 30%,#2b3440,#12171d);
+            box-shadow:0 8px 22px rgba(10,14,20,.35); transition:transform .15s ease; }
+  .sb-btn:hover { transform:scale(1.06); }
+  .sb-btn .sb-close { color:#fff; font-size:26px; line-height:1; display:none; }
+  .sb-btn.open svg { display:none; } .sb-btn.open .sb-close { display:block; }
+  .sb-panel { position:fixed; right:12px; bottom:88px; z-index:61; width:min(360px, calc(100vw - 24px)); max-height:min(520px, calc(100vh - 110px));
+              display:none; flex-direction:column; overflow:hidden; text-align:left; color:#161a17; background:#fff;
+              border:1px solid #e4e6e1; border-radius:16px; box-shadow:0 18px 48px rgba(16,24,40,.25); }
+  .sb-panel.on { display:flex; animation:vl-pop .2s ease-out; }
+  .sb-head { display:flex; align-items:center; gap:8px; padding:12px 14px; background:#1b2129; color:#fff; }
+  .sb-head .sb-t { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .sb-head .sb-t b { font-size:14.5px; } .sb-head .sb-t span { font-size:11.5px; opacity:.75; }
+  .sb-head button { width:auto; margin:0; padding:4px 9px !important; font-size:12px !important; border-radius:8px; cursor:pointer;
+                    background:rgba(255,255,255,.12); color:#fff; border:1px solid rgba(255,255,255,.25); }
+  .sb-head .sb-x { background:none; border:none; font-size:22px !important; line-height:1; padding:0 4px !important; }
+  .sb-tools { padding:10px 12px; border-bottom:1px solid #e4e6e1; }
+  .sb-wa { display:flex; align-items:center; justify-content:center; gap:7px; padding:9px 10px; border-radius:10px;
+           background:#25d366; color:#fff !important; font-weight:600; font-size:13.5px; text-decoration:none !important; }
+  .sb-body { flex:1; overflow-y:auto; padding:12px; background:#fafbf9; }
+  .sb-body .log { max-height:none; }
+  .sb-send { display:flex; gap:8px; } .sb-send input { flex:1; min-width:0; } .sb-send button { width:auto; margin:0; }
   .log { max-height:190px; overflow-y:auto; display:flex; flex-direction:column; gap:7px;
          margin:0 0 10px; }
   .msg { padding:7px 10px; border-radius:9px; font-size:13.5px; max-width:85%; white-space:pre-line; }
@@ -823,21 +851,6 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
       </div>
       <p class="hint" id="loyNote"></p>
     </div>` : ''}
-    <button type="button" class="chat-open" id="chatOpen">Talk to support</button>
-    <div class="chat" id="chat">
-      <div id="chatForm">
-        <p class="hint" style="margin:0 0 10px">Tell us who you are so support can follow up with you.</p>
-        <input id="chatName" type="text" placeholder="Your name" autocomplete="name" maxlength="60">
-        <input id="chatPhone" type="tel" inputmode="tel" placeholder="Your phone number, e.g. 0712 345 678" autocomplete="tel" maxlength="20" style="margin-top:8px">
-        <button type="button" id="chatStart" style="margin-top:8px">Start chat</button>
-      </div>
-      <div id="chatBody" style="display:none">
-        <div class="log" id="chatLog"></div>
-        <input id="chatText" type="text" placeholder="Type your message" autocomplete="off">
-        <button type="button" id="chatSend">Send</button>
-      </div>
-      <p class="hint" id="chatNote"></p>
-    </div>
     ${help}
     <!-- The old "Using a TV or set-top box?" link (a bigger-text version of
          this same code-entry form, for reading across a room) is gone —
@@ -847,6 +860,25 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
          itself. tvMode/?tv=1 stays reachable directly for anyone who still
          wants it; nothing on this page links to it any more. -->
     <div class="foot"><span>${new Date().getFullYear()} © ${esc(company)}</span><span>Designed and developed by Vibelink</span></div>
+  </div>
+
+  <button type="button" class="sb-btn" id="chatOpen" aria-label="Talk to support" title="Talk to support"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4.5c-6.9 0-12 4.6-12 10.4 0 3.2 1.6 6 4.2 7.9l-.9 4.4 4.6-2.5c1.3.4 2.7.6 4.1.6 6.9 0 12-4.6 12-10.4S22.9 4.5 16 4.5z" fill="#fff"/><path d="M11.2 16.6c1.2 1.6 2.9 2.4 4.8 2.4s3.6-.8 4.8-2.4" fill="none" stroke="#1b2129" stroke-width="2" stroke-linecap="round"/></svg><span class="sb-close">&times;</span></button>
+  <div class="sb-panel" id="chat" role="dialog" aria-label="Talk to support">
+    <div class="sb-head"><div class="sb-t"><b>Talk to support</b><span>${esc(company)}</span></div><button type="button" id="chatEnd" style="display:none">End chat</button><button type="button" class="sb-x" id="chatClose" aria-label="Close">&times;</button></div>
+    ${waNumber ? `<div class="sb-tools"><a class="sb-wa" href="https://wa.me/${waNumber}?text=${encodeURIComponent('Hello ' + company + ', I need help with my internet.')}" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="#fff"><path d="M12 2.2A9.8 9.8 0 0 0 3.6 17l-1.3 4.8 4.9-1.3A9.8 9.8 0 1 0 12 2.2zm0 17.9c-1.5 0-3-.4-4.2-1.2l-.3-.2-2.9.8.8-2.8-.2-.3A8.1 8.1 0 1 1 12 20.1zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4.1-.2 0-.3 0-.5l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg> WhatsApp us</a></div>` : ''}
+    <div class="sb-body">
+        <div id="chatForm">
+          <p class="hint" style="margin:0 0 10px">Tell us who you are so support can follow up with you.</p>
+          <input id="chatName" type="text" placeholder="Your name" autocomplete="name" maxlength="60">
+          <input id="chatPhone" type="tel" inputmode="tel" placeholder="Your phone number, e.g. 0712 345 678" autocomplete="tel" maxlength="20" style="margin-top:8px">
+          <button type="button" id="chatStart" style="margin-top:8px">Start chat</button>
+        </div>
+        <div id="chatBody" style="display:none">
+          <div class="log" id="chatLog"></div>
+          <div class="sb-send"><input id="chatText" type="text" placeholder="Type your message" autocomplete="off"><button type="button" id="chatSend">Send</button></div>
+        </div>
+      <p class="hint" id="chatNote"></p>
+    </div>
   </div>
 
   <div class="popup-overlay" id="popupOverlay" style="display:none">
@@ -1352,14 +1384,34 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
           });
           if (d.status === 'closed') {
             clearInterval(chatPollTimer);
+            chatEndBtn.style.display = 'none';
             chatNote.textContent = 'Support closed this conversation.';
           }
         })
         .catch(function () { /* a dropped poll is not the end of the chat */ });
     }
 
-    document.getElementById('chatOpen').addEventListener('click', function () {
-      chatPanel.classList.toggle('on');
+    var chatOpenBtn = document.getElementById('chatOpen');
+    var chatEndBtn = document.getElementById('chatEnd');
+    function setChatOpen(on) {
+      chatPanel.classList.toggle('on', on);
+      chatOpenBtn.classList.toggle('open', on);
+    }
+    chatOpenBtn.addEventListener('click', function () { setChatOpen(!chatPanel.classList.contains('on')); });
+    document.getElementById('chatClose').addEventListener('click', function () { setChatOpen(false); });
+    // End the conversation: support sees it ended, and the form comes back for a new one.
+    chatEndBtn.addEventListener('click', function () {
+      if (!chatId || !window.confirm('End this chat?')) return;
+      var id = chatId, tok = chatToken;
+      clearInterval(chatPollTimer);
+      chatId = null; chatToken = null; chatLastId = 0;
+      chatLog.innerHTML = '';
+      chatEndBtn.style.display = 'none';
+      document.getElementById('chatBody').style.display = 'none';
+      document.getElementById('chatForm').style.display = 'block';
+      chatNote.textContent = 'Chat ended. You can start a new one any time.';
+      fetch(API + '/chat/' + id + '/end', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: tok }) })
+        .catch(function () { /* support closes it by hand if this never arrives */ });
     });
 
     // The visitor says who they are first, so support has a name and a number to follow up on.
@@ -1383,6 +1435,7 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
           document.getElementById('chatForm').style.display = 'none';
           document.getElementById('chatBody').style.display = 'block';
           chatNote.textContent = 'Someone will reply here.';
+          chatEndBtn.style.display = '';
           chatPollTimer = setInterval(pollChat, 3000);
         })
         .catch(function () { chatNote.textContent = 'Could not reach support from here.'; });

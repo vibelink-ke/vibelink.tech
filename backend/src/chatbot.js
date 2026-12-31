@@ -74,8 +74,11 @@ async function handOff(chat, state, why) {
 }
 
 /** Said when a chat opens. */
-export async function botStart(chat) {
-  if (!(await botEnabled(chat.tenant_id))) return;
+export async function botStart(chat, { force = false } = {}) {
+  // force: nobody on the team is online, so the assistant answers even where it is switched off.
+  const on = await botEnabled(chat.tenant_id);
+  if (!on && !force) return;
+  if (!on) await say(chat, "Our team isn't online right now. I'll try to help, and they will reply here when they're back.");
   // A known problem at this guest's site is the first thing to say: it is very likely why they are here.
   const known = await siteProblem(chat.tenant_id, await chatRouterId(chat)).catch(() => null);
   if (known) await say(chat, outageLine(known));
@@ -87,11 +90,11 @@ export async function botStart(chat) {
 }
 
 /** A visitor message arrived. Does nothing once a person has the chat, or when the assistant is off. */
-export async function botReply(chatId, text) {
+export async function botReply(chatId, text, { force = false } = {}) {
   const { rows: [chat] } = await pool.query(
     'select * from live_chats where id=$1', [chatId]);
   if (!chat || chat.status !== 'waiting') return;
-  if (!(await botEnabled(chat.tenant_id))) return;
+  if (!force && !(await botEnabled(chat.tenant_id))) return;
   const state = { lookups: 0, notFound: 0, unclear: 0, stuck: 0, resentAt: null, voucher: null, handed: false, ...(chat.bot_state ?? {}) };
   if (state.handed) return;
   try {
