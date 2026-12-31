@@ -191,6 +191,8 @@ export const DEFAULT_PERMISSIONS = {
   'settings.edit':   all(),
   // Connecting a WhatsApp number speaks for the business to every customer: owner-level by default.
   'whatsapp.manage': all(),
+  // Asking the platform for help: anyone on the team can by default.
+  'platform_support.chat': { owner: true, manager: true, cashier: true, technician: true, support: true, sales: true },
 
   // A technician is the one actually carrying/installing the gadget, so
   // create/edit is theirs by default; deleting a record (as opposed to
@@ -356,6 +358,7 @@ export const PERMISSION_META = [
   { key: 'settings.view', page: 'Settings', action: 'View' },
   { key: 'settings.edit', page: 'Settings', action: 'Edit' },
   { key: 'whatsapp.manage', page: 'WhatsApp', action: 'Connect, test or disconnect the WhatsApp number' },
+  { key: 'platform_support.chat', page: 'Talk to support', action: 'Chat with the platform support team' },
   { key: 'inventory.view',   page: 'Inventory', action: 'View' },
   { key: 'inventory.create', page: 'Inventory', action: 'Create' },
   { key: 'inventory.edit',   page: 'Inventory', action: 'Edit' },

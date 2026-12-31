@@ -3048,7 +3048,8 @@ app.get('/api/instance/pay/:checkoutId', ...instance(async (id, req, res) => {
 
 // What a tenant whose licence has expired can still reach: the pages to pay it,
 // and everything their customers and hotspot visitors use. Nothing else.
-const LICENCE_OPEN = ['/api/billing', '/api/licence', '/portal', '/hotspot', '/radius', '/chat'];
+// Talk to support stays open too: an ISP whose licence ran out is the one most likely to need it.
+const LICENCE_OPEN = ['/api/billing', '/api/licence', '/portal', '/hotspot', '/radius', '/chat', '/api/platform-support'];
 
 // The key-authenticated API SkyPlan uses (skyplan-open.js): its own sign-in is the key, so it sits above the session checks.
 app.use('/api/open', skyplanOpenRouter());
@@ -6617,11 +6618,63 @@ app.post('/api/live-chats/:id/messages', wrap(async (req, res) => {
   if (!chat) return res.status(404).json({ error: 'No such conversation' });
 
   await pool.query(
-    "insert into chat_messages (tenant_id, chat_id, sender, body) values ($1,$2,'staff',$3)",
-    [req.tenant.id, chat.id, body]);
+    "insert into chat_messages (tenant_id, chat_id, sender, body, staff_id) values ($1,$2,'staff',$3,$4)",
+    [req.tenant.id, chat.id, body, req.session?.staff_id ?? null]);
   // A WhatsApp conversation: the reply goes to the customer's WhatsApp.
   await waCloud.relayChatMessage(chat.id, body).catch((e) => console.error('whatsapp relay:', e.message));
   res.json({ ok: true });
+}));
+
+// ── Talk to support: an ISP's staff chatting with the platform owner ──
+// The conversation is a live chat on the platform owner's own tenant (channel 'isp', visitor_ref = the ISP's tenant id),
+// so the owner reads and answers it in Live support or the support bubble; the ISP reads and writes it here.
+async function ispSupportTarget(req) {
+  const { ownerTenantId } = await import('./charges.js');
+  const owner = await ownerTenantId();
+  return owner && owner !== req.tenant.id ? owner : null;
+}
+const openIspChat = async (owner, tenantId) => (await pool.query(
+  "select id, status from live_chats where tenant_id=$1 and channel='isp' and visitor_ref=$2 and status<>'closed' order by started_at desc limit 1",
+  [owner, tenantId])).rows[0] ?? null;
+
+app.get('/api/platform-support', requirePermission('platform_support.chat'), wrap(async (req, res) => {
+  const owner = await ispSupportTarget(req);
+  if (!owner) return res.json({ available: false });
+  const chat = await openIspChat(owner, req.tenant.id);
+  const { rows: messages } = chat ? await pool.query(
+    `select m.id, m.sender, m.body, m.created_at, s.name as author
+       from chat_messages m left join staff s on s.id = m.staff_id
+      where m.chat_id=$1 and m.id > $2 order by m.id limit 300`, [chat.id, Number(req.query.since) || 0]) : { rows: [] };
+  res.json({ available: true, chatId: chat?.id ?? null, messages });
+}));
+
+app.post('/api/platform-support/messages', requirePermission('platform_support.chat'), wrap(async (req, res) => {
+  const body = String(req.body?.body ?? '').trim().slice(0, 2000);
+  if (!body) return res.status(400).json({ error: 'Type a message first' });
+  const owner = await ispSupportTarget(req);
+  if (!owner) return res.status(400).json({ error: 'Support chat is not available here' });
+  const { rows: [t] } = await pool.query('select name, subdomain from tenants where id=$1', [req.tenant.id]);
+  const company = t?.name || t?.subdomain || 'An ISP';
+  let chat = await openIspChat(owner, req.tenant.id);
+  let turn = !chat;   // a new conversation, or the ISP writing again after support answered: worth a notification
+  if (!chat) {
+    ({ rows: [chat] } = await pool.query(
+      `insert into live_chats (tenant_id, visitor_ref, display_name, channel, token, last_visitor_at)
+       values ($1,$2,$3,'isp',$4,now()) returning id, status`,
+      [owner, req.tenant.id, company, crypto.randomBytes(16).toString('hex')]));
+  } else {
+    const { rows: [last] } = await pool.query('select sender from chat_messages where chat_id=$1 order by id desc limit 1', [chat.id]);
+    turn = last?.sender !== 'visitor';
+  }
+  await pool.query("insert into chat_messages (tenant_id, chat_id, sender, body, staff_id) values ($1,$2,'visitor',$3,$4)",
+    [owner, chat.id, body, req.session?.staff_id ?? null]);
+  await pool.query('update live_chats set last_visitor_at=now(), display_name=$2 where id=$1', [chat.id, company]);
+  if (turn) {
+    const { notifyOwner } = await import('./jobs.js');
+    await notifyOwner(owner, `${company} (${req.session?.name ?? 'staff'}): ${body.slice(0, 140)}`,
+      { url: `/live-support?chat=${chat.id}`, title: 'An ISP needs support' }).catch(() => {});
+  }
+  res.json({ ok: true, chatId: chat.id });
 }));
 
 // ── WhatsApp (Meta Cloud API): the ISP's own number ──

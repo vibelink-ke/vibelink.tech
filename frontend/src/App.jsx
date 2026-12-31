@@ -10,6 +10,7 @@ import Topbar from './app/Topbar';
 import Toast from './app/Toast';
 import UpdateAvailableBanner from './app/UpdateAvailableBanner';
 import HolidayBanner from './app/HolidayBanner';
+import SupportBubble from './app/SupportBubble';
 import AuthGate from './app/AuthGate';
 import ResetPassword from './app/ResetPassword';
 import AcceptInvite from './app/AcceptInvite';
@@ -420,6 +421,7 @@ export default function App() {
       <Toast />
       <UpdateAvailableBanner />
       <HolidayBanner />
+      <SupportBubble />
     </div>
     </ClockInGate>
   );
