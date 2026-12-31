@@ -124,9 +124,21 @@ export function localNow(timezone = 'Africa/Nairobi') {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 
+/**
+ * The holiday to wish for today: the day itself, and New Year from New Year's Eve (31 December) until 3 January. This is what the
+ * dashboard greeting and the page decorations (hotspot login page, customer portal, website) show. The holiday SMS to customers does
+ * not use it: that still goes once, on the day itself (sendTenantGreeting).
+ */
 export function holidayToday(country, timezone) {
   const { date } = localNow(timezone);
-  return holidaysBetween(country, date, date)[0] ?? null;
+  const exact = holidaysBetween(country, date, date)[0];
+  if (exact) return exact;
+  const md = date.slice(5);
+  if (md === '12-31' || (md >= '01-02' && md <= '01-03')) {
+    const y = Number(date.slice(0, 4)) + (md === '12-31' ? 1 : 0);
+    return holidaysBetween(country, `${y}-01-01`, `${y}-01-01`).find((h) => h.id === 'new_year') ?? null;
+  }
+  return null;
 }
 
 /** A tenant's holiday greeting settings, with defaults. Off until the ISP switches it on. */
