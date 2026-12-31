@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { servesSubdomain } from './demo-mode.js';
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 20 });
 
 /** Run fn inside a transaction scoped to one tenant (RLS applies). */
@@ -44,6 +45,8 @@ export async function tenantByHost(host) {
   if (!name || name === root || name === `www.${root}`) return null;
 
   const sub = name.split('.')[0];
+  // The demo lives in its own database behind its own API (demo-mode.js): this API never answers for it, and that one for nothing else.
+  if (!servesSubdomain(sub)) return null;
   // A removed tenant is no tenant here: its address answers "unknown tenant". (Before the migration that
   // adds deleted_at has run, fall back to the plain lookup rather than take every site down.)
   try {

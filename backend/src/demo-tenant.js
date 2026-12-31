@@ -1,6 +1,8 @@
 import { pool, withTenant } from './db.js';
 import { hashPassword } from './auth.js';
 import { seedTenant } from './seed-tenant.js';
+import { DEMO_SUBDOMAIN } from './demo-mode.js';
+import { assertDemoDatabase } from './demo-db.js';
 
 /**
  * Wipe and reseed the sales-demo tenant ("demo" subdomain) — shared by the
@@ -28,7 +30,7 @@ import { seedTenant } from './seed-tenant.js';
  * (both from the cron job and, transitively, from the CLI script), so the
  * shared pool has to outlive a single call.
  */
-export const DEMO_SUBDOMAIN = 'demo';
+export { DEMO_SUBDOMAIN };
 
 const JOBS = [
   'autoCharge', 'autoProvisionNewRouters', 'checkSlaBreaches', 'closeStaleSessions',
@@ -47,7 +49,9 @@ const KE_NAMES = [
 const fakePhone = (n) => `07${String(10000000 + n * 137).slice(0, 8)}`;
 
 export async function resetDemoTenant(password) {
-  const demoPassword = password ?? process.env.DEMO_PASSWORD ?? 'DemoFiber2026!';
+  // Only ever in the demo's own database, never beside real tenants (demo-mode.js).
+  assertDemoDatabase();
+  const demoPassword = password || process.env.DEMO_PASSWORD || 'DemoFiber2026!';
   const c0 = await pool.connect();
   try {
     await c0.query('begin');

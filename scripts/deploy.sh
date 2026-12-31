@@ -11,7 +11,7 @@ git pull --no-rebase
 mkdir -p .old-assets
 docker cp billing-web:/srv/assets/. .old-assets/ 2>/dev/null || true
 find .old-assets -type f ! -name .keep -mtime +14 -delete 2>/dev/null || true
-docker compose $F build api web
+docker compose $F build api api-demo web
 before=$(docker inspect -f '{{.Id}}' billing-net 2>/dev/null || echo none)
 docker compose $F up -d net
 after=$(docker inspect -f '{{.Id}}' billing-net)
@@ -21,6 +21,8 @@ if [ "$before" != "$after" ]; then
 else
   docker compose $F up -d api
 fi
+# The sales demo: its own database and API (backend/src/demo-mode.js). Recreated on every deploy, which also gives it a fresh database.
+docker compose $F up -d db-demo api-demo
 docker compose $F up -d web
 echo "waiting for the api to be healthy..."
 i=0

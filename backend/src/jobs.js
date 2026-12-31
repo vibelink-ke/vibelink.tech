@@ -14,7 +14,6 @@ import { dbBackup } from './backup.js';
 import { ceilToMidnight, settleSubscriber } from './payments/apply.js';
 import { activateSubscriber } from './radius.js';
 import { withTenant } from './db.js';
-import { resetDemoTenant } from './demo-tenant.js';
 
 /**
  * A job that throws must not take the process down with it — node-cron does not
@@ -181,17 +180,7 @@ export function startJobs() {
   cron.schedule('0 4 * * *', safely('dormantSweep', dormantSweep));
   cron.schedule('15 6 * * *', safely('generateMonthlyBills', generateMonthlyBills));
   cron.schedule('*/1 * * * *', safely('pollWireguardStatus', pollWireguardStatus));
-  // The sales-demo tenant ("demo" subdomain) is the real app on real data —
-  // nothing about it is a mock — so whatever a prospect clicks, edits or
-  // "buys" while exploring it genuinely persists, the same as any tenant.
-  // This is what keeps that from meaning anything: every 15 minutes it gets
-  // wiped and reseeded from scratch, so no one ever inherits the last
-  // visitor's mess and nothing risky can accumulate for long. Was hourly —
-  // shortened so stray changes don't sit around for most of an hour between
-  // resets. Still long enough that a mid-walkthrough demo call is unlikely
-  // to get wiped out from under someone; shorten further if that turns out
-  // to matter less than a tighter cleanup cycle does.
-  cron.schedule('*/15 * * * *', safely('resetDemoTenant', resetDemoTenant));
+  // The sales demo is not reset from here: it lives in its own database, and the demo API reseeds it there (demo-db.js).
   // Every 6 hours, not continuously: this calls out to a third-party IP-to-ISP
   // service per router, so it is deliberately paced rather than run on the
   // same tight loop as the ping watchdog.

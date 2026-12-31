@@ -68,6 +68,11 @@
 	header @tenant X-Robots-Tag "noindex, nofollow"
 
 	@apex host {$ROOT_DOMAIN} www.{$ROOT_DOMAIN}
+
+	# The sales demo has its own API and database (backend/src/demo-mode.js). Every path below that goes to the API goes to the
+	# demo's API instead when the address is the demo's. A directive with a matcher is tried before the same directive without
+	# one, so the @demo line in each block wins for the demo and the plain line takes everything else.
+	@demo host demo.{$ROOT_DOMAIN}
 	handle /robots.txt {
 		respond @apex <<TXT
 			User-agent: *
@@ -91,12 +96,15 @@
 	# the `net` container's network namespace so it can reach routers over the
 	# tunnel, which leaves it without a DNS name of its own.
 	handle /api/* {
+		reverse_proxy @demo api-demo:8080
 		reverse_proxy net:8080
 	}
 	handle /portal/* {
+		reverse_proxy @demo api-demo:8080
 		reverse_proxy net:8080
 	}
 	handle /webhooks/* {
+		reverse_proxy @demo api-demo:8080
 		reverse_proxy net:8080
 	}
 	# Same missing-proxy-rule trap every other unlisted path here has already
@@ -104,6 +112,7 @@
 	# with index.html regardless of whether the API or the database behind it
 	# is actually up — a health check that always passes is worse than none.
 	handle /healthz {
+		reverse_proxy @demo api-demo:8080
 		reverse_proxy net:8080
 	}
 	# The captive-portal support widget (hotspot-portal.js's chat, and the
@@ -113,6 +122,7 @@
 	# these routes existed and worked in dev-stack, and 404'd through to
 	# index.html here because nothing sent them to the API at all.
 	handle /chat/* {
+		reverse_proxy @demo api-demo:8080
 		reverse_proxy net:8080
 	}
 	# The captive-portal endpoints only — named one by one, not /hotspot/*.
@@ -141,6 +151,7 @@
 	# speed test, /join the online sign-up page and /agreement/* a customer's signed agreement.
 	@captive path /hotspot/login /hotspot/login.html /hotspot/buy /hotspot/buy/* /hotspot/devices /hotspot/connected /hotspot/voucher-status /hotspot/voucher-by-mpesa /hotspot/loyalty/* /hotspot/voucher-for-mac /hotspot/nearby-devices /hotspot/nearby-devices/bind /hotspot/tv-options /hotspot/tv-buy /hotspot/phone-login/otp /hotspot/phone-login/verify /hotspot/wallet /hotspot/wallet/* /hotspot/wallet.webmanifest /hotspot/wallet-sw.js /hotspot/wallet-icon-192.png /hotspot/wallet-icon-512.png /speedtest/* /join /join/* /agreement/*
 	handle @captive {
+		reverse_proxy @demo api-demo:8080
 		reverse_proxy net:8080
 	}
 

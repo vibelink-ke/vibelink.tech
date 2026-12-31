@@ -237,3 +237,17 @@ set -a && . ./.env && set +a && docker compose -f docker-compose.prod.yml exec d
 | STK prompt arrives, payment stays pending | `BASE_URL` wrong, or the callback URL registered with the provider does not match the route |
 | Router connects, CoA times out | 3799 not enabled on the MikroTik, or `routers.host` is not the tunnel address |
 | Everything dies after a reboot | `restart: unless-stopped` covers the containers; check `systemctl is-enabled docker` |
+
+## The sales demo runs apart from real tenants
+
+The demo (`demo.<root>`) never shares a database with real tenants. It has its own Postgres (`billing-db-demo`) and its own API
+(`billing-api-demo`, the same image started with `DEMO_ONLY=1`), on an internal Docker network that cannot reach the internet. Caddy
+sends `demo.<root>` to the demo API and every other address to the real API. See `backend/src/demo-mode.js`.
+
+- The real API never answers for `demo`, never creates or reseeds it, and signups cannot take the name.
+- The demo API answers for `demo` only, rebuilds its database from `schema.sql` every time it starts (so no SQL is ever run by hand
+  for it), reseeds the demo every 15 minutes, and runs none of the real jobs. It refuses to start against a database whose name does
+  not contain "demo" or that holds any other tenant.
+- `.env` needs two values of its own for it, each a long random string: `DEMO_POSTGRES_PASSWORD` and `DEMO_APP_SECRET_KEY`.
+  `scripts/deploy.sh` stops with a clear message, before changing anything, if either is missing.
+- Check it: `docker logs --tail 20 billing-api-demo` shows "demo database rebuilt from schema.sql" and "demo tenant seeded".

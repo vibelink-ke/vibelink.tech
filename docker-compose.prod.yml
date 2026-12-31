@@ -204,6 +204,10 @@ services:
     environment:
       ROOT_DOMAIN: ${ROOT_DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL}
+    # default: the internet and the real API (net:8080). demo: the demo API, which is on nothing else.
+    networks:
+      - default
+      - demo
     ports:
       - '80:80'     # required: Let's Encrypt HTTP-01 validation
       - '443:443'
@@ -346,7 +350,62 @@ services:
                        # No UI port here on purpose: GenieACS's own admin page has no auth of its
                        # own worth trusting on the open internet.
 
+  # ── The sales demo, kept apart from real tenants (backend/src/demo-mode.js) ──────────────────────────────────────────
+  # Its own Postgres and its own API, on the `demo` network only. That network is internal: nothing on it can reach the
+  # internet (so no SMS, M-Pesa or router call can ever leave the demo), and the real database, API and tunnels are not on it.
+  # Caddy (web) is on both networks and sends demo.<root> here, everything else to the real API.
+  # Needs two values in .env, each a long random string: DEMO_POSTGRES_PASSWORD and DEMO_APP_SECRET_KEY.
+  db-demo:
+    image: postgres:16-alpine
+    container_name: billing-db-demo
+    restart: unless-stopped
+    networks:
+      - demo
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: ${DEMO_POSTGRES_PASSWORD:?Set DEMO_POSTGRES_PASSWORD in .env (the demo database password)}
+      POSTGRES_DB: billing_demo
+    volumes:
+      - billing-demo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U demo -d billing_demo']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The same image as api, started with DEMO_ONLY=1: it answers for the demo subdomain only, rebuilds its own database from
+  # schema.sql on every start, reseeds the demo every 15 minutes and runs none of the real jobs. It gets none of the real
+  # secrets (payment keys, SMS, push, backups, tunnels): only its own database and its own encryption key.
+  api-demo:
+    build: ./backend
+    container_name: billing-api-demo
+    restart: unless-stopped
+    networks:
+      - demo
+    depends_on:
+      db-demo:
+        condition: service_healthy
+    environment:
+      DEMO_ONLY: '1'
+      DATABASE_URL: postgres://demo:${DEMO_POSTGRES_PASSWORD}@db-demo:5432/billing_demo
+      PORT: '8080'
+      BASE_URL: https://${ROOT_DOMAIN}
+      ROOT_DOMAIN: ${ROOT_DOMAIN}
+      APP_SECRET_KEY: ${DEMO_APP_SECRET_KEY:?Set DEMO_APP_SECRET_KEY in .env (the demo's own encryption key)}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:8080/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+networks:
+  demo:
+    internal: true
+
 volumes:
+  billing-demo-pgdata:  # the demo's database; rebuilt from schema.sql every time api-demo starts, so nothing in it matters
   billing-pgdata:
   db-backups:         # nightly pg_dump files, see scripts/restore-backup.sh
   ovpn-run:           # openvpn status file, shared read-only with the API

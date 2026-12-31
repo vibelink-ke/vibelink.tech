@@ -22,7 +22,7 @@ import { registerAgreements, registerAgreementPage } from './agreement.js';
 import { registerVisitorWallet, registerVisitorWalletPublic, walletSettings, topupRequest, markTopup, spend as walletSpend, textCode, accountAvailable } from './visitor-wallet.js';
 import { registerPhoneLogin } from './phone-login.js';
 import { fmtNairobi, fmtNairobiIso, nairobiMidnight, nairobiMonthStart } from './nairobi-time.js';
-import { DEMO_SUBDOMAIN } from './demo-tenant.js';
+import { DEMO_SUBDOMAIN, DEMO_ONLY } from './demo-mode.js';
 import { generateDueBills } from './bills.js';
 import { signupLicenceEnds, currentMonthKey, previousMonthKey, chargesFor, snapshotCharges, monthWindow, billingSummary, ownerTenantId, ACTIVATION_FEE, reinstateFee } from './charges.js';
 import { passwordProblem, generatePassword } from './passwordPolicy.js';
@@ -619,6 +619,7 @@ app.post('/api/auth/signup', loginLimiter, wrap(async (req, res) => {
 
   if (!company) return res.status(400).json({ error: 'Enter your ISP name.' });
   if (!sub) return res.status(400).json({ error: 'Choose a portal subdomain.' });
+  if (sub === DEMO_SUBDOMAIN) return res.status(409).json({ error: `${sub}.vibelink.tech is taken. Try another.` });
   if (!name) return res.status(400).json({ error: 'Enter your full name.' });
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email ?? '')))
     return res.status(400).json({ error: 'Enter a valid work email.' });
@@ -1059,6 +1060,8 @@ app.get('/internal/tls-check', wrap(async (req, res) => {
    * The root and www are ours by definition and need no tenant to prove it.
    */
   if (domain === root || domain === `www.${root}`) return res.status(200).end();
+  // The demo is served by the demo API from its own database, so it is not a tenant in this one; its address is still ours.
+  if (domain === `${DEMO_SUBDOMAIN}.${root}`) return res.status(200).end();
 
   const tenant = await tenantByHost(domain);
   return tenant ? res.status(200).end() : res.status(404).end();
@@ -16096,6 +16099,7 @@ app.post('/api/tenants', superAdminOnly, wrap(async (req, res) => {
   const { name, subdomain, flatMonthlyFee = null, supportPhone, hosting = 'platform' } = req.body;
   if (!['platform', 'self'].includes(hosting)) return res.status(400).json({ error: 'hosting must be platform or self' });
   if (!name || !subdomain) return res.status(400).json({ error: 'name and subdomain are required' });
+  if (String(subdomain).trim().toLowerCase() === DEMO_SUBDOMAIN) return res.status(400).json({ error: `"${DEMO_SUBDOMAIN}" is reserved for the sales demo, which has its own database.` });
   const flat = flatMonthlyFee === null || flatMonthlyFee === '' ? null : Number(flatMonthlyFee);
   if (flat !== null && !(flat >= 0)) return res.status(400).json({ error: 'The flat monthly fee must be zero or more.' });
   // A self-hosted tenant is billed a flat fee: there is no revenue on this platform to tier on.
@@ -17839,12 +17843,23 @@ process.on('unhandledRejection', (e) => console.error('unhandled rejection:', de
 // with no sync file, and no peer able to actually reach the live interface, for
 // however long it takes before that next event, purely by chance. Every api start
 // closes that gap immediately instead of leaving it to chance.
-import('./wireguard.js').then((wg) => wg.syncServer())
-  .then((r) => console.log('wireguard syncServer on startup:', r))
-  .catch((e) => console.error('wireguard syncServer on startup failed:', e.message));
+if (DEMO_ONLY) {
+  // The demo API (demo-mode.js): its own database, rebuilt and seeded before it takes a request. None of the real background jobs,
+  // tunnels or router access run here.
+  try {
+    await (await import('./demo-db.js')).startDemo();
+  } catch (e) {
+    console.error('demo API could not start:', e.message);
+    process.exit(1);
+  }
+} else {
+  import('./wireguard.js').then((wg) => wg.syncServer())
+    .then((r) => console.log('wireguard syncServer on startup:', r))
+    .catch((e) => console.error('wireguard syncServer on startup failed:', e.message));
 
-startJobs();
-import('./winbox-proxy.js').then((m) => m.startWinboxProxy()).catch((e) => console.error('winbox-proxy:', e.message));
+  startJobs();
+  import('./winbox-proxy.js').then((m) => m.startWinboxProxy()).catch((e) => console.error('winbox-proxy:', e.message));
+}
 // Caddy keeps idle upstream connections for 2 minutes; Node closed them after 5 seconds, so a POST (Configure, a push)
 // sometimes went down a connection Node had just closed and Caddy, which never retries a POST, answered a bare 502.
 // Node now keeps them longer than Caddy does. A push over a slow tunnel can also run past Node's 5-minute request cap.
