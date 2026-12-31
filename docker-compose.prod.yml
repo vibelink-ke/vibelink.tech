@@ -117,6 +117,11 @@ services:
       # succeeded" POST from crediting an account for free. Unset = the
       # webhook rejects everything rather than accepting unsigned requests.
       DARAJA_WEBHOOK_SECRET: ${DARAJA_WEBHOOK_SECRET}
+      # WhatsApp Connect button (Meta Embedded Signup). Optional: without them ISPs connect WhatsApp by hand.
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_WA_CONFIG_ID: ${META_WA_CONFIG_ID:-}
+      META_WA_VERIFY_TOKEN: ${META_WA_VERIFY_TOKEN:-}
       # Same role for KopoKopo's X-KopoKopo-Signature HMAC.
       KOPOKOPO_WEBHOOK_SECRET: ${KOPOKOPO_WEBHOOK_SECRET}
       # Same role again for Equity/Co-op/KCB's bank STK callbacks — none of

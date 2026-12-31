@@ -30,6 +30,8 @@ import { router as daraja } from './payments/daraja.js';
 import { router as kopokopo } from './payments/kopokopo.js';
 import { router as bank } from './payments/bankstk.js';
 import { gatewaysFor, HOTSPOT_METHOD_GATEWAY, AFRICA_GATEWAY_NAMES } from './payments/africa.js';
+import * as waCloud from './whatsapp.js';
+import { router as whatsappWebhook } from './whatsapp.js';
 import { tenantCountry } from './phone.js';
 import { router as africa, AFRICA_PROVIDERS, REQUIRED as AFRICA_REQUIRED, findGateway as findAfricaGateway, africaStk, webhookUrl as africaWebhookUrl, testCredentials as testAfricaCredentials } from './payments/africa.js';
 import { router as manual } from './payments/manual.js';
@@ -325,6 +327,7 @@ app.use('/webhooks/kopokopo', kopokopo);
 app.use('/webhooks/bank', bank);
 app.use('/webhooks/africa', africa);
 app.use('/webhooks/forwarder', manual);
+app.use('/webhooks/whatsapp', whatsappWebhook);
 
 /**
  * Turn a thrown error into something a human can act on.
@@ -6591,7 +6594,7 @@ app.post('/api/live-chats/:id/accept', async (req, res) => {
 
 app.get('/api/live-chats/:id/messages', wrap(async (req, res) => {
   const { rows: [chat] } = await pool.query(
-    'select id, display_name, visitor_ref, status, started_at from live_chats where id=$1 and tenant_id=$2',
+    'select id, display_name, visitor_ref, status, started_at, channel from live_chats where id=$1 and tenant_id=$2',
     [req.params.id, req.tenant.id]);
   if (!chat) return res.status(404).json({ error: 'No such conversation' });
 
@@ -6616,6 +6619,36 @@ app.post('/api/live-chats/:id/messages', wrap(async (req, res) => {
   await pool.query(
     "insert into chat_messages (tenant_id, chat_id, sender, body) values ($1,$2,'staff',$3)",
     [req.tenant.id, chat.id, body]);
+  // A WhatsApp conversation: the reply goes to the customer's WhatsApp.
+  await waCloud.relayChatMessage(chat.id, body).catch((e) => console.error('whatsapp relay:', e.message));
+  res.json({ ok: true });
+}));
+
+// ── WhatsApp (Meta Cloud API): the ISP's own number ──
+app.get('/api/whatsapp/cloud', requirePermission('whatsapp.manage'), wrap(async (req, res) => {
+  const s = await waCloud.status(req.tenant.id);
+  // A template waiting for Meta is checked again each time the page opens.
+  if (s.connected && s.templateStatus !== 'APPROVED') s.templateStatus = await waCloud.refreshTemplate(req.tenant.id).catch(() => s.templateStatus);
+  res.json(s);
+}));
+app.post('/api/whatsapp/cloud/embedded', requirePermission('whatsapp.manage'), wrap(async (req, res) => {
+  res.json(await waCloud.connectEmbedded(req.tenant.id, req.body ?? {}));
+}));
+app.post('/api/whatsapp/cloud/manual', requirePermission('whatsapp.manage'), wrap(async (req, res) => {
+  res.json(await waCloud.connectManual(req.tenant.id, req.body ?? {}));
+}));
+app.post('/api/whatsapp/cloud/template', requirePermission('whatsapp.manage'), wrap(async (req, res) => {
+  res.json({ templateStatus: await waCloud.createTemplate(req.tenant.id) });
+}));
+app.post('/api/whatsapp/cloud/test', requirePermission('whatsapp.manage'), wrap(async (req, res) => {
+  res.json({ ok: true, id: await waCloud.sendTest(req.tenant.id, req.body?.phone) });
+}));
+app.put('/api/whatsapp/cloud', requirePermission('whatsapp.manage'), wrap(async (req, res) => {
+  await waCloud.setEnabled(req.tenant.id, req.body?.enabled !== false);
+  res.json(await waCloud.status(req.tenant.id));
+}));
+app.delete('/api/whatsapp/cloud', requirePermission('whatsapp.manage'), wrap(async (req, res) => {
+  await waCloud.disconnect(req.tenant.id);
   res.json({ ok: true });
 }));
 

@@ -55,6 +55,8 @@ const isGone = (status, expires) => status === 'expired' || (expires && new Date
 async function say(chat, ...lines) {
   for (const body of lines.filter(Boolean)) {
     await pool.query("insert into chat_messages (tenant_id, chat_id, sender, body) values ($1,$2,'bot',$3)", [chat.tenant_id, chat.id, body]);
+    // A WhatsApp conversation gets the answer on WhatsApp too.
+    await (await import('./whatsapp.js')).relayChatMessage(chat.id, body).catch((e) => console.error('whatsapp relay:', e.message));
   }
 }
 

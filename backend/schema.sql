@@ -4236,3 +4236,33 @@ create table if not exists holiday_greetings_log (
 alter table hotspot_settings drop constraint if exists payment_method_valid;
 alter table hotspot_settings add constraint payment_method_valid
   check (payment_method in ('kopokopo','paybill','bankstk','till','piggyback','flutterwave','paystack','azampay','yopayments','chapa','paychangu','mtnmomo','airtel','mpesatz','pesapal'));
+
+-- WhatsApp through Meta's Cloud API (backend/src/whatsapp.js): one connected number per ISP. The token and app secret
+-- are encrypted with APP_SECRET_KEY. wa_contacts holds when each customer last wrote (Meta's 24-hour window);
+-- wa_seen drops a message Meta delivers twice.
+create table if not exists whatsapp_cloud (
+  tenant_id       uuid primary key references tenants on delete cascade,
+  phone_number_id text not null unique,
+  waba_id         text not null,
+  access_token    text not null,
+  app_secret      text,
+  display_phone   text,
+  verified_name   text,
+  verify_token    text not null,
+  connected_via   text not null default 'manual',
+  template_status text,
+  enabled         boolean not null default true,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+create table if not exists wa_contacts (
+  tenant_id       uuid not null references tenants on delete cascade,
+  phone           text not null,
+  name            text,
+  last_inbound_at timestamptz not null default now(),
+  primary key (tenant_id, phone)
+);
+create table if not exists wa_seen (
+  id text primary key,
+  at timestamptz not null default now()
+);

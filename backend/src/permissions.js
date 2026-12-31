@@ -189,6 +189,8 @@ export const DEFAULT_PERMISSIONS = {
 
   'settings.view':   { owner: true, cashier: true,  technician: false, support: false, sales: false },
   'settings.edit':   all(),
+  // Connecting a WhatsApp number speaks for the business to every customer: owner-level by default.
+  'whatsapp.manage': all(),
 
   // A technician is the one actually carrying/installing the gadget, so
   // create/edit is theirs by default; deleting a record (as opposed to
@@ -353,6 +355,7 @@ export const PERMISSION_META = [
   { key: 'issues.view', page: 'Issues',    action: 'View failed and unmatched things' },
   { key: 'settings.view', page: 'Settings', action: 'View' },
   { key: 'settings.edit', page: 'Settings', action: 'Edit' },
+  { key: 'whatsapp.manage', page: 'WhatsApp', action: 'Connect, test or disconnect the WhatsApp number' },
   { key: 'inventory.view',   page: 'Inventory', action: 'View' },
   { key: 'inventory.create', page: 'Inventory', action: 'Create' },
   { key: 'inventory.edit',   page: 'Inventory', action: 'Edit' },

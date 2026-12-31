@@ -13,6 +13,7 @@ import Gateways from './settings/Gateways';
 import AccountFormat from './settings/AccountFormat';
 import MpesaValidation from './settings/MpesaValidation';
 import Templates from './settings/Templates';
+import WhatsAppCloud from './settings/WhatsAppCloud';
 import { Badge, Button, Card, Field, Input, Modal, Screen, Select, Tabs } from '../ui/primitives';
 import ApiKeys from './settings/ApiKeys';
 import Security from './settings/Security';
@@ -1009,10 +1010,12 @@ export default function Settings() {
         </div>
       </Modal>
 
+      {tab === 'whatsapp' && <WhatsAppCloud />}
+
       {tab === 'whatsapp' && (
         <Card
-          title="WhatsApp (via Twilio)"
-          subtitle="Sends alongside SMS, not instead of it — every message goes out on both when both are set up"
+          title="WhatsApp via Twilio (alternative)"
+          subtitle="Only if you would rather use a Twilio account. When your own number is connected above, it is used instead of this."
           actions={
             <Badge tone={waConfig && !waConfig.missing?.length ? 'active' : 'unused'}>
               {waConfig && !waConfig.missing?.length ? 'Connected' : 'Not set'}

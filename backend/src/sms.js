@@ -567,8 +567,16 @@ export async function sendViaPlatformGateway(to, body, source = 'local') {
   }
 }
 
-/** Its own row (provider='twilio_whatsapp'), read directly rather than through the failover list above. */
+/**
+ * WhatsApp: the ISP's own number on Meta's Cloud API when connected (whatsapp.js), otherwise Twilio's
+ * (provider='twilio_whatsapp'), read directly rather than through the failover list above.
+ */
 async function sendWhatsApp(tenantId, to, template, vars) {
+  try {
+    const { rows: [t] } = await pool.query('select sms_templates from tenants where id=$1', [tenantId]);
+    const text = withPortalLogin(render(t?.sms_templates?.[template] ?? DEFAULTS[template], vars), vars);
+    if (await (await import('./whatsapp.js')).sendNotice(tenantId, to, text)) return;
+  } catch (e) { console.error('whatsapp cloud:', e.message); }
   const { rows: [g] } = await pool.query(
     "select credentials from tenant_sms_config where tenant_id=$1 and provider='twilio_whatsapp' and enabled",
     [tenantId]);
