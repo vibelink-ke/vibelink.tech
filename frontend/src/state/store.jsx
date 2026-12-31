@@ -60,9 +60,30 @@ const COLLECTIONS = {
 
 const EMPTY = Object.fromEntries(Object.keys(COLLECTIONS).map((k) => [k, []]));
 
+// What the dashboard and the sidebar counts read: asked for first, and the dashboard shows as soon as they are in.
+const FIRST = new Set(['clients', 'tickets', 'mpesaTx', 'vouchers', 'routers', 'liveQueue', 'leads', 'plans', 'hsPlans']);
+// What changes minute to minute: the 30-second refresh asks only for these; everything else every 5 minutes.
+const LIVE = new Set(['clients', 'tickets', 'mpesaTx', 'vouchers', 'routers', 'liveQueue', 'leads', 'invoices', 'accessCodes', 'outages']);
+
+/** Promise.allSettled, but at most `limit` running at once: a small server answers a few requests quickly rather than 35 slowly. */
+async function settleLimited(fns, limit) {
+  const out = new Array(fns.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < fns.length) {
+      const i = next++;
+      try { out[i] = { status: 'fulfilled', value: await fns[i]() }; } catch (e) { out[i] = { status: 'rejected', reason: e }; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, fns.length) }, worker));
+  return out;
+}
+
 export function StoreProvider({ children }) {
   const navigate = useNavigate();
   const [data, setData] = useState(EMPTY);
+  const dataRef = useRef(EMPTY);
+  useEffect(() => { dataRef.current = data; }, [data]);
   const [unmatched, setUnmatched] = useState([]);
   const [hotspotSettings, setHotspotSettings] = useState({});
   const [smsGateways, setSmsGateways] = useState({ available: [], configured: [] });
@@ -233,7 +254,7 @@ export function StoreProvider({ children }) {
    * it every screen would drop to its skeleton on a timer, which looks like the
    * app breaking rather than keeping itself current.
    */
-  const reload = useCallback(async ({ quiet = false } = {}) => {
+  const reload = useCallback(async ({ quiet = false, live = false } = {}) => {
     // Locked out: every one of these would be refused, so do not ask.
     if (session?.licenceExpired) { setLoading(false); return; }
     // A technician uses the field app, which fetches its own (money-free) data; the office collections
@@ -250,9 +271,21 @@ export function StoreProvider({ children }) {
     // owner's own included, is an ordinary ISP portal.
     const isPlatformOwner = isPlatformHost() && !!session?.superAdmin && session?.role === 'owner';
     const entries = Object.entries(COLLECTIONS).filter(([key]) => key !== 'tenants' || isPlatformOwner);
-    // Both batches at once. The second used to start only after every collection in the first had
-    // answered, so the slowest list held up even the settings and the SMS balance behind it.
-    const settledP = Promise.allSettled(entries.map(([, fn]) => fn()));
+    // The 30-second refresh (live) asks only for what changes minute to minute. The dashboard's own lists go first,
+    // at most 6 requests at a time, and the dashboard shows as soon as they are in; the rest fill in behind them.
+    const wanted = live ? entries.filter(([key]) => LIVE.has(key)) : entries;
+    const first = wanted.filter(([key]) => FIRST.has(key));
+    const rest = wanted.filter(([key]) => !FIRST.has(key));
+    const ordered = [...first, ...rest];
+    const firstSettled = await settleLimited(first.map(([, fn]) => fn), 6);
+    if (!quiet) {
+      const partial = { ...dataRef.current };
+      firstSettled.forEach((r, i) => { if (r.status === 'fulfilled') partial[first[i][0]] = Array.isArray(r.value) ? r.value : []; });
+      dataRef.current = partial;
+      setData(partial);
+      setLoading(false);
+    }
+    const settledP = settleLimited(rest.map(([, fn]) => fn), 4).then((r) => [...firstSettled, ...r]);
     const extrasP = Promise.allSettled([
       api.unmatchedPayments(),
       api.hotspotSettings(),
@@ -268,10 +301,10 @@ export function StoreProvider({ children }) {
     // undefined — every screen already reads its slice as `store.x ?? []`,
     // but there is no reason to make that guard load-bearing for a key that
     // was never actually fetched.
-    const next = { ...EMPTY };
+    const next = live ? { ...dataRef.current } : { ...EMPTY };
     const errs = {};
     settled.forEach((r, i) => {
-      const key = entries[i][0];
+      const key = ordered[i][0];
       if (r.status === 'fulfilled') next[key] = Array.isArray(r.value) ? r.value : [];
       else {
         next[key] = [];
@@ -283,6 +316,7 @@ export function StoreProvider({ children }) {
     const val = (i, fallback) => (extras[i].status === 'fulfilled' ? extras[i].value ?? fallback : fallback);
 
     notifyNewCustomerActivity(next.tickets, next.liveQueue);
+    dataRef.current = next;
     setData(next);
     setUnmatched(val(0, []));
     setHotspotSettings(val(1, {}));
@@ -294,7 +328,12 @@ export function StoreProvider({ children }) {
     setSettings(loadedSettings);
     const updatesVal = val(6, { updates: [], unread: 0 });
     setUpdates({ items: updatesVal.updates ?? [], unread: updatesVal.unread ?? 0 });
-    setErrors(errs);
+    setErrors((prev) => {
+      if (!live) return errs;
+      const merged = { ...prev };
+      for (const [key] of ordered) delete merged[key];
+      return { ...merged, ...errs };
+    });
     setLoading(false);
     saveSnapshot(session, { data: next, unmatched: val(0, []), settings: loadedSettings });
   }, [session, notifyNewCustomerActivity]);
@@ -325,9 +364,11 @@ export function StoreProvider({ children }) {
    */
   useEffect(() => {
     if (!session || session.licenceExpired) return undefined;
+    let ticks = 0;
     const tick = () => {
       if (document.visibilityState === 'visible') {
-        reload({ quiet: true });
+        // Every 30 s the live lists; every 10th time (5 minutes) everything.
+        reload({ quiet: true, live: ticks++ % 10 !== 0 });
         // "Is anyone online" for /chat/start's auto-reply decision is only
         // as good as this — without it, staff.last_seen only ever moved at
         // login, so someone who signed in eight hours ago and stepped away

@@ -1,7 +1,8 @@
 import pg from 'pg';
 import { servesSubdomain } from './demo-mode.js';
-// 30: a dashboard load asks for ~35 lists at once while the scheduler runs, and 20 left quick requests queuing.
-export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 30 });
+// Each connection is a Postgres process with its own memory, so a small server keeps it at 20 (DB_POOL_MAX to change).
+// The app spreads its requests instead (the store asks for at most 6 lists at a time).
+export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: Number(process.env.DB_POOL_MAX) || 20 });
 
 /** Run fn inside a transaction scoped to one tenant (RLS applies). */
 export async function withTenant(tenantId, fn) {

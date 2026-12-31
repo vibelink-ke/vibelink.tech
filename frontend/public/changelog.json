@@ -621,7 +621,8 @@
       "Talk to support: a WhatsApp us button and End chat at the top of the chat, and an assistant that answers common questions (routers, payments, SMS, licence, hotspot, staff) in English or Swahili when the support team is offline.",
       "Hotspot login page: Talk to support is now a round chat button in the corner, with a WhatsApp us button, End chat, and the assistant answering when nobody on your team is online.",
       "Customer portal: Talk to support is now the same round chat button in the corner, with WhatsApp us, End chat, and the assistant when nobody is online.",
-      "The Vibelink website now has the round chat button too: visitors can chat with us, WhatsApp us, and get answers from the assistant about pricing, getting started, the demo, routers, payments and countries when we are offline."
+      "The Vibelink website now has the round chat button too: visitors can chat with us, WhatsApp us, and get answers from the assistant about pricing, getting started, the demo, routers, payments and countries when we are offline.",
+      "Faster dashboard: figures appear as soon as their own data is in, and the app asks the server for less every 30 seconds, so it stays quick on a busy or small server."
     ]
   }
 ]
