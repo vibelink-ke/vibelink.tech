@@ -29,6 +29,30 @@ import { COUNTRIES, normaliseMsisdn, tenantCountry } from '../phone.js';
  */
 export const AFRICA_PROVIDERS = ['flutterwave', 'paystack', 'azampay', 'yopayments', 'chapa', 'paychangu', 'mtnmomo', 'airtel', 'mpesatz', 'pesapal'];
 
+/**
+ * The gateways an ISP in each country may add, best first. An ISP only sees and saves its own country's; the platform
+ * owner's platform gateways are not limited. Kept in step with COUNTRY_GATEWAYS on the Payment gateways page.
+ */
+export const COUNTRY_GATEWAYS = {
+  KE: ['daraja', 'piggyback_till', 'kopokopo', 'airtel', 'pesapal', 'flutterwave', 'paystack', 'bankstk', 'manual_till'],
+  UG: ['mtnmomo', 'airtel', 'yopayments', 'pesapal', 'flutterwave'],
+  TZ: ['mpesatz', 'airtel', 'azampay', 'pesapal', 'flutterwave'],
+  RW: ['mtnmomo', 'airtel', 'pesapal', 'flutterwave'],
+  GH: ['mtnmomo', 'paystack', 'flutterwave'],
+  NG: ['paystack', 'flutterwave'],
+  ZM: ['mtnmomo', 'airtel', 'pesapal', 'flutterwave'],
+  ZA: ['paystack', 'flutterwave'],
+  MW: ['paychangu', 'airtel', 'pesapal'],
+  ET: ['chapa'],
+  CM: ['mtnmomo', 'flutterwave'],
+  CI: ['mtnmomo', 'flutterwave'],
+  SN: ['flutterwave'],
+};
+export const gatewaysFor = (country) => COUNTRY_GATEWAYS[String(country || 'KE').toUpperCase()] ?? ['flutterwave', 'paystack'];
+/** hotspot_settings.payment_method → the gateway it uses. */
+export const HOTSPOT_METHOD_GATEWAY = { paybill: 'daraja', till: 'manual_till', piggyback: 'piggyback_till', kopokopo: 'kopokopo', bankstk: 'bankstk' };
+export const AFRICA_GATEWAY_NAMES = { mtnmomo: 'MTN MoMo', airtel: 'Airtel Money', mpesatz: 'Vodacom M-Pesa', pesapal: 'Pesapal', flutterwave: 'Flutterwave', paystack: 'Paystack', azampay: 'AzamPay', yopayments: 'Yo! Payments', chapa: 'Chapa', paychangu: 'PayChangu', daraja: 'M-Pesa Paybill (Daraja)', piggyback_till: 'Till / Bank', kopokopo: 'KopoKopo', bankstk: 'Bank STK push', manual_till: 'Till without API' };
+
 /** Credentials each provider needs, for the "test" button and for validation. */
 export const REQUIRED = {
   flutterwave: ['secret_key'],

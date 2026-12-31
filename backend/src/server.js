@@ -29,6 +29,8 @@ import { passwordProblem, generatePassword } from './passwordPolicy.js';
 import { router as daraja } from './payments/daraja.js';
 import { router as kopokopo } from './payments/kopokopo.js';
 import { router as bank } from './payments/bankstk.js';
+import { gatewaysFor, HOTSPOT_METHOD_GATEWAY, AFRICA_GATEWAY_NAMES } from './payments/africa.js';
+import { tenantCountry } from './phone.js';
 import { router as africa, AFRICA_PROVIDERS, REQUIRED as AFRICA_REQUIRED, findGateway as findAfricaGateway, africaStk, webhookUrl as africaWebhookUrl, testCredentials as testAfricaCredentials } from './payments/africa.js';
 import { router as manual } from './payments/manual.js';
 import * as kk from './payments/kopokopo.js';
@@ -4439,6 +4441,16 @@ async function repushHotspotConfigToAllRouters(tenantId) {
 
 app.put('/api/hotspot/settings', requirePermission('hotspot.edit'), async (req, res) => {
   const f = req.body;
+  // A new payment method must be one offered in this ISP's country (one already saved is left alone).
+  if (f.payment_method) {
+    try {
+      const { rows: [cur] } = await pool.query('select payment_method from hotspot_settings where tenant_id=$1', [req.tenant.id]);
+      const country = await tenantCountry(req.tenant.id);
+      const gw = HOTSPOT_METHOD_GATEWAY[f.payment_method] ?? f.payment_method;
+      if (f.payment_method !== cur?.payment_method && !gatewaysFor(country).includes(gw))
+        return res.status(400).json({ error: `${AFRICA_GATEWAY_NAMES[gw] ?? gw} is not offered in ${COUNTRIES[country]?.name ?? country}.` });
+    } catch (e) { return res.status(500).json({ error: e.message }); }
+  }
   const warnings = Array.isArray(f.walled_garden) ? walledGardenWarnings(f.walled_garden) : [];
   // The only host a guest's browser ever needs pre-auth is this tenant's own
   // portal — the login page, its status polling, and the STK-push prompt it
@@ -17222,6 +17234,14 @@ app.post('/api/payment-gateways', requirePermission('payment_gateways.edit'), wr
   if (!provider || !shortcode) return res.status(400).json({ error: 'Channel and shortcode are required' });
   if (provider === 'kopokopo' && enabledPppoe)
     return res.status(400).json({ error: 'KopoKopo is hotspot-only' });
+  // An ISP adds only the gateways of its own country, and a gateway outside Kenya always takes that country.
+  let code = shortcode;
+  if (!platform) {
+    const country = await tenantCountry(req.tenant.id);
+    if (!gatewaysFor(country).includes(provider))
+      return res.status(400).json({ error: `${AFRICA_GATEWAY_NAMES[provider] ?? provider} is not offered in ${COUNTRIES[country]?.name ?? country}.` });
+    if (AFRICA_PROVIDERS.includes(provider)) code = country;
+  }
 
   const { rows: [existing] } = await pool.query(
     "select 1 from tenant_payment_config where tenant_id=$1 and provider=$2 and scope = 'tenant' limit 1", [req.tenant.id, provider]);
@@ -17237,7 +17257,7 @@ app.post('/api/payment-gateways', requirePermission('payment_gateways.edit'), wr
       `insert into tenant_payment_config (tenant_id, provider, label, shortcode, credentials,
          enabled_pppoe, enabled_hotspot, is_default, scope)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-      [req.tenant.id, provider, label ?? null, shortcode, credentials, enabledPppoe, enabledHotspot, makeDefault, platform ? 'platform' : 'tenant']);
+      [req.tenant.id, provider, label ?? null, code, credentials, enabledPppoe, enabledHotspot, makeDefault, platform ? 'platform' : 'tenant']);
     await c.query('commit');
     res.json({ id: g.id, ok: true });
   } catch (e) {
@@ -17329,6 +17349,12 @@ app.put('/api/payment-gateways/:id', requirePermission('payment_gateways.edit'),
     if (existing?.provider === 'kopokopo')
       return res.status(400).json({ error: 'KopoKopo is hotspot-only' });
   }
+  // An ISP's gateway outside Kenya stays on the ISP's own country.
+  let code = shortcode ?? null;
+  if (code != null) {
+    const { rows: [cur] } = await pool.query('select provider, scope from tenant_payment_config where tenant_id=$1 and id=$2', [req.tenant.id, req.params.id]);
+    if (cur?.scope === 'tenant' && AFRICA_PROVIDERS.includes(cur.provider)) code = await tenantCountry(req.tenant.id);
+  }
 
   const { rows: [g] } = await pool.query(
     `update tenant_payment_config set
@@ -17339,7 +17365,7 @@ app.put('/api/payment-gateways/:id', requirePermission('payment_gateways.edit'),
        enabled_pppoe = coalesce($6, enabled_pppoe),
        enabled_hotspot = coalesce($7, enabled_hotspot)
      where tenant_id=$1 and id=$2 returning id, provider`,
-    [req.tenant.id, req.params.id, label ?? null, shortcode ?? null,
+    [req.tenant.id, req.params.id, label ?? null, code,
      credentials ? JSON.stringify(credentials) : null,
      typeof enabledPppoe === 'boolean' ? enabledPppoe : null,
      typeof enabledHotspot === 'boolean' ? enabledHotspot : null]);

@@ -28,6 +28,23 @@ const METHOD_ORDER = ['daraja', 'piggyback_till', 'kopokopo', 'mtnmomo', 'airtel
  * tenant's Payment gateways page for their own country, with a button to set up the recommended one.
  */
 const ONE_COUNTRY = { chapa: 'ET', paychangu: 'MW', mpesatz: 'TZ' };
+/** Every gateway an ISP in each country may add (the server enforces the same list, payments/africa.js COUNTRY_GATEWAYS). */
+const COUNTRY_GATEWAYS = {
+  KE: ['daraja', 'piggyback_till', 'kopokopo', 'airtel', 'pesapal', 'flutterwave', 'paystack', 'bankstk', 'manual_till'],
+  UG: ['mtnmomo', 'airtel', 'yopayments', 'pesapal', 'flutterwave'],
+  TZ: ['mpesatz', 'airtel', 'azampay', 'pesapal', 'flutterwave'],
+  RW: ['mtnmomo', 'airtel', 'pesapal', 'flutterwave'],
+  GH: ['mtnmomo', 'paystack', 'flutterwave'],
+  NG: ['paystack', 'flutterwave'],
+  ZM: ['mtnmomo', 'airtel', 'pesapal', 'flutterwave'],
+  ZA: ['paystack', 'flutterwave'],
+  MW: ['paychangu', 'airtel', 'pesapal'],
+  ET: ['chapa'],
+  CM: ['mtnmomo', 'flutterwave'],
+  CI: ['mtnmomo', 'flutterwave'],
+  SN: ['flutterwave'],
+};
+export const gatewaysFor = (country) => COUNTRY_GATEWAYS[country] ?? ['flutterwave', 'paystack'];
 const LOCAL_METHODS = {
   KE: { methods: 'M-Pesa, Airtel Money, bank', gateways: ['daraja', 'piggyback_till', 'kopokopo', 'airtel', 'pesapal'] },
   UG: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['mtnmomo', 'airtel', 'yopayments', 'pesapal', 'flutterwave'] },
@@ -40,6 +57,7 @@ const LOCAL_METHODS = {
   MW: { methods: 'Airtel Money, TNM Mpamba, cards', gateways: ['paychangu', 'airtel', 'pesapal'] },
   ET: { methods: 'telebirr, CBE Birr, M-Pesa Ethiopia, bank transfer, cards', gateways: ['chapa'] },
   CM: { methods: 'MTN Mobile Money, Orange Money', gateways: ['mtnmomo', 'flutterwave'] },
+  CI: { methods: 'MTN Mobile Money, Orange Money, Moov Money, Wave', gateways: ['mtnmomo', 'flutterwave'] },
   SN: { methods: 'Orange Money and other mobile money', gateways: ['flutterwave'] },
 };
 
@@ -359,7 +377,7 @@ export default function Gateways({ platform = false }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const openNew = (provider) => setForm(blankFor(provider));
+  const openNew = (provider) => setForm({ ...blankFor(provider), ...(!platform && AFRICA.includes(provider) ? { shortcode: myCountry } : {}) });
   const openEdit = (g) => {
     setForm({
       id: g.id,
@@ -758,7 +776,7 @@ export default function Gateways({ platform = false }) {
                   <Select
                     value={provider}
                     onChange={(e) => setMethod(e.target.value)}
-                    options={METHOD_ORDER.map((p) => ({
+                    options={METHOD_ORDER.filter((p) => gatewaysFor(myCountry).includes(p) || gateways.some((g) => g.provider === p)).map((p) => ({
                       value: p,
                       label: `${CHANNELS[p].name}${gateways.some((g) => g.provider === p) ? ' ✓' : ''}`,
                     }))}
@@ -919,7 +937,7 @@ export default function Gateways({ platform = false }) {
                   options={[
                     { value: "", label: "Choose a country…" },
                     ...(platform && !ONE_COUNTRY[form.provider] ? [{ value: "ALL", label: "All countries (any without a gateway of its own)" }] : []),
-                    ...countries.filter((c) => !ONE_COUNTRY[form.provider] || ONE_COUNTRY[form.provider] === c.code).map((c) => ({ value: c.code, label: `${c.name} (${c.code}, ${c.currency})` })),
+                    ...countries.filter((c) => (platform ? !ONE_COUNTRY[form.provider] || ONE_COUNTRY[form.provider] === c.code : c.code === myCountry)).map((c) => ({ value: c.code, label: `${c.name} (${c.code}, ${c.currency})` })),
                     // A code saved before this list existed, or one the list does not know, stays selectable.
                     ...(form.shortcode && form.shortcode.toUpperCase() !== "ALL" && !countries.some((c) => c.code === form.shortcode.toUpperCase())
                       ? [{ value: form.shortcode.toUpperCase(), label: form.shortcode.toUpperCase() }] : []),

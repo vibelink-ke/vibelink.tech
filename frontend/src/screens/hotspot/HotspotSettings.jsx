@@ -4,6 +4,10 @@ import { color, font, radius } from '../../theme/tokens';
 import { useStore } from '../../state/store';
 import { api } from '../../api/client';
 import { Button, Card, Field, Input, Screen, Select, Toggle } from '../../ui/primitives';
+import { gatewaysFor } from '../settings/Gateways';
+
+/** The gateway behind each hotspot payment method (the rest are named after their gateway). */
+const METHOD_GATEWAY = { paybill: 'daraja', till: 'manual_till', piggyback: 'piggyback_till' };
 
 /** Option sets come straight from the CHECK constraints in backend/schema.sql. */
 const PAYMENT_METHODS = [
@@ -60,6 +64,7 @@ const DEFAULTS = {
 
 export default function HotspotSettings() {
   const store = useStore();
+  const myCountry = String(store.settings?.org?.country ?? store.session?.country ?? 'KE').toUpperCase();
   const [f, setF] = useState({ ...DEFAULTS, ...(store.hotspotSettings ?? {}) });
   const [busy, setBusy] = useState(false);
 
@@ -163,7 +168,7 @@ export default function HotspotSettings() {
         <Card title="Preferences" subtitle="Mirrors hotspot_settings in the database">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Field label="Payment channel">
-              <Select value={f.payment_method} onChange={set('payment_method')} options={PAYMENT_METHODS} />
+              <Select value={f.payment_method} onChange={set('payment_method')} options={PAYMENT_METHODS.filter((m) => m.value === f.payment_method || gatewaysFor(myCountry).includes(METHOD_GATEWAY[m.value] ?? m.value))} />
             </Field>
             <Field label="Voucher expiry">
               <Select value={f.voucher_expiry} onChange={set('voucher_expiry')} options={EXPIRY} />
