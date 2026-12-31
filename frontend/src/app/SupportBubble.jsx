@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
@@ -261,7 +262,9 @@ export default function SupportBubble() {
   const allowed = owner || !!store.session?.perms?.['platform_support.chat'];
   if (!store.session || !allowed) return null;
 
-  return (
+  // Rendered straight into <body>: the page container carries a transform (page animations, glass theme), and inside
+  // one, position: fixed sticks to the container instead of the screen, so the button only showed after scrolling.
+  return createPortal(
     <>
       {open && (
         <div
@@ -308,6 +311,7 @@ export default function SupportBubble() {
         )}
       </button>
       <style>{'@keyframes vl-support-pop{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}'}</style>
-    </>
+    </>,
+    document.body,
   );
 }
