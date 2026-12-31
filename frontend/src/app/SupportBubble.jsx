@@ -22,6 +22,14 @@ function BubbleIcon() {
   );
 }
 
+function WhatsAppIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="#fff">
+      <path d="M12 2.2A9.8 9.8 0 0 0 3.6 17l-1.3 4.8 4.9-1.3A9.8 9.8 0 1 0 12 2.2zm0 17.9c-1.5 0-3-.4-4.2-1.2l-.3-.2-2.9.8.8-2.8-.2-.3A8.1 8.1 0 1 1 12 20.1zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4.1-.2 0-.3 0-.5l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z" />
+    </svg>
+  );
+}
+
 const when = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 function Thread({ messages, mineSender, emptyText }) {
@@ -87,12 +95,14 @@ function IspPanel({ open, onUnread }) {
   const store = useStore();
   const [messages, setMessages] = useState([]);
   const [available, setAvailable] = useState(null);
+  const [whatsapp, setWhatsapp] = useState(null);
   const last = useRef(0);
 
   const poll = useCallback(async () => {
     try {
       const r = await api.platformSupport(last.current);
       setAvailable(r.available);
+      setWhatsapp(r.whatsapp ?? null);
       if (!r.chatId) { last.current = 0; setMessages([]); return; }
       if (r.messages.length) {
         last.current = r.messages[r.messages.length - 1].id;
@@ -119,8 +129,17 @@ function IspPanel({ open, onUnread }) {
   if (available === false) {
     return <div style={{ padding: 20, fontSize: 13, color: color.muted }}>Support chat is not available right now.</div>;
   }
+  const waText = `Hello, this is ${store.session?.name ?? ''} from ${store.session?.company ?? 'our ISP'}. I need help with: `;
   return (
     <>
+      {whatsapp && (
+        <a
+          href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener noreferrer"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, margin: '10px 12px 0', padding: '9px 12px', borderRadius: 10, background: '#25d366', color: '#fff', fontWeight: 600, fontSize: 13.5, textDecoration: 'none' }}
+        >
+          <WhatsAppIcon /> Chat with us on WhatsApp
+        </a>
+      )}
       <Thread
         messages={messages}
         mineSender="visitor"

@@ -6641,11 +6641,15 @@ app.get('/api/platform-support', requirePermission('platform_support.chat'), wra
   const owner = await ispSupportTarget(req);
   if (!owner) return res.json({ available: false });
   const chat = await openIspChat(owner, req.tenant.id);
+  // The platform's own Support WhatsApp (Settings → Organisation on the owner's account), for the WhatsApp button.
+  const { rows: [o] } = await pool.query('select support_phone from tenants where id=$1', [owner]);
+  const { normaliseMsisdn, tenantCountry } = await import('./phone.js');
+  const whatsapp = o?.support_phone ? (normaliseMsisdn(o.support_phone, await tenantCountry(owner)) ?? String(o.support_phone).replace(/[^0-9]/g, '')) || null : null;
   const { rows: messages } = chat ? await pool.query(
     `select m.id, m.sender, m.body, m.created_at, s.name as author
        from chat_messages m left join staff s on s.id = m.staff_id
       where m.chat_id=$1 and m.id > $2 order by m.id limit 300`, [chat.id, Number(req.query.since) || 0]) : { rows: [] };
-  res.json({ available: true, chatId: chat?.id ?? null, messages });
+  res.json({ available: true, chatId: chat?.id ?? null, messages, whatsapp });
 }));
 
 app.post('/api/platform-support/messages', requirePermission('platform_support.chat'), wrap(async (req, res) => {
