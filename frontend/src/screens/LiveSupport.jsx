@@ -4,7 +4,7 @@ import { color, font, radius } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
 import { useMediaQuery } from '../app/useMediaQuery';
-import { Button, Card, Empty, Grid, Input, Screen, Stat } from '../ui/primitives';
+import { Button, Card, Empty, Grid, Input, Screen, Stat, Textarea } from '../ui/primitives';
 
 const CANNED = [
   'Thanks for reaching out — checking your line now.',
@@ -12,6 +12,52 @@ const CANNED = [
   'Your account has expired. Pay via the paybill to reconnect.',
   'Please restart the router and tell me if the light turns green.',
 ];
+
+/*
+ * What to say back. Each entry is a kind of message customers send, matched on the client's last message, with a reply that is ready to send
+ * (and to edit first). A message in Swahili gets the Swahili reply first. The same answers the assistant gives, in a person's voice.
+ */
+const SW = /\b(nime\w+|sijui|siwezi|sina|haifanyi|imeenda|wapi|gani|nisaidie|tafadhali|naomba|lipia|pesa|bado|nyumba|kuunganisha|msaada|nataka)\b/i;
+const SUGGEST = [
+  { re: /\b(another|extra|second|more|additional|ingine|nyingine) router|extender|booster|mesh|access point|every room|(does ?n[o']?t|not|haifiki) reach|upstairs|bedrooms?/i,
+    en: "We can extend your Wi-Fi to every room with a second router or access point linked to your main one. Our technician will visit, check the house and tell you the best option and the cost before installing anything. Which rooms have weak or no Wi-Fi, and when can we visit?",
+    sw: 'Tunaweza kufanya Wi-Fi ifike kila chumba kwa router ya pili au access point inayounganishwa na router yako kuu. Fundi wetu atakuja kukagua nyumba na kukuambia njia bora na gharama kabla ya kuweka chochote. Ni vyumba gani Wi-Fi haifiki, na tuje lini?' },
+  { re: /\b(tv|television|decoder|console|playstation|xbox)\b/i,
+    en: "A TV package is linked to the TV that was chosen when paying, not to your phone, so your phone won't show it. Please send me the M-Pesa message of that payment and I'll tell you which device it's on, and move it to your TV if it went to the wrong one.",
+    sw: 'Kifurushi cha TV kinaunganishwa na TV iliyochaguliwa wakati wa kulipa, si simu yako, ndiyo maana simu haikionyeshi. Tafadhali nitumie ujumbe wa M-Pesa wa malipo hayo nikuambie kiko kwenye kifaa gani, na nikihamishie TV yako kama kilienda kwingine.' },
+  { re: /\b(difficult|hard|trouble|unable|can'?t|cannot|siwezi)\b.*\b(connect|wi-?fi|wifi|unganisha|ingia)|login page|page (won'?t|does ?n[o']?t) open/i,
+    en: "Let's get you connected:\n1. Open Settings → Wi-Fi and tap our network.\n2. Turn off mobile data for now.\n3. The login page should open; if not, open your browser and go to neverssl.com.\n4. Buy a package, or type your code and tap Connect.\nTell me which step it stops at and what you see on the screen.",
+    sw: 'Tukuunganishe:\n1. Fungua Settings → Wi-Fi uguse mtandao wetu.\n2. Zima data ya simu kwa sasa.\n3. Ukurasa wa kuingia unafaa kufunguka; usipofunguka, fungua browser uende neverssl.com.\n4. Nunua kifurushi, au andika code yako ubonyeze Connect.\nNiambie inakwama kwenye hatua gani na unaona nini kwenye skrini.' },
+  { re: /\b(already paid|i have paid|i'?ve paid|i paid|paid but|nimelipa|nimelipia|nimetuma)\b/i,
+    en: "Thank you for paying. Please paste the M-Pesa confirmation message here (or just its 10-character code) and I'll find your payment and get you connected.",
+    sw: 'Asante kwa kulipa. Tafadhali bandika ujumbe wa M-Pesa hapa (au code yake ya herufi 10) nitafute malipo yako na kukuunganisha.' },
+  { re: /\b(how (do|can|to) (i )?(pay|buy)|paybill|till|nalipaje|kulipa|lipa)\b/i,
+    en: 'Here is how to pay:\n1. Connect to our Wi-Fi and pick a package on the login page.\n2. Type your M-Pesa number and tap Pay.\n3. Enter your M-Pesa PIN on the prompt.\n4. You are connected in a few seconds and your code comes by SMS.\nFor home internet: Lipa na M-Pesa → Pay Bill, with the business and account number on your invoice.',
+    sw: 'Jinsi ya kulipa:\n1. Unganisha na Wi-Fi yetu, uchague kifurushi kwenye ukurasa wa kuingia.\n2. Andika nambari yako ya M-Pesa ubonyeze Pay.\n3. Weka PIN yako ya M-Pesa.\n4. Utaunganishwa baada ya sekunde chache na code itakuja kwa SMS.\nIntaneti ya nyumbani: Lipa na M-Pesa → Pay Bill, na business number na account number zilizo kwenye invoice yako.' },
+  { re: /\b(code|voucher)\b.*\b(not working|invalid|wrong|rejected|in use|haifanyi|imekataa)/i,
+    en: "Sorry about that. Please send me the code and the M-Pesa message, and I'll check it. Meanwhile, turn off \"Private Wi-Fi address\" (iPhone) or \"Randomized MAC\" (Android) for our network and try again.",
+    sw: 'Pole kwa hilo. Tafadhali nitumie code na ujumbe wa M-Pesa niangalie. Kwa sasa, zima "Private Wi-Fi address" (iPhone) au "Randomized MAC" (Android) kwa mtandao wetu kisha ujaribu tena.' },
+  { re: /\b(slow|dropping|disconnect\w*|buffering|haina speed|inakata)\b/i,
+    en: "Sorry it's slow. Please switch the router off for 30 seconds and on again, and move closer to it. I'm checking your line from here meanwhile.",
+    sw: 'Pole kwa intaneti kuwa polepole. Tafadhali zima router kwa sekunde 30 kisha uiwashe, na usogee karibu nayo. Naangalia laini yako kutoka huku.' },
+  { re: /\b(help|assist|nisaidie|msaada|saidia|problem|shida)\b/i,
+    en: "Of course, I'm here to help. What is happening? If it's about a payment, please paste the M-Pesa message.",
+    sw: 'Sawa, niko hapa kukusaidia. Nini kinaendelea? Kama ni kuhusu malipo, tafadhali bandika ujumbe wa M-Pesa.' },
+];
+
+/** The replies that fit what the client last said, in their language first. */
+function suggestionsFor(text) {
+  const t = String(text ?? '');
+  if (!t.trim()) return [];
+  const sw = SW.test(t);
+  const out = [];
+  for (const s of SUGGEST) {
+    if (!s.re.test(t)) continue;
+    out.push(sw ? s.sw : s.en, sw ? s.en : s.sw);
+    if (out.length >= 4) break;
+  }
+  return out.slice(0, 4);
+}
 
 function Bubble({ from, text, mine }) {
   return (
@@ -101,6 +147,8 @@ export default function LiveSupport() {
   const longestWait = waiting.length ? `${waitMinutes}m` : '—';
 
   const thread = chats[activeId] ?? [];
+  const lastClient = [...thread].reverse().find((m) => !m.mine && m.from === 'Client');
+  const suggested = suggestionsFor(lastClient?.text);
 
   /**
    * Load the conversation and keep it current.
@@ -306,6 +354,33 @@ export default function LiveSupport() {
                 )}
               </div>
 
+              {suggested.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: color.muted }}>Suggested reply to their last message · tap to edit, then send</span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flexDirection: isMobile ? 'column' : 'row' }}>
+                    {suggested.map((t) => (
+                      <span
+                        key={t}
+                        title={t}
+                        onClick={() => setDraft(t)}
+                        style={{
+                          fontSize: 11.5,
+                          padding: '4px 9px',
+                          borderRadius: radius.pill,
+                          background: color.tileBg,
+                          color: color.green,
+                          border: `1px solid ${color.green}`,
+                          cursor: 'pointer',
+                          lineHeight: 1.4,
+                        }}
+                      >
+                        {isMobile ? t : `${t.slice(0, 60)}…`}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flexDirection: isMobile ? 'column' : 'row' }}>
                 {CANNED.map((t) => (
                   <span
@@ -327,12 +402,13 @@ export default function LiveSupport() {
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
-                <Input
+                <Textarea
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && send()}
-                  placeholder="Type a reply…"
-                  style={{ flex: 1, minWidth: 0 }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+                  placeholder="Type a reply… (Shift+Enter for a new line)"
+                  rows={draft.includes('\n') ? Math.min(8, draft.split('\n').length + 1) : 1}
+                  style={{ flex: 1, minWidth: 0, minHeight: 38, resize: 'none' }}
                 />
                 <Button variant="primary" onClick={send}>
                   Send

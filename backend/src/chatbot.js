@@ -99,8 +99,8 @@ export async function botReply(chatId, text) {
   }
 }
 
-const WANTS_PERSON = /\b(person|human|agent|operator|someone|staff|representative|call me|mtu|msaada)\b/i;
-const ABOUT_PAYING = /\b(paid|pay|payment|mpesa|m-pesa|code|voucher|nimelipa|sent)\b/i;
+const WANTS_PERSON = /\b(person|human|agent|operator|staff|representative|customer care|call me|talk to (someone|somebody)|(kuongea|ongea) na mtu)\b/i;
+const ABOUT_PAYING = /\b(paid|pay|payment|mpesa|m-pesa|code|voucher|nimelipa|nimelipia|nimetuma|sent)\b/i;
 const ABOUT_CONNECTING = /\b(connect|connected|internet|wifi|wi-fi|login|log in|working|cant|can't|cannot|not|still|slow|offline)\b/i;
 
 // Every way back online for someone who has already paid, as the login page offers them. The visitor replies with a number (see reconnectOption).
@@ -127,7 +127,14 @@ const MENU = [
     + '17. I am moving house\n'
     + '18. I paid the wrong account / refund\n'
     + '19. Change my Wi-Fi name or password\n'
-    + '20. Pause or cancel my service',
+    + '20. Pause or cancel my service\n'
+    + '\nStep by step:\n'
+    + '21. I have paid: what happens next?\n'
+    + '22. How to connect to the Wi-Fi\n'
+    + '23. I paid for a TV and can\'t find it\n'
+    + '24. My code is not working\n'
+    + '25. My house needs another router\n'
+    + '26. Buy for someone else, or I changed my phone',
   "Or paste your M-Pesa message here and I'll look up your payment.",
 ];
 
@@ -141,12 +148,20 @@ const OPTIONS = {
     'It signs you in on the bundle you paid for, as long as that bundle is still running.'],
   5: ['If you were given a username and password instead of a code, tap "Have a username and password instead?" under the voucher box and enter them.'],
   6: ['For a TV or console, tap "Add TV / console" on the login page. You can pay for a TV package there, or activate a TV voucher.',
-    'A TV or console can also share a bundle you have already paid for: once your phone is online, add it from "Add TV / console".'],
+    'A TV or console can also share a bundle you have already paid for: once your phone is online, add it from "Add TV / console".',
+    "Paid for a TV and can't find it? Reply 23."],
   7: ['Home internet: switch your router off for 30 seconds, then on, and wait about five minutes for it to connect.',
     "If it still has no internet, paste your M-Pesa message and I'll check your payment, or type 'person'."],
 };
 
-const WANTS_MENU = /\b(options?|menu|reconnect|reconnecting|already paid|paid already)\b/i;
+const WANTS_MENU = /\b(options?|menu|reconnect|reconnecting|chaguo)\b/i;
+
+/*
+ * Swahili. A customer who writes in Swahili (or Sheng) gets the step-by-step answers in Swahili too. Decided on each message that has words in
+ * it, so a reply of just a number keeps the language they were using.
+ */
+const SWAHILI = /\b(nime\w+|nili\w+|sijui|siwezi|sina|sioni|haifanyi|haiwork\w*|haina|imeenda|imekataa|imeisha|wapi|gani|nisaidie|nisaidieni|saidia|tafadhali|naomba|lipia|kulipa|nalipa\w*|pesa|kwa nini|bado|ngapi|nyumba|nyumbani|kuunganisha|kuconnect|haionekani|ya tv|habari|asante|msaada|sielewi|nifanye|aje|vipi|nataka|ingine|nyingine)\b/i;
+const L = (state, en, sw) => (state.sw ? sw : en);
 
 /**
  * Sign this guest's phone in on the router it is on, the way the login page's "connect me" does: the router is asked to log the device in with the
@@ -204,14 +219,16 @@ async function reconnectThisPhone(chat) {
 
 async function reconnectOption(chat, state, n) {
   if (n === 13 || n === 0) return handOff(chat, state, 'asked for a person');
+  if (n >= 21) return guideOption(chat, state, n);
   if (n >= 14) return homeOption(chat, state, n);
   if (n >= 8) {
     if (n === 8) await packagesHelp(chat);
-    else if (n === 9) await payHelp(chat);
+    else if (n === 9) await payHelp(chat, state);
     else if (n === 10) await slowHelp(chat, state);
     else if (n === 11) { if (!(await accountOption(chat, state))) return; }
     else await contactHelp(chat);
-    return say(chat, "Reply with another number, 'options' for the list, or 'person' for our team.");
+    return say(chat, L(state, "Reply with another number, 'options' for the list, or 'person' for our team.",
+      "Jibu kwa nambari nyingine, 'options' kuona orodha, au 'person' kuongea na timu yetu."));
   }
   if (n === 1) {
     const how = await reconnectThisPhone(chat);
@@ -319,21 +336,168 @@ async function payAccount(tenantId, paybill, account) {
   } catch { return account; }
 }
 
-/** Option 9: how to pay, with this customer's own account number when they are signed in. */
-async function payHelp(chat) {
+/** Option 9: how to pay, step by step, with this customer's own account number and price when they are signed in. */
+async function payHelp(chat, state = {}) {
   const sms = await import('./sms.js');
   const org = await sms.orgVars(chat.tenant_id, await chatRouterId(chat).catch(() => null)).catch(() => ({}));
-  const lines = ['Wi-Fi hotspot: pick a package on the login page and enter your phone number. An M-Pesa prompt comes to your phone: enter your PIN and you are connected.'];
+  const hotspot = L(state,
+    'Wi-Fi hotspot, step by step:\n'
+      + '1. Connect your phone to our Wi-Fi. The login page opens by itself (if it does not, open any website).\n'
+      + '2. Pick a package and tap Buy.\n'
+      + '3. Type the M-Pesa number you will pay with and tap Pay.\n'
+      + '4. An M-Pesa prompt pops up on that phone: enter your M-Pesa PIN.\n'
+      + '5. Wait a few seconds on the page. You are connected automatically, and your code comes by SMS. Keep that SMS.\n'
+      + 'No prompt came? Check the number, make sure the phone is on and unlocked, and try again.',
+    'Wi-Fi hotspot, hatua kwa hatua:\n'
+      + '1. Unganisha simu yako na Wi-Fi yetu. Ukurasa wa kuingia unafunguka wenyewe (usipofunguka, fungua tovuti yoyote).\n'
+      + '2. Chagua kifurushi na ubonyeze Buy.\n'
+      + '3. Andika nambari ya M-Pesa utakayolipa nayo na ubonyeze Pay.\n'
+      + '4. Ombi la M-Pesa litatokea kwenye simu hiyo: weka PIN yako ya M-Pesa.\n'
+      + '5. Subiri sekunde chache kwenye ukurasa. Utaunganishwa moja kwa moja, na code yako itakuja kwa SMS. Hifadhi SMS hiyo.\n'
+      + 'Ombi halikuja? Hakikisha nambari ni sahihi, simu iko wazi, kisha jaribu tena.');
+  const lines = [hotspot];
   if (org.paybillPppoe) {
-    let acct = 'your account number';
+    let acct = L(state, 'your account number', 'nambari ya akaunti yako');
+    let price = null;
     if (chat.subscriber_id) {
-      const { rows: [s] } = await pool.query('select account_code from subscribers where id=$1 and tenant_id=$2', [chat.subscriber_id, chat.tenant_id]);
+      const { rows: [s] } = await pool.query(
+        'select s.account_code, p.price from subscribers s left join plans p on p.id = s.plan_id where s.id=$1 and s.tenant_id=$2', [chat.subscriber_id, chat.tenant_id]);
       if (s?.account_code) acct = await payAccount(chat.tenant_id, org.paybillPppoe, `${org.accountPrefix ?? ''}${s.account_code}`);
+      if (s?.price != null) price = money(s.price);
     }
-    lines.push(`Home internet: M-Pesa → Lipa na M-Pesa → Pay Bill. Business number ${org.paybillPppoe}, account number ${acct}. Your service reconnects within a minute or two of paying.`);
+    lines.push(L(state,
+      'Home internet, step by step:\n'
+        + '1. Open M-Pesa and choose Lipa na M-Pesa.\n'
+        + '2. Choose Pay Bill.\n'
+        + `3. Business number: ${org.paybillPppoe}\n`
+        + `4. Account number: ${acct}\n`
+        + `5. Amount: ${price ?? 'your package price'}\n`
+        + '6. Enter your M-Pesa PIN and confirm.\n'
+        + 'Your internet comes back within a minute or two. If it does not, switch the router off for 30 seconds and on again.',
+      'Intaneti ya nyumbani, hatua kwa hatua:\n'
+        + '1. Fungua M-Pesa uchague Lipa na M-Pesa.\n'
+        + '2. Chagua Pay Bill.\n'
+        + `3. Business number: ${org.paybillPppoe}\n`
+        + `4. Account number: ${acct}\n`
+        + `5. Kiasi: ${price ?? 'bei ya kifurushi chako'}\n`
+        + '6. Weka PIN yako ya M-Pesa na uthibitishe.\n'
+        + 'Intaneti inarudi ndani ya dakika moja au mbili. Isiporudi, zima router kwa sekunde 30 kisha uiwashe tena.'));
   }
-  if (org.portal) lines.push(`You can also pay from your customer portal: ${org.portal}`);
+  if (org.portal) lines.push(L(state, `You can also pay from your customer portal: ${org.portal}`, `Unaweza pia kulipa kupitia portal yako: ${org.portal}`));
   return say(chat, ...lines);
+}
+
+/*
+ * The step-by-step guides (options 21 to 26): what to do after paying, connecting to the Wi-Fi, a TV payment that seems to have gone missing,
+ * a code that will not work, a house that needs another router, and buying for someone else. Each answers in the customer's language.
+ */
+async function guideOption(chat, state, n) {
+  const next = L(state, "Reply with another number, paste your M-Pesa message, or type 'person' for our team.",
+    "Jibu kwa nambari nyingine, bandika ujumbe wako wa M-Pesa, au andika 'person' kuongea na timu yetu.");
+  if (n === 21) {
+    if (chat.subscriber_id) {
+      await say(chat, L(state,
+        'After paying for home internet:\n'
+          + '1. Wait a minute or two: your account updates by itself and the internet comes back.\n'
+          + '2. Still off after five minutes? Switch the router off for 30 seconds and on again.\n'
+          + '3. Still nothing? Paste your M-Pesa message here and I will check where the payment went.',
+        'Baada ya kulipia intaneti ya nyumbani:\n'
+          + '1. Subiri dakika moja au mbili: akaunti inajisasisha yenyewe na intaneti inarudi.\n'
+          + '2. Bado haifanyi baada ya dakika tano? Zima router kwa sekunde 30 kisha uiwashe.\n'
+          + '3. Bado? Bandika ujumbe wako wa M-Pesa hapa nitaangalia malipo yameenda wapi.'));
+      return accountHelp(chat, state).then(() => null);
+    }
+    return say(chat, L(state,
+      'After paying for Wi-Fi:\n'
+        + '1. Stay on the login page for a few seconds. You are connected automatically.\n'
+        + '2. Your code comes by SMS to the number that paid. If the page did not connect you, type that code in the "Voucher code" box and tap Connect.\n'
+        + '3. No SMS? Paste your M-Pesa message here, or just its 10-character code (like SGH7K2L9QX), and I will find your code and connect this phone.\n'
+        + '4. Paid from another phone? That is fine: paste that M-Pesa message here too.',
+      'Baada ya kulipia Wi-Fi:\n'
+        + '1. Kaa kwenye ukurasa wa kuingia kwa sekunde chache. Utaunganishwa moja kwa moja.\n'
+        + '2. Code yako inakuja kwa SMS kwa nambari iliyolipa. Kama ukurasa haukukuunganisha, andika code hiyo kwenye kisanduku "Voucher code" ubonyeze Connect.\n'
+        + '3. Hukupata SMS? Bandika ujumbe wako wa M-Pesa hapa, au code yake ya herufi 10 (kama SGH7K2L9QX), nitakutafutia code yako na kuunganisha simu hii.\n'
+        + '4. Ulilipa kwa simu nyingine? Sawa tu: bandika ujumbe huo wa M-Pesa hapa pia.'));
+  }
+  if (n === 22) {
+    const known = await siteProblem(chat.tenant_id, await chatRouterId(chat)).catch(() => null);
+    if (known) await say(chat, outageLine(known));
+    await say(chat, L(state,
+      'How to connect to our Wi-Fi:\n'
+        + '1. Open Settings → Wi-Fi, switch Wi-Fi on and tap our network.\n'
+        + '2. Turn off mobile data for now, so the phone uses the Wi-Fi.\n'
+        + '3. The login page should open by itself. If it does not, tap the network name again, or tap "Sign in to network", or open your browser and go to neverssl.com.\n'
+        + '4. "Connected, no internet" is normal before you log in: it changes once you pay or enter your code.\n'
+        + '5. Buy a package, or type your code and tap Connect.',
+      'Jinsi ya kuunganisha na Wi-Fi yetu:\n'
+        + '1. Fungua Settings → Wi-Fi, washa Wi-Fi na uguse jina la mtandao wetu.\n'
+        + '2. Zima data ya simu kwa sasa, ili simu itumie Wi-Fi.\n'
+        + '3. Ukurasa wa kuingia unafaa kufunguka wenyewe. Usipofunguka, gusa jina la mtandao tena, au "Sign in to network", au fungua browser uende neverssl.com.\n'
+        + '4. "Connected, no internet" ni kawaida kabla ya kuingia: inabadilika ukishalipa au kuweka code.\n'
+        + '5. Nunua kifurushi, au andika code yako ubonyeze Connect.'),
+    L(state,
+      'Still stuck?\n'
+        + '• Can\'t see the network: move closer, and switch Wi-Fi off and on.\n'
+        + '• On Android: Settings → Private DNS → set it to Off or Automatic.\n'
+        + '• Turn off "Private Wi-Fi address" (iPhone) or set "MAC address type" to "Phone MAC" (Android) for our network, so your phone is recognised next time.',
+      'Bado inakataa?\n'
+        + '• Huoni mtandao: sogea karibu, kisha zima na uwashe Wi-Fi.\n'
+        + '• Android: Settings → Private DNS → weka Off au Automatic.\n'
+        + '• Zima "Private Wi-Fi address" (iPhone) au weka "MAC address type" iwe "Phone MAC" (Android) kwa mtandao wetu, ili simu yako itambuliwe wakati ujao.'));
+    return say(chat, next);
+  }
+  if (n === 23) {
+    state.tvLookup = true;
+    return say(chat, L(state,
+      'A TV package is linked to the TV or console that was chosen when paying, not to your phone. That is why your phone does not show it.\n'
+        + 'Paste the M-Pesa message of the TV payment here (or just its 10-character code) and I will tell you which device it is on.\n'
+        + 'If it went to the wrong device, our team can move it to the right one.',
+      'Kifurushi cha TV kinaunganishwa na TV au console iliyochaguliwa wakati wa kulipa, si simu yako. Ndiyo maana simu yako haikionyeshi.\n'
+        + 'Bandika ujumbe wa M-Pesa wa malipo ya TV hapa (au code yake ya herufi 10) nitakuambia kiko kwenye kifaa gani.\n'
+        + 'Kama kilienda kwa kifaa kisicho sahihi, timu yetu inaweza kukihamishia kifaa sahihi.'));
+  }
+  if (n === 24) {
+    if (state.voucher) return checkVoucher(chat, state);
+    return say(chat, L(state,
+      'If your code is not working:\n'
+        + '1. Type it exactly as in the SMS. Watch for 0 (zero) and O, 1 and I.\n'
+        + '2. A code works on as many devices as its package allows. If it says "in use", it is already on another phone.\n'
+        + '3. A code stops working when its time runs out.\n'
+        + '4. Turn off "Private Wi-Fi address" (iPhone) or "Randomized MAC" (Android) for our network, then try again.\n'
+        + 'Paste your M-Pesa message here and I will check the code for you and connect this phone.',
+      'Kama code yako haifanyi kazi:\n'
+        + '1. Iandike sawasawa kama kwenye SMS. Angalia 0 (sifuri) na O, 1 na I.\n'
+        + '2. Code inafanya kazi kwa idadi ya vifaa ambavyo kifurushi kinaruhusu. Ikisema "in use", tayari iko kwenye simu nyingine.\n'
+        + '3. Code inaacha kufanya kazi muda wake ukiisha.\n'
+        + '4. Zima "Private Wi-Fi address" (iPhone) au "Randomized MAC" (Android) kwa mtandao wetu, kisha ujaribu tena.\n'
+        + 'Bandika ujumbe wako wa M-Pesa hapa nitaangalia code yako na kuunganisha simu hii.'));
+  }
+  if (n === 25) {
+    state.awaiting = 'extra_router';
+    return say(chat, L(state,
+      'We can make the Wi-Fi reach every room: a second router or access point is linked to your main one, so the whole house gets one strong network. A technician checks the house first and tells you the best option and the cost.\n'
+        + 'Tell me: how many rooms or floors, and which rooms have weak or no Wi-Fi?',
+      'Tunaweza kufanya Wi-Fi ifike kila chumba: router ya pili au access point inaunganishwa na router yako kuu, na nyumba nzima inapata mtandao mmoja wenye nguvu. Fundi wetu atakagua nyumba kwanza akuambie njia bora na gharama.\n'
+        + 'Niambie: nyumba ina vyumba au ghorofa ngapi, na ni vyumba gani Wi-Fi haifiki au iko chini?'),
+    L(state,
+      'Meanwhile: put the router up high, in the middle of the house, away from metal, the TV and the fridge. That alone often helps.',
+      'Kwa sasa: weka router juu, katikati ya nyumba, mbali na chuma, TV na friji. Hiyo pekee husaidia mara nyingi.'));
+  }
+  if (n === 26) {
+    return say(chat, L(state,
+      'Buying for someone else:\n'
+        + '1. On the login page pick the package and pay with your M-Pesa number.\n'
+        + '2. The code comes to your phone by SMS.\n'
+        + '3. Send that code to the other person. They connect to our Wi-Fi and type it in the "Voucher code" box.\n'
+        + 'Changed your phone, or using another one? Paste the M-Pesa message here from the new phone and I will connect it. If your package is for one device and the old phone still has it, type \'person\' and our team will move it.',
+      'Kumnunulia mtu mwingine:\n'
+        + '1. Kwenye ukurasa wa kuingia chagua kifurushi ulipe kwa nambari yako ya M-Pesa.\n'
+        + '2. Code inakuja kwa simu yako kwa SMS.\n'
+        + '3. Mtumie mtu huyo code hiyo. Aunganishe na Wi-Fi yetu, aiandike kwenye kisanduku "Voucher code".\n'
+        + 'Umebadilisha simu, au unatumia nyingine? Bandika ujumbe wa M-Pesa hapa ukiwa kwenye simu mpya nitaiunganisha. Kama kifurushi ni cha kifaa kimoja na bado kiko kwenye simu ya zamani, andika \'person\' timu yetu itakihamisha.'),
+      next);
+  }
+  return say(chat, ...MENU);
 }
 
 /** Option 10: slow or dropping internet. A signed-in customer also gets what their own line shows. */
@@ -503,6 +667,23 @@ async function answerAwaiting(chat, state, text) {
     await handOff(chat, state, `moving house: ${t.slice(0, 200)}`);
     return true;
   }
+  if (kind === 'extra_router') {
+    state.awaiting = null;
+    if (chat.subscriber_id) {
+      const { rows: [tk] } = await pool.query(
+        `insert into tickets (tenant_id, number, subject, subscriber_id, priority, source)
+         values ($1, 'TK-' || substr(gen_random_uuid()::text,1,6), $2, $3, 'low', 'chat') returning id, number`,
+        [chat.tenant_id, 'Extra router: Wi-Fi does not reach every room', chat.subscriber_id]);
+      await pool.query("insert into ticket_notes (tenant_id, ticket_id, author, body, internal) values ($1,$2,$3,$4,false)",
+        [chat.tenant_id, tk.id, chat.display_name || 'Customer', `Asked for another router in live chat. The house: ${t.slice(0, 1500)}`]);
+      await say(chat, L(state,
+        `Thank you. I've opened request ${tk.number}. Our team will call you to book a technician's visit and tell you the cost before anything is installed.`,
+        `Asante. Nimefungua ombi ${tk.number}. Timu yetu itakupigia kupanga siku fundi atakuja, na kukuambia gharama kabla ya kuweka chochote.`));
+      return true;
+    }
+    await handOff(chat, state, `wants another router / better Wi-Fi coverage at home: ${t.slice(0, 240)}`);
+    return true;
+  }
   if (kind === 'wrong_payment') {
     state.awaiting = null;
     const m = readMpesa(t);
@@ -566,15 +747,33 @@ const ABOUT_HOW_TO_PAY = /\b(how (do|can|to) (i )?pay|paybill|pay bill|till numb
 const ABOUT_SLOW = /\b(slow|slowly|dropping|drops|keeps disconnecting|buffering|lag|lagging|weak signal|poor signal)\b/i;
 const ABOUT_CONTACT = /\b(contact|phone number|whatsapp|email|office|location|where are you)\b/i;
 
+const ABOUT_TV = /\b(tv|t\.v|television|smart ?tv|decoder|console|playstation|ps[345]|xbox|runinga|televisheni)\b/i;
+const ABOUT_LOST = /\b(paid|lipia|nimelipa|nimelipia|where|wapi|which device|device gani|divorce gani|imeenda|went|gone|disappear\w*|can'?t find|cannot find|haionekani|sioni)\b/i;
+const ABOUT_EXTRA_ROUTER = /\b(another router|extra router|second router|other router|more routers?|additional router|booster|extender|repeater|mesh|access point|router (nyingine|ingine|ya pili)|(does ?n[o']?t|doesn'?t|cannot|can'?t|haifiki|not) reach|every room|other rooms?|bedrooms?|upstairs|second floor|ghorofa|vyumba)\b/i;
+const ABOUT_CONNECT_WIFI = /\b(difficult to connect|hard to connect|trouble connecting|problem connecting|unable to connect|can'?t connect|cannot connect|how (do|can) i connect|how to connect|connect to (the |your )?wi-?fi|siwezi ku?(connect|unganisha|ingia)|kuunganisha|kuconnect|login page|sign[- ]?in page|page (does ?n[o']?t|won'?t|is not) (open|load)\w*|can'?t see (the |your )?(wi-?fi|network)|haionekani|ukurasa)\b/i;
+const ABOUT_ALREADY_PAID = /\b(already paid|i have paid|i'?ve paid|i paid|have paid|paid but|nimelipa|nimelipia|nimetuma pesa|nimeshalipa|nimeshatuma)\b/i;
+const ABOUT_CODE_BAD = /\b(code (is )?(not working|invalid|rejected|wrong|does ?n[o']?t work|haifanyi|imekataa|inakataa)|invalid code|wrong code|code imekataa|voucher (is )?(not working|invalid)|in use)\b/i;
+const ABOUT_SOMEONE_ELSE = /\b(someone else|somebody else|for my (friend|wife|husband|child|kid|son|daughter|mum|mom|mother|dad|father|brother|sister)|another phone|other phone|new phone|changed (my )?phone|for another (person|device)|simu nyingine|simu mpya|kwa mtu mwingine)\b/i;
+const ABOUT_HELP = /\b(help|assist|support|nisaidie|nisaidieni|saidia|msaada|naomba msaada|problem|shida|issue)\b/i;
+const ABOUT_HOW_TO_PAY_STEPS = /\b(step by step|steps to pay|how (do|can|to) (i )?(buy|pay)|nalipaje|nitalipaje|jinsi ya kulipa|nalipa aje|nitalipa aje|nilipe aje|kununua)\b/i;
+
 async function converse(chat, state, text) {
   const m = readMpesa(text);
-  const pick = /^\s*(1[0-9]|20|[0-9])[.)]?\s*$/.exec(text);
+  // A pasted M-Pesa message is in English whatever the customer speaks, so it does not change the language.
+  if (!m.codes.length && /[a-z]{3,}/i.test(text)) state.sw = SWAHILI.test(text);
+  const pick = /^\s*(2[0-6]|1[0-9]|[0-9])[.)]?\s*$/.exec(text);
   if (pick) { state.awaiting = null; return reconnectOption(chat, state, Number(pick[1])); }
   // A pasted M-Pesa message is the expected answer to the wrong-payment question; to any other open question it is a payment to look up.
   if (state.awaiting && !WANTS_PERSON.test(text) && !WANTS_MENU.test(text) && (!m.codes.length || state.awaiting === 'wrong_payment') && await answerAwaiting(chat, state, text)) return;
   state.awaiting = null;
   if (!m.codes.length && await quickAnswer(chat, state, text)) return;
   if (!m.codes.length && !WANTS_PERSON.test(text)) {
+    if (ABOUT_TV.test(text) && ABOUT_LOST.test(text)) return reconnectOption(chat, state, 23);
+    if (ABOUT_EXTRA_ROUTER.test(text) && /\b(router|wi-?fi|wifi|network|signal|mtandao|reach|fiki)\b/i.test(text)) return reconnectOption(chat, state, 25);
+    if (ABOUT_CODE_BAD.test(text)) return reconnectOption(chat, state, 24);
+    if (ABOUT_SOMEONE_ELSE.test(text)) return reconnectOption(chat, state, 26);
+    if (ABOUT_HOW_TO_PAY_STEPS.test(text)) return reconnectOption(chat, state, 9);
+    if (ABOUT_CONNECT_WIFI.test(text) && !chat.subscriber_id) return reconnectOption(chat, state, 22);
     if (ABOUT_WRONG_PAY.test(text)) return reconnectOption(chat, state, 18);
     if (ABOUT_CANCEL.test(text)) return reconnectOption(chat, state, 20);
     if (ABOUT_MOVE.test(text)) return reconnectOption(chat, state, 17);
@@ -598,9 +797,17 @@ async function converse(chat, state, text) {
 
   const phone = m.phone ?? (ABOUT_PAYING.test(text) ? chatPhone(chat) : null);
   if (phone) return checkPhone(chat, state, phone);
+  if (ABOUT_ALREADY_PAID.test(text)) return reconnectOption(chat, state, 21);
+  if (ABOUT_TV.test(text)) return reconnectOption(chat, state, 6);
 
   if (state.voucher && ABOUT_CONNECTING.test(text)) return checkVoucher(chat, state);
 
+  if (ABOUT_HELP.test(text) && state.unclear < 2) {
+    state.unclear += 1;
+    return say(chat, L(state,
+      "Of course, I'm here to help. Tell me in a few words what is happening (for example: \"I paid but have no internet\" or \"I can't connect to the Wi-Fi\"), or pick a number:",
+      'Sawa, niko hapa kukusaidia. Niambie kwa maneno machache kinachoendelea (kwa mfano: "Nimelipa lakini sina intaneti" au "Siwezi kuunganisha Wi-Fi"), au chagua nambari:'), ...MENU);
+  }
   state.unclear += 1;
   if (state.unclear >= 3) return handOff(chat, state, 'the assistant could not tell what was needed');
   return say(chat,
@@ -614,7 +821,7 @@ async function checkPayment(chat, state, m) {
 
   const { rows: [p] } = await pool.query(
     `select p.amount, p.status, p.subscriber_id, p.voucher_id, p.provider_ref,
-            v.code as voucher_code, v.status as voucher_status, v.expires_at as voucher_expires, pl.title as plan_title,
+            v.code as voucher_code, v.status as voucher_status, v.expires_at as voucher_expires, pl.title as plan_title, pl.device_class,
             s.account_code, s.status as sub_status, s.expires_at as sub_expires
        from payments p
        left join vouchers v on v.id = p.voucher_id
@@ -644,6 +851,26 @@ async function checkPayment(chat, state, m) {
     await say(chat,
       `Found it: ${money(p.amount)} received${p.plan_title ? ` for ${p.plan_title}` : ''}. Your code is ${p.voucher_code}, `
         + `${p.voucher_expires ? `valid until ${when(p.voucher_expires)}` : 'and its time starts at your first login'}.`);
+    // A TV or console package: say which device it went to. The chatting phone is not signed in on it, which would use up the TV's place.
+    const { rows: devices } = await pool.query(
+      'select label, mac::text as mac from voucher_devices where voucher_id=$1 and unbound_at is null order by added_at', [p.voucher_id]).catch(() => ({ rows: [] }));
+    if (p.device_class === 'tv' || (state.tvLookup && devices.length)) {
+      state.tvLookup = false;
+      const named = devices.map((d) => `${d.label || L(state, 'a device without a name', 'kifaa kisicho na jina')} (${String(d.mac).toUpperCase().slice(-8)})`);
+      if (named.length) {
+        await say(chat, L(state,
+          `This package is on: ${named.join(', ')}. It works on that device only, so it will not show on your phone.`,
+          `Kifurushi hiki kiko kwenye: ${named.join(', ')}. Kinafanya kazi kwa kifaa hicho tu, ndiyo maana hakionekani kwenye simu yako.`),
+        L(state,
+          "If that is not your TV, type 'person' and our team will move it to the right one. The last characters in brackets are printed on the TV's network settings page.",
+          "Kama hiyo si TV yako, andika 'person' na timu yetu itakihamishia TV sahihi. Herufi za mwisho kwenye mabano zinaonekana kwenye network settings za TV."));
+      } else {
+        await say(chat, L(state,
+          'This TV package is not on any device yet. To put it on your TV: connect your phone to our Wi-Fi, open the login page, tap "Add TV / console", choose your TV from the list and enter this code. The TV then connects by itself.',
+          'Kifurushi hiki cha TV bado hakijawekwa kwa kifaa chochote. Kukiweka kwenye TV yako: unganisha simu na Wi-Fi yetu, fungua ukurasa wa kuingia, gusa "Add TV / console", chagua TV yako kwenye orodha na uweke code hii. TV itaunganishwa yenyewe.'));
+      }
+      return say(chat, L(state, "Reply 'options' for more help, or 'person' for our team.", "Jibu 'options' kwa msaada zaidi, au 'person' kuongea na timu yetu."));
+    }
     // The M-Pesa code proves the payment, so this phone is signed in on it straight away.
     const how = await signIn(chat, p.voucher_code);
     if (how === 'connected') await say(chat, connectedLine);

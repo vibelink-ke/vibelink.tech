@@ -604,5 +604,12 @@
       "The top bar now drops in with its buttons following one by one and casts a soft shadow as the page scrolls under it; the bell rings now and then and its count pings while there is something unread. Messages at the bottom of the screen spring up, show a thin bar for how long they will stay, and slip away; ones you can click pulse until you deal with them. Action menus pop open, their options glide as you point at them, and clickable cards lift under your pointer.",
       "Charts now come to life: bars grow up from the bottom one after another with their figures fading in on top, glide to their new height when a figure changes, and progress bars fill in from the left. Live traffic graphs on client and router pages draw in from left to right, and customers see the same on their own usage chart."
     ]
+  },
+  {
+    "date": "2026-12-31",
+    "title": "Smarter chat assistant, suggested replies, animated login page",
+    "items": [
+      "The chat assistant now gives step-by-step help: how to pay, what to do after paying, how to connect to the Wi-Fi, a code that won't work, buying for someone else, a house that needs another router (it books a technician), and a TV payment that seems lost (it says which device the package is on). It understands and answers in Swahili too. In Live support, a suggested reply to the customer's last message appears above the box, in their language. The Wi-Fi login page is now animated."
+    ]
   }
 ]

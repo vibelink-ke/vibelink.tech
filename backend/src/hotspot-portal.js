@@ -590,6 +590,49 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
   .plans.grid.cols3 .meta { white-space:normal; }
   .plans.grid.cols3 .buy { min-width:0; width:100%; }
   @media (max-width:360px) { .plans.grid.cols3 { grid-template-columns:1fr 1fr; } }
+  /* Motion. The card settles in, its parts and the bundles arrive one after another, panels slide open, chat messages pop in, a wrong code
+     shakes, buttons answer a tap. All of it plays once (fill "backwards", so nothing is left transformed afterwards) and none of it runs for
+     anyone who has asked their phone for less motion. Plain CSS, so it works in the small browser a phone opens for a Wi-Fi login. */
+  @keyframes vl-rise { from { opacity:0; transform:translateY(14px); } }
+  @keyframes vl-drop { from { opacity:0; transform:translateY(-8px); } }
+  @keyframes vl-fade { from { opacity:0; } }
+  @keyframes vl-pop { 0% { opacity:0; transform:scale(.9); } 65% { opacity:1; transform:scale(1.03); } 100% { transform:scale(1); } }
+  @keyframes vl-shake { 0%, 100% { transform:none; } 20%, 60% { transform:translateX(-6px); } 40%, 80% { transform:translateX(6px); } }
+  @keyframes vl-glow { 0%, 100% { box-shadow:inset 0 0 0 1px var(--green); } 50% { box-shadow:inset 0 0 0 1px var(--green), 0 0 0 4px rgba(127,127,127,.14); } }
+  .card { animation:vl-rise .45s cubic-bezier(.2,.8,.2,1) backwards; }
+  .card > * { animation:vl-rise .42s cubic-bezier(.2,.8,.2,1) backwards; }
+  .card > :nth-child(1) { animation-delay:.05s; } .card > :nth-child(2) { animation-delay:.1s; }
+  .card > :nth-child(3) { animation-delay:.15s; } .card > :nth-child(4) { animation-delay:.2s; }
+  .card > :nth-child(5) { animation-delay:.25s; } .card > :nth-child(6) { animation-delay:.3s; }
+  .card > :nth-child(7) { animation-delay:.35s; } .card > :nth-child(n+8) { animation-delay:.4s; }
+  .plans .plan { animation:vl-rise .38s cubic-bezier(.2,.8,.2,1) backwards; }
+  .plans .plan:nth-child(1) { animation-delay:.2s; } .plans .plan:nth-child(2) { animation-delay:.26s; }
+  .plans .plan:nth-child(3) { animation-delay:.32s; } .plans .plan:nth-child(4) { animation-delay:.38s; }
+  .plans .plan:nth-child(5) { animation-delay:.44s; } .plans .plan:nth-child(6) { animation-delay:.5s; }
+  .plans .plan:nth-child(7) { animation-delay:.56s; } .plans .plan:nth-child(n+8) { animation-delay:.62s; }
+  .plans.grid .plan.featured, .plans.pills .plan.featured { animation:vl-rise .38s cubic-bezier(.2,.8,.2,1) .2s backwards, vl-glow 2.6s ease-in-out 1s 3; }
+  .card .pay.on, .card .reveal.on, .card .chat.on { animation:vl-drop .28s cubic-bezier(.2,.8,.2,1); }
+  .card .err:not(:empty) { animation:vl-shake .42s ease; }
+  .card .code, .card .codebox { animation:vl-pop .42s cubic-bezier(.2,1.3,.4,1) backwards; }
+  .msg { animation:vl-pop .26s cubic-bezier(.2,1.2,.4,1) backwards; }
+  .msg.them { transform-origin:left bottom; } .msg.me { transform-origin:right bottom; }
+  .popup-overlay { animation:vl-fade .2s ease; }
+  .popup { animation:vl-pop .34s cubic-bezier(.2,1.3,.4,1); }
+  button, .buy, .plan { transition:transform .14s ease, box-shadow .18s ease, filter .18s ease, background-color .18s ease; }
+  button:active, .buy:active { transform:scale(.97); }
+  input { transition:border-color .18s ease, box-shadow .18s ease; }
+  input:focus { outline:none; border-color:var(--green); box-shadow:0 0 0 3px rgba(127,127,127,.18); }
+  @media (hover:hover) {
+    button:hover, .buy:hover { transform:translateY(-1px); filter:brightness(1.06); box-shadow:0 6px 16px rgba(0,0,0,.14); }
+    li.plan.bigcta.buy:hover { box-shadow:none; filter:none; }
+    .plans.grid .plan:hover, .plans.pills .plan:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(0,0,0,.1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .card > *, .plans .plan, .card .pay.on, .card .reveal.on, .card .chat.on, .card .err, .card .code, .card .codebox,
+    .msg, .popup, .popup-overlay, .plans .plan.featured { animation:none !important; }
+    button, .buy, .plan, input { transition:none !important; }
+    button:hover, button:active, .buy:hover, .buy:active, .plans .plan:hover { transform:none !important; }
+  }
 </style>
 </head>
 <body class="${bodyClass}">
