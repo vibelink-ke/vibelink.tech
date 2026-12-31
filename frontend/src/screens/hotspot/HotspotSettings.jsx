@@ -19,6 +19,10 @@ const PAYMENT_METHODS = [
   { value: 'yopayments', label: 'Yo! Payments (Uganda)' },
   { value: 'chapa', label: 'Chapa (Ethiopia: telebirr, CBE Birr)' },
   { value: 'paychangu', label: 'PayChangu (Malawi: Airtel Money, TNM Mpamba)' },
+  { value: 'mtnmomo', label: 'MTN MoMo direct (Uganda, Ghana, Rwanda, Zambia, Cameroon)' },
+  { value: 'airtel', label: 'Airtel Money direct (Uganda, Tanzania, Rwanda, Zambia, Malawi)' },
+  { value: 'mpesatz', label: 'Vodacom M-Pesa direct (Tanzania)' },
+  { value: 'pesapal', label: 'Pesapal (mobile money and cards, East Africa)' },
 ];
 const EXPIRY = [
   { value: 'login', label: 'Expire after first login' },

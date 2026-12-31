@@ -3699,7 +3699,7 @@ const piggybackDest = (pb) => {
 };
 
 async function stkPushForSubscriber(tenantId, { phone, amount, accountCode, description, purpose, routerId }) {
-  // A tenant outside Kenya (or one that chose it) takes payments through Flutterwave, Paystack, AzamPay or Yo! Payments.
+  // A tenant outside Kenya (or one that chose it) takes payments through MTN MoMo, Airtel Money, Vodacom M-Pesa, Pesapal, Flutterwave, Paystack, AzamPay, Yo!…
   const africaGw = await findAfricaGateway(tenantId, 'pppoe');
   if (africaGw) {
     const out = await africaStk(tenantId, africaGw, { phone, amount: Number(amount), accountRef: accountCode, description, purpose });

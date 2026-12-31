@@ -4231,3 +4231,8 @@ create table if not exists holiday_greetings_log (
   at           timestamptz not null default now(),
   unique (tenant_id, holiday_id, year, kind)
 );
+
+-- Hotspot payment methods: direct MTN MoMo, Airtel Money, Vodacom M-Pesa Tanzania, and Pesapal added.
+alter table hotspot_settings drop constraint if exists payment_method_valid;
+alter table hotspot_settings add constraint payment_method_valid
+  check (payment_method in ('kopokopo','paybill','bankstk','till','piggyback','flutterwave','paystack','azampay','yopayments','chapa','paychangu','mtnmomo','airtel','mpesatz','pesapal'));

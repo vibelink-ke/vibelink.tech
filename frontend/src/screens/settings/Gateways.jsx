@@ -20,26 +20,26 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, Screen, Select, Table,
 /** Kept in CHANNELS for anything already saved, but no longer offered: the platform's own direct settlement replaces them. */
 const RETIRED = ['bankstk', 'manual_till'];
 /** Gateways outside Kenya: the code box holds a country, not a shortcode. */
-const AFRICA = ["flutterwave", "paystack", "azampay", "yopayments", "chapa", "paychangu"];
-const METHOD_ORDER = ['daraja', 'piggyback_till', 'kopokopo', 'flutterwave', 'paystack', 'azampay', 'yopayments', 'chapa', 'paychangu'];
+const AFRICA = ["flutterwave", "paystack", "azampay", "yopayments", "chapa", "paychangu", "mtnmomo", "airtel", "mpesatz", "pesapal"];
+const METHOD_ORDER = ['daraja', 'piggyback_till', 'kopokopo', 'mtnmomo', 'airtel', 'mpesatz', 'pesapal', 'flutterwave', 'paystack', 'azampay', 'yopayments', 'chapa', 'paychangu'];
 
 /**
  * How people pay in each country the platform serves, and which gateway here collects it. Shown at the top of the
  * tenant's Payment gateways page for their own country, with a button to set up the recommended one.
  */
-const ONE_COUNTRY = { chapa: 'ET', paychangu: 'MW' };
+const ONE_COUNTRY = { chapa: 'ET', paychangu: 'MW', mpesatz: 'TZ' };
 const LOCAL_METHODS = {
-  KE: { methods: 'M-Pesa, Airtel Money, bank', gateways: ['daraja', 'piggyback_till', 'kopokopo'] },
-  UG: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['yopayments', 'flutterwave'] },
-  TZ: { methods: 'M-Pesa (Vodacom), Mixx by Yas (Tigo Pesa), Airtel Money, Halopesa', gateways: ['azampay', 'flutterwave'] },
-  RW: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['flutterwave'] },
-  GH: { methods: 'MTN Mobile Money, Telecel Cash, AirtelTigo Money', gateways: ['paystack', 'flutterwave'] },
-  NG: { methods: 'Bank transfer, cards, USSD', gateways: ['paystack'] },
-  ZM: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['flutterwave'] },
-  ZA: { methods: 'Cards, instant EFT', gateways: ['paystack'] },
-  MW: { methods: 'Airtel Money, TNM Mpamba, cards', gateways: ['paychangu'] },
+  KE: { methods: 'M-Pesa, Airtel Money, bank', gateways: ['daraja', 'piggyback_till', 'kopokopo', 'airtel', 'pesapal'] },
+  UG: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['mtnmomo', 'airtel', 'yopayments', 'pesapal', 'flutterwave'] },
+  TZ: { methods: 'M-Pesa (Vodacom), Mixx by Yas (Tigo Pesa), Airtel Money, Halopesa', gateways: ['mpesatz', 'airtel', 'azampay', 'pesapal', 'flutterwave'] },
+  RW: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['mtnmomo', 'airtel', 'pesapal', 'flutterwave'] },
+  GH: { methods: 'MTN Mobile Money, Telecel Cash, AirtelTigo Money', gateways: ['mtnmomo', 'paystack', 'flutterwave'] },
+  NG: { methods: 'Bank transfer, cards, USSD', gateways: ['paystack', 'flutterwave'] },
+  ZM: { methods: 'MTN Mobile Money, Airtel Money', gateways: ['mtnmomo', 'airtel', 'pesapal', 'flutterwave'] },
+  ZA: { methods: 'Cards, instant EFT', gateways: ['paystack', 'flutterwave'] },
+  MW: { methods: 'Airtel Money, TNM Mpamba, cards', gateways: ['paychangu', 'airtel', 'pesapal'] },
   ET: { methods: 'telebirr, CBE Birr, M-Pesa Ethiopia, bank transfer, cards', gateways: ['chapa'] },
-  CM: { methods: 'MTN Mobile Money, Orange Money', gateways: ['flutterwave'] },
+  CM: { methods: 'MTN Mobile Money, Orange Money', gateways: ['mtnmomo', 'flutterwave'] },
   SN: { methods: 'Orange Money and other mobile money', gateways: ['flutterwave'] },
 };
 
@@ -87,7 +87,7 @@ export const CHANNELS = {
   // provider's dashboard so payments are confirmed.
   flutterwave: {
     name: 'Flutterwave',
-    blurb: "Mobile money and cards in Uganda, Tanzania, Rwanda, Ghana, Zambia, Cameroon, Côte d'Ivoire, Senegal and Kenya. Paid straight into your Flutterwave account.",
+    blurb: "Mobile money in Uganda, Tanzania, Rwanda, Ghana, Zambia, Cameroon, Côte d'Ivoire, Senegal and Kenya; a card, bank transfer and USSD link in Nigeria, South Africa and elsewhere. Paid straight into your Flutterwave account.",
     codeLabel: 'Country code (UG, TZ, RW, GH, ZM…)',
     addLabel: 'gateway',
     fields: [
@@ -138,6 +138,59 @@ export const CHANNELS = {
     addLabel: 'gateway',
     fields: [
       { key: 'secret_key', label: 'Secret key', secret: true, hint: 'PayChangu dashboard → Settings → API & Webhooks' },
+    ],
+    services: { pppoe: true, hotspot: true },
+  },
+  // Direct from the operator, the way Daraja is for Safaricom: no aggregator, the money lands in your own merchant wallet.
+  mtnmomo: {
+    name: 'MTN MoMo (direct)',
+    blurb: "MTN's own Request to Pay, like Daraja for MTN: the customer gets a prompt and enters their MoMo PIN, and the money lands in your MTN MoMo merchant account. Uganda, Ghana, Rwanda, Zambia, Cameroon and Côte d'Ivoire. Get the keys from MTN's MoMo partner portal for your country.",
+    codeLabel: 'Country code (UG, GH, RW, ZM, CM…)',
+    addLabel: 'gateway',
+    fields: [
+      { key: 'subscription_key', label: 'Subscription key (Collections)', secret: true, hint: 'The primary key of your Collections subscription' },
+      { key: 'api_user', label: 'API user', secret: false, hint: 'The API user ID MTN gave you (looks like 1a2b3c4d-…)' },
+      { key: 'api_key', label: 'API key', secret: true },
+      { key: 'target_environment', label: 'Target environment', optional: true, hint: 'Leave blank: it follows the country (e.g. mtnuganda). Only fill in if MTN gave you another' },
+      { key: 'api_base', label: 'API address', optional: true, hint: 'Leave blank unless MTN gave you a different address than proxy.momoapi.mtn.com' },
+      { key: 'sandbox', label: 'Test mode', hint: 'Type yes to use the MoMo sandbox (it only takes EUR); leave blank for live', optional: true },
+    ],
+    services: { pppoe: true, hotspot: true },
+  },
+  airtel: {
+    name: 'Airtel Money (direct)',
+    blurb: "Airtel's own collections API: the customer gets a prompt and enters their Airtel Money PIN, and the money lands in your Airtel Money merchant account. Uganda, Tanzania, Rwanda, Zambia, Malawi and Kenya. Get the keys from developers.airtel.africa.",
+    codeLabel: 'Country code (UG, TZ, RW, ZM, MW, KE)',
+    addLabel: 'gateway',
+    fields: [
+      { key: 'client_id', label: 'Client ID', secret: false },
+      { key: 'client_secret', label: 'Client secret', secret: true },
+      { key: 'sandbox', label: 'Test mode', hint: 'Type yes to use Airtel’s test system (openapiuat); leave blank for live', optional: true },
+    ],
+    services: { pppoe: true, hotspot: true },
+  },
+  mpesatz: {
+    name: 'Vodacom M-Pesa (Tanzania, direct)',
+    blurb: 'Vodacom’s own M-Pesa API, the Tanzanian Daraja: the customer gets a prompt and enters their M-Pesa PIN, and the money lands in your M-Pesa business number. Get the keys from the Vodacom M-Pesa OpenAPI portal.',
+    codeLabel: 'Country (Tanzania)',
+    addLabel: 'gateway',
+    fields: [
+      { key: 'api_key', label: 'API key', secret: true },
+      { key: 'public_key', label: 'Public key', secret: true, hint: 'The long public key shown in the OpenAPI portal, pasted whole' },
+      { key: 'service_provider_code', label: 'Business number (service provider code)', secret: false },
+      { key: 'sandbox', label: 'Test mode', hint: 'Type yes to use the sandbox; leave blank for live', optional: true },
+    ],
+    services: { pppoe: true, hotspot: true },
+  },
+  pesapal: {
+    name: 'Pesapal',
+    blurb: 'A Pesapal payment link: the customer pays with M-Pesa, MTN, Airtel, Tigo Pesa or a card. Kenya, Uganda, Tanzania, Rwanda, Zambia and Malawi. Paid straight into your Pesapal account.',
+    codeLabel: 'Country code (KE, UG, TZ, RW, ZM, MW)',
+    addLabel: 'gateway',
+    fields: [
+      { key: 'consumer_key', label: 'Consumer key', secret: true },
+      { key: 'consumer_secret', label: 'Consumer secret', secret: true },
+      { key: 'sandbox', label: 'Test mode', hint: 'Type yes to use Pesapal’s demo system; leave blank for live', optional: true },
     ],
     services: { pppoe: true, hotspot: true },
   },
@@ -445,6 +498,10 @@ export default function Gateways({ platform = false }) {
     yopayments: 'Yo! needs nothing pasted: the address is sent with every payment. Shown here for reference.',
     chapa: 'Chapa sends payments here by itself. Optionally also paste it in Chapa dashboard → Settings → Webhooks.',
     paychangu: 'PayChangu sends payments here by itself. Optionally also paste it in PayChangu dashboard → Settings → API & Webhooks.',
+    mtnmomo: 'MTN is sent this address with every payment. When MTN asks for your callback host, give the part between https:// and the next /.',
+    airtel: 'Airtel developer portal → your app → Callback URL: paste this.',
+    mpesatz: 'Vodacom answers on the payment request itself, so nothing needs pasting. Shown for reference.',
+    pesapal: 'Pesapal is given this address by itself on the first payment. Nothing to paste.',
   };
   const showWebhook = async (g) => {
     try {

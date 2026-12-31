@@ -17,13 +17,17 @@ import { COUNTRIES, normaliseMsisdn, tenantCountry } from '../phone.js';
  *   yopayments   Uganda: MTN Mobile Money and Airtel Money
  *   chapa        Ethiopia: telebirr, CBE Birr, M-Pesa Ethiopia, bank and card (hosted checkout)
  *   paychangu    Malawi: Airtel Money, TNM Mpamba and card (hosted checkout)
+ *   mtnmomo      MTN MoMo direct (Uganda, Ghana, Rwanda, Zambia, Cameroon, Côte d'Ivoire): MTN's own Request to Pay
+ *   airtel       Airtel Money direct (Uganda, Tanzania, Rwanda, Zambia, Malawi, Kenya): Airtel's own collections API
+ *   mpesatz      Vodacom M-Pesa Tanzania direct (M-Pesa OpenAPI C2B)
+ *   pesapal      Pesapal hosted checkout (Kenya, Uganda, Tanzania, Rwanda, Zambia, Malawi): mobile money and cards
  *
  * A payment is never credited because a webhook said so. Flutterwave and Paystack are asked directly (their verify
  * endpoints) before anything is applied; AzamPay and Yo! carry no checkable signature, so their callbacks are only
  * accepted on a URL holding the gateway's own secret, and the amount credited is always the one recorded when the charge
  * was started, never one the callback claims.
  */
-export const AFRICA_PROVIDERS = ['flutterwave', 'paystack', 'azampay', 'yopayments', 'chapa', 'paychangu'];
+export const AFRICA_PROVIDERS = ['flutterwave', 'paystack', 'azampay', 'yopayments', 'chapa', 'paychangu', 'mtnmomo', 'airtel', 'mpesatz', 'pesapal'];
 
 /** Credentials each provider needs, for the "test" button and for validation. */
 export const REQUIRED = {
@@ -33,6 +37,10 @@ export const REQUIRED = {
   yopayments: ['api_username', 'api_password'],
   chapa: ['secret_key'],
   paychangu: ['secret_key'],
+  mtnmomo: ['subscription_key', 'api_user', 'api_key'],
+  airtel: ['client_id', 'client_secret'],
+  mpesatz: ['api_key', 'public_key', 'service_provider_code'],
+  pesapal: ['consumer_key', 'consumer_secret'],
 };
 
 const http = axios.create({ timeout: 25000 });
@@ -47,6 +55,7 @@ const NETWORKS = {
   GH: [[/^233(24|54|55|59|53)/, 'MTN'], [/^233(20|50)/, 'VODAFONE'], [/^233(26|56|27|57)/, 'TIGO']],
   RW: [[/^250(78|79)/, 'MTN'], [/^250(72|73)/, 'AIRTEL']],
   ZM: [[/^260(96|76)/, 'MTN'], [/^260(97|77)/, 'AIRTEL']],
+  MW: [[/^265(99|98)/, 'AIRTEL'], [/^265(88|89)/, 'TNM']],
 };
 function networkOf(country, msisdn, fallback) {
   for (const [re, name] of NETWORKS[country] ?? []) if (re.test(msisdn)) return name;
@@ -80,7 +89,17 @@ const FLW_TYPE = {
 const flw = {
   async charge(creds, c) {
     const type = FLW_TYPE[c.country];
-    if (!type) throw new Error(`Flutterwave mobile money is not offered for ${COUNTRIES[c.country]?.name ?? c.country} here. Use Paystack for cards.`);
+    if (!type) {
+      // No mobile money here (Nigeria, South Africa…): a Flutterwave payment link for card, bank transfer or USSD.
+      const { data } = await http.post('https://api.flutterwave.com/v3/payments', {
+        tx_ref: c.txRef, amount: c.amount, currency: c.currency, redirect_url: ownCallback('flutterwave', c, creds),
+        customer: { email: c.email, phonenumber: c.msisdn, name: c.name || 'Customer' },
+        customizations: { title: 'Internet payment', description: c.description || 'Internet payment' },
+      }, { headers: { Authorization: `Bearer ${creds.secret_key}` } }).catch((e) => ({ data: e.response?.data }));
+      const link = data?.data?.link;
+      if (!link) throw new Error(data?.message ?? 'Flutterwave did not accept the charge');
+      return { redirectUrl: link, note: 'Open the link to pay by card, bank transfer or USSD' };
+    }
     const body = {
       tx_ref: c.txRef, amount: c.amount, currency: c.currency, email: c.email, phone_number: c.msisdn,
       fullname: c.name || 'Customer',
@@ -321,7 +340,265 @@ const paychangu = {
   },
 };
 
-const ADAPTERS = { flutterwave: flw, paystack, azampay, yopayments, chapa, paychangu };
+// ── Direct operator APIs: MTN MoMo, Airtel Money, Vodacom M-Pesa Tanzania ──────
+// The Daraja of each country: the operator itself pushes the prompt to the customer's phone and the money lands in the
+// ISP's own merchant wallet, no aggregator in between. Every payment is checked with the operator before it is credited.
+const tokenCache = new Map();   // `${provider}:${gateway id}:${extra}` -> { token, exp }
+const cached = async (key, make) => {
+  const hit = tokenCache.get(key);
+  if (hit && hit.exp > Date.now() + 60000) return hit.token;
+  const { token, ttl } = await make();
+  tokenCache.set(key, { token, exp: Date.now() + ttl * 1000 });
+  return token;
+};
+const apiError = (e, fallback) => {
+  const d = e?.response?.data;
+  const m = d?.message ?? d?.status?.message ?? d?.error_description ?? d?.error?.message ?? d?.output_ResponseDesc ?? d?.reason;
+  return new Error(typeof m === 'string' && m ? m : (typeof d === 'string' && d.trim() ? d.trim().slice(0, 200) : fallback));
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const wrongNetwork = (country, msisdn, want, label) => {
+  const net = networkOf(country, msisdn, null);
+  if (net && net !== want) throw Object.assign(new Error(`That number is not on ${label}. Use a number registered on ${label}.`), { status: 400 });
+};
+
+// MTN MoMo Open API (Collections → Request to Pay). Uganda, Ghana, Rwanda, Zambia, Cameroon, Côte d'Ivoire…
+const MOMO_ENV = { UG: 'mtnuganda', GH: 'mtnghana', RW: 'mtnrwanda', ZM: 'mtnzambia', CM: 'mtncameroon', CI: 'mtnivorycoast', ZA: 'mtnsouthafrica' };
+const momoBase = (creds) => String(creds.api_base ?? '').trim().replace(/\/+$/, '')
+  || (isSandbox(creds) ? 'https://sandbox.momodeveloper.mtn.com' : 'https://proxy.momoapi.mtn.com');
+const momoEnv = (creds, country) => (isSandbox(creds) ? 'sandbox' : String(creds.target_environment ?? '').trim() || MOMO_ENV[country]);
+const momoToken = (gwId, creds) => cached(`momo:${gwId}:${creds.api_user}`, async () => {
+  const basic = Buffer.from(`${String(creds.api_user).trim()}:${String(creds.api_key).trim()}`).toString('base64');
+  const { data } = await http.post(`${momoBase(creds)}/collection/token/`, null, {
+    headers: { Authorization: `Basic ${basic}`, 'Ocp-Apim-Subscription-Key': String(creds.subscription_key).trim() },
+  }).catch((e) => { throw apiError(e, 'MTN refused the API user, API key or subscription key'); });
+  if (!data?.access_token) throw new Error('MTN did not return an access token');
+  return { token: data.access_token, ttl: Number(data.expires_in) || 3600 };
+});
+const momoHeaders = async (gwId, creds, country) => {
+  const env = momoEnv(creds, country);
+  if (!env) throw new Error(`MTN MoMo has no market set for ${COUNTRIES[country]?.name ?? country}. Fill in "Target environment" on the gateway.`);
+  return {
+    Authorization: `Bearer ${await momoToken(gwId, creds)}`,
+    'X-Target-Environment': env,
+    'Ocp-Apim-Subscription-Key': String(creds.subscription_key).trim(),
+  };
+};
+const mtnmomo = {
+  async charge(creds, c, gwId) {
+    wrongNetwork(c.country, c.msisdn, 'MTN', 'MTN Mobile Money');
+    const ref = crypto.randomUUID();
+    const headers = { ...(await momoHeaders(gwId, creds, c.country)), 'X-Reference-Id': ref };
+    // The sandbox only knows EUR; the callback host has to match the one MTN was given, so the sandbox goes without it.
+    if (!isSandbox(creds)) headers['X-Callback-Url'] = ownCallback('mtnmomo', c, creds);
+    await http.post(`${momoBase(creds)}/collection/v1_0/requesttopay`, {
+      amount: String(c.amount), currency: isSandbox(creds) ? 'EUR' : c.currency, externalId: c.txRef,
+      payer: { partyIdType: 'MSISDN', partyId: c.msisdn },
+      payerMessage: String(c.description || 'Internet payment').slice(0, 150), payeeNote: 'Internet payment',
+    }, { headers }).catch((e) => { throw apiError(e, 'MTN did not accept the payment request'); });
+    return { redirectUrl: null, note: 'Approve the payment on your phone (enter your MoMo PIN)', providerRef: ref };
+  },
+  async verify(creds, stk) {
+    const ref = stk.purpose?.provider_ref;
+    if (!ref) return { state: 'pending' };
+    let data;
+    try {
+      ({ data } = await http.get(`${momoBase(creds)}/collection/v1_0/requesttopay/${encodeURIComponent(ref)}`,
+        { headers: await momoHeaders(stk.purpose?.gateway_id, creds, stk.purpose?.country) }));
+    } catch (e) {
+      if (stillWaiting(e)) return { state: 'pending' };
+      throw e;
+    }
+    const st = String(data?.status ?? '').toUpperCase();
+    if (st === 'SUCCESSFUL') {
+      if (!isSandbox(creds) && Number(data.amount) + 0.01 < Number(stk.amount)) return { state: 'failed', desc: 'Amount paid is less than expected' };
+      return { state: 'success', ref: String(data.financialTransactionId || ref) };
+    }
+    if (['FAILED', 'REJECTED', 'TIMEOUT', 'EXPIRED'].includes(st)) {
+      const why = String(data?.reason?.code ?? data?.reason ?? '').replace(/_/g, ' ').toLowerCase();
+      return { state: 'failed', desc: why ? `MTN: ${why}` : 'The payment was not approved' };
+    }
+    return { state: 'pending' };
+  },
+  parse: (req) => {
+    const b = req.body ?? {};
+    return { checkoutId: b.externalId ?? null, providerRef: b.referenceId ?? null, claimed: String(b.status ?? '').toLowerCase() };
+  },
+  async test(creds, gwId) { tokenCache.delete(`momo:${gwId}:${creds.api_user}`); await momoToken(gwId, creds); },
+};
+
+// Airtel Money Open API (Collections). Uganda, Tanzania, Rwanda, Zambia, Malawi, Kenya…
+const airtelBase = (creds) => (isSandbox(creds) ? 'https://openapiuat.airtel.africa' : 'https://openapi.airtel.africa');
+const airtelToken = (gwId, creds) => cached(`airtel:${gwId}:${creds.client_id}`, async () => {
+  const { data } = await http.post(`${airtelBase(creds)}/auth/oauth2/token`, {
+    client_id: String(creds.client_id).trim(), client_secret: String(creds.client_secret).trim(), grant_type: 'client_credentials',
+  }, { headers: { 'Content-Type': 'application/json', Accept: '*/*' } })
+    .catch((e) => { throw apiError(e, 'Airtel refused the client ID or client secret'); });
+  if (!data?.access_token) throw new Error('Airtel did not return an access token');
+  return { token: data.access_token, ttl: Number(data.expires_in) || 180 };
+});
+const airtelHeaders = async (gwId, creds, country, currency) => ({
+  Authorization: `Bearer ${await airtelToken(gwId, creds)}`, 'X-Country': country, 'X-Currency': currency,
+  'Content-Type': 'application/json', Accept: '*/*',
+});
+const airtel = {
+  async charge(creds, c, gwId) {
+    wrongNetwork(c.country, c.msisdn, 'AIRTEL', 'Airtel Money');
+    const national = c.msisdn.slice((COUNTRIES[c.country]?.cc ?? '').length);
+    const id = c.txRef.replace(/[^a-z0-9]/gi, '');   // Airtel takes letters and digits only
+    const { data } = await http.post(`${airtelBase(creds)}/merchant/v1/payments/`, {
+      reference: String(c.description || 'Internet payment').slice(0, 60),
+      subscriber: { country: c.country, currency: c.currency, msisdn: national },
+      transaction: { amount: c.amount, country: c.country, currency: c.currency, id },
+    }, { headers: await airtelHeaders(gwId, creds, c.country, c.currency) })
+      .catch((e) => { throw apiError(e, 'Airtel did not accept the payment request'); });
+    if (data?.status?.success === false) throw new Error(data?.status?.message ?? 'Airtel did not accept the payment request');
+    return { redirectUrl: null, note: 'Approve the payment on your phone (enter your Airtel Money PIN)', providerRef: id };
+  },
+  async verify(creds, stk) {
+    const id = stk.purpose?.provider_ref;
+    if (!id) return { state: 'pending' };
+    let data;
+    try {
+      ({ data } = await http.get(`${airtelBase(creds)}/standard/v1/payments/${encodeURIComponent(id)}`,
+        { headers: await airtelHeaders(stk.purpose?.gateway_id, creds, stk.purpose?.country, stk.purpose?.currency) }));
+    } catch (e) {
+      if (stillWaiting(e)) return { state: 'pending' };
+      throw e;
+    }
+    const t = data?.data?.transaction ?? {};
+    const st = String(t.status ?? '').toUpperCase();
+    if (st === 'TS') return { state: 'success', ref: String(t.airtel_money_id || t.id || id) };
+    if (['TF', 'TE', 'TR'].includes(st)) return { state: 'failed', desc: t.message ? `Airtel: ${t.message}` : 'The payment was not approved' };
+    return { state: 'pending' };
+  },
+  parse: (req) => {
+    const t = req.body?.transaction ?? {};
+    return { checkoutId: null, providerRef: t.id ?? null, claimed: String(t.status_code ?? '').toLowerCase() };
+  },
+  async test(creds, gwId) { tokenCache.delete(`airtel:${gwId}:${creds.client_id}`); await airtelToken(gwId, creds); },
+};
+
+// Vodacom M-Pesa Tanzania (M-Pesa OpenAPI, C2B single stage). The API key and session are sent RSA-encrypted with the
+// public key from the Vodacom portal. The request is held open until the customer answers, so the answer is handled in
+// the background and the payer's page polls as usual.
+const MPESA_TZ = (creds) => `https://openapi.m-pesa.com/${isSandbox(creds) ? 'sandbox' : 'openapi'}/ipg/v2/vodacomTZN`;
+const vodaBearer = (creds, text) => {
+  const raw = String(creds.public_key ?? '').replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const pem = `-----BEGIN PUBLIC KEY-----\n${raw.match(/.{1,64}/g)?.join('\n') ?? ''}\n-----END PUBLIC KEY-----`;
+  return `Bearer ${crypto.publicEncrypt({ key: pem, padding: crypto.constants.RSA_PKCS1_PADDING }, Buffer.from(String(text))).toString('base64')}`;
+};
+const vodaSession = (gwId, creds) => cached(`mpesatz:${gwId}`, async () => {
+  const { data } = await http.get(`${MPESA_TZ(creds)}/getSession/`, { headers: { Authorization: vodaBearer(creds, String(creds.api_key).trim()), Origin: '*' } })
+    .catch((e) => { throw apiError(e, 'Vodacom refused the API key or public key'); });
+  if (!data?.output_SessionID) throw new Error(data?.output_ResponseDesc ?? 'Vodacom did not open a session');
+  await sleep(3000);   // a new session takes a moment before Vodacom accepts it
+  return { token: data.output_SessionID, ttl: 50 * 60 };
+});
+const vodaConv = () => crypto.randomBytes(12).toString('hex');
+const mpesatz = {
+  async charge(creds, c, gwId) {
+    wrongNetwork(c.country, c.msisdn, 'VODACOM', 'Vodacom M-Pesa');
+    if (c.country !== 'TZ') throw new Error('Vodacom M-Pesa here is for Tanzania only.');
+    const session = await vodaSession(gwId, creds);
+    const reference = c.txRef.replace(/[^a-z0-9]/gi, '').slice(-20);
+    const call = axios.post(`${MPESA_TZ(creds)}/c2bPayment/singleStage/`, {
+      input_Amount: String(Math.round(c.amount)), input_Country: 'TZN', input_Currency: 'TZS',
+      input_CustomerMSISDN: c.msisdn, input_ServiceProviderCode: String(creds.service_provider_code).trim(),
+      input_ThirdPartyConversationID: vodaConv(), input_TransactionReference: reference,
+      input_PurchasedItemsDesc: String(c.description || 'Internet payment').slice(0, 60),
+    }, { headers: { Authorization: vodaBearer(creds, session), Origin: '*' }, timeout: 180000 })
+      .then(({ data }) => (data?.output_ResponseCode === 'INS-0' ? { state: 'success' } : { state: 'failed', desc: data?.output_ResponseDesc ?? 'The payment was not approved' }))
+      .catch((e) => ({ state: 'failed', desc: apiError(e, 'The payment was not approved').message }));
+    // An instant refusal (bad number, wrong shortcode) is shown at once; anything slower is the customer deciding.
+    const early = await Promise.race([call, sleep(5000).then(() => null)]);
+    if (early?.state === 'failed') throw new Error(`Vodacom: ${early.desc}`);
+    call.then(async (r) => {
+      await sleep(1500);   // the request row is written right after this returns
+      await handleStkResult('mpesatz', c.txRef, r.state === 'success' ? 0 : 1, r.desc ?? r.state, { ref: c.txRef, phone: c.msisdn });
+    }).catch((e) => console.error('mpesatz result:', e.message));
+    return { redirectUrl: null, note: 'Approve the payment on your phone (enter your M-Pesa PIN)', providerRef: reference };
+  },
+  async verify(creds, stk) {
+    const reference = stk.purpose?.provider_ref;
+    if (!reference) return { state: 'pending' };
+    try {
+      const session = await vodaSession(stk.purpose?.gateway_id, creds);
+      const { data } = await http.get(`${MPESA_TZ(creds)}/queryTransactionStatus/`, {
+        params: { input_QueryReference: reference, input_ServiceProviderCode: String(creds.service_provider_code).trim(), input_ThirdPartyConversationID: vodaConv(), input_Country: 'TZN' },
+        headers: { Authorization: vodaBearer(creds, session), Origin: '*' },
+      });
+      const st = String(data?.output_ResponseTransactionStatus ?? '').toLowerCase();
+      if (st === 'completed') return { state: 'success', ref: stk.checkout_id };
+      if (['failed', 'cancelled', 'expired', 'declined'].includes(st)) return { state: 'failed', desc: 'The payment was not approved' };
+    } catch { /* not known yet: keep waiting */ }
+    return { state: 'pending' };
+  },
+  parse: (req) => ({ checkoutId: null, providerRef: req.body?.input_ThirdPartyReference ?? req.body?.input_TransactionReference ?? null, claimed: '' }),
+  async test(creds, gwId) { tokenCache.delete(`mpesatz:${gwId}`); await vodaSession(gwId, creds); },
+};
+
+// ── Pesapal (Kenya, Uganda, Tanzania, Rwanda, Zambia, Malawi) ─────────────────
+// Hosted checkout: the customer opens a link and pays with M-Pesa, MTN, Airtel, Tigo Pesa or a card. Pesapal is told our
+// address once (its "IPN") and the payment is only credited after asking Pesapal for its status.
+const pesapalBase = (creds) => (isSandbox(creds) ? 'https://cybqa.pesapal.com/pesapalv3' : 'https://pay.pesapal.com/v3');
+const pesapalToken = (gwId, creds) => cached(`pesapal:${gwId}:${creds.consumer_key}`, async () => {
+  const { data } = await http.post(`${pesapalBase(creds)}/api/Auth/RequestToken`,
+    { consumer_key: String(creds.consumer_key).trim(), consumer_secret: String(creds.consumer_secret).trim() },
+    { headers: { Accept: 'application/json', 'Content-Type': 'application/json' } })
+    .catch((e) => { throw apiError(e, 'Pesapal refused the consumer key or secret'); });
+  if (!data?.token) throw new Error(data?.error?.message ?? data?.message ?? 'Pesapal refused the consumer key or secret');
+  return { token: data.token, ttl: 4 * 60 };
+});
+const pesapalHeaders = async (gwId, creds) => ({ Authorization: `Bearer ${await pesapalToken(gwId, creds)}`, Accept: 'application/json', 'Content-Type': 'application/json' });
+const pesapal = {
+  async charge(creds, c, gwId) {
+    const headers = await pesapalHeaders(gwId, creds);
+    const back = ownCallback('pesapal', c, creds);
+    let ipn = creds.ipn_id && creds.ipn_url === back ? creds.ipn_id : null;
+    if (!ipn) {
+      const { data } = await http.post(`${pesapalBase(creds)}/api/URLSetup/RegisterIPN`, { url: back, ipn_notification_type: 'POST' }, { headers })
+        .catch((e) => { throw apiError(e, 'Pesapal did not accept our confirmation address'); });
+      ipn = data?.ipn_id;
+      if (!ipn) throw new Error(data?.error?.message ?? 'Pesapal did not accept our confirmation address');
+      await pool.query('update tenant_payment_config set credentials = credentials || $2::jsonb where id=$1', [gwId, JSON.stringify({ ipn_id: ipn, ipn_url: back })]);
+    }
+    const n = splitName(c.name);
+    const { data } = await http.post(`${pesapalBase(creds)}/api/Transactions/SubmitOrderRequest`, {
+      id: c.txRef, currency: c.currency, amount: c.amount, description: String(c.description || 'Internet payment').slice(0, 100),
+      callback_url: back, notification_id: ipn,
+      billing_address: { phone_number: c.msisdn, email_address: c.email, country_code: c.country, first_name: n.first, last_name: n.last },
+    }, { headers }).catch((e) => { throw apiError(e, 'Pesapal did not accept the payment'); });
+    if (!data?.redirect_url) throw new Error(data?.error?.message ?? data?.message ?? 'Pesapal did not accept the payment');
+    return { redirectUrl: data.redirect_url, note: 'Open the link to pay with mobile money or card', providerRef: data.order_tracking_id ?? null };
+  },
+  async verify(creds, stk) {
+    const tracking = stk.purpose?.provider_ref;
+    if (!tracking) return { state: 'pending' };
+    let data;
+    try {
+      ({ data } = await http.get(`${pesapalBase(creds)}/api/Transactions/GetTransactionStatus`,
+        { params: { orderTrackingId: tracking }, headers: await pesapalHeaders(stk.purpose?.gateway_id, creds) }));
+    } catch (e) {
+      if (stillWaiting(e)) return { state: 'pending' };
+      throw e;
+    }
+    const code = Number(data?.status_code);
+    if (code === 1) {
+      if (Number(data.amount) + 0.01 < Number(stk.amount)) return { state: 'failed', desc: 'Amount paid is less than expected' };
+      return { state: 'success', ref: String(data.confirmation_code || tracking) };
+    }
+    if (code === 2 || code === 3) return { state: 'failed', desc: data?.payment_status_description ? `Pesapal: ${data.payment_status_description}` : 'The payment was not completed' };
+    return { state: 'pending' };
+  },
+  parse: (req) => {
+    const b = { ...(req.query ?? {}), ...(req.body ?? {}) };
+    return { checkoutId: b.OrderMerchantReference ?? b.orderMerchantReference ?? null, providerRef: b.OrderTrackingId ?? b.orderTrackingId ?? null, claimed: '' };
+  },
+  async test(creds, gwId) { tokenCache.delete(`pesapal:${gwId}:${creds.consumer_key}`); await pesapalToken(gwId, creds); },
+};
+
+const ADAPTERS = { flutterwave: flw, paystack, azampay, yopayments, chapa, paychangu, mtnmomo, airtel, mpesatz, pesapal };
 
 /** "Is this credential set accepted by the provider?" — null when fine, otherwise the problem in words. */
 export async function testCredentials(provider, gwId, creds) {
@@ -438,7 +715,7 @@ async function confirm(req) {
 }
 
 router.all(['/:provider/:gatewayId', '/:provider/:gatewayId/:outcome'], (req, res) => {
-  // Chapa and PayChangu send the customer's browser back here after paying: give them a page, not JSON.
+  // Chapa, PayChangu, Pesapal and Flutterwave links send the customer's browser back here after paying: give them a page, not JSON.
   if (req.method === 'GET' && req.accepts(['json', 'html']) === 'html') {
     res.status(200).type('html').send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment</title>'
       + '<body style="font-family:system-ui,sans-serif;text-align:center;padding:18vh 20px;color:#161a17"><h2>Thank you</h2>'
