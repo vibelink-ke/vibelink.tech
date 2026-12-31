@@ -438,6 +438,7 @@ export const api = {
   closeChat: (id) => post(`/api/live-chats/${id}/close`, {}),
   platformSupport: (since = 0) => get(`/api/platform-support?since=${since}`),
   sendPlatformSupport: (body) => post('/api/platform-support/messages', { body }),
+  endPlatformSupport: () => post('/api/platform-support/end', {}),
   liveBot: () => get('/api/live-support/bot'),
   setLiveBot: (enabled) => put('/api/live-support/bot', { enabled }),
 

@@ -617,7 +617,8 @@
       "Payment gateways and hotspot payment methods now list only what works in your own country, and new gateways are set to your country automatically.",
       "WhatsApp on your own number: connect your WhatsApp Business number under Settings → WhatsApp. Reminders, receipts and vouchers go out on WhatsApp next to SMS, and customers' WhatsApp replies come into Live support, where the assistant and your staff answer them.",
       "Talk to support: the round chat button in the bottom corner opens a chat with the Vibelink support team, from any page, even when your licence has run out.",
-      "Talk to support now has a Chat with us on WhatsApp button, if you'd rather reach the support team on WhatsApp."
+      "Talk to support now has a Chat with us on WhatsApp button, if you'd rather reach the support team on WhatsApp.",
+      "Talk to support: a WhatsApp us button and End chat at the top of the chat, and an assistant that answers common questions (routers, payments, SMS, licence, hotspot, staff) in English or Swahili when the support team is offline."
     ]
   }
 ]

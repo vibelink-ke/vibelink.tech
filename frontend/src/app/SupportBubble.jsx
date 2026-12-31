@@ -52,7 +52,7 @@ function Thread({ messages, mineSender, emptyText }) {
               {m.body}
             </div>
             <div style={{ fontSize: 10.5, color: color.muted, marginTop: 2, textAlign: mine ? 'right' : 'left' }}>
-              {m.author ? `${m.author} · ` : ''}{when(m.created_at)}
+              {(m.author ?? (m.sender === 'bot' ? 'Assistant' : null)) ? `${m.author ?? 'Assistant'} · ` : ''}{when(m.created_at)}
             </div>
           </div>
         );
@@ -97,6 +97,7 @@ function IspPanel({ open, onUnread }) {
   const [messages, setMessages] = useState([]);
   const [available, setAvailable] = useState(null);
   const [whatsapp, setWhatsapp] = useState(null);
+  const [chatId, setChatId] = useState(null);
   const last = useRef(0);
 
   const poll = useCallback(async () => {
@@ -104,6 +105,7 @@ function IspPanel({ open, onUnread }) {
       const r = await api.platformSupport(last.current);
       setAvailable(r.available);
       setWhatsapp(r.whatsapp ?? null);
+      setChatId(r.chatId ?? null);
       if (!r.chatId) { last.current = 0; setMessages([]); return; }
       if (r.messages.length) {
         last.current = r.messages[r.messages.length - 1].id;
@@ -133,14 +135,34 @@ function IspPanel({ open, onUnread }) {
   const waText = `Hello, this is ${store.session?.name ?? ''} from ${store.session?.company ?? 'our ISP'}. I need help with: `;
   return (
     <>
-      {whatsapp && (
-        <a
-          href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener noreferrer"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, margin: '10px 12px 0', padding: '9px 12px', borderRadius: 10, background: '#25d366', color: '#fff', fontWeight: 600, fontSize: 13.5, textDecoration: 'none' }}
-        >
-          <WhatsAppIcon /> Chat with us on WhatsApp
-        </a>
-      )}
+      <div style={{ display: 'flex', gap: 8, padding: '10px 12px', borderBottom: `1px solid ${color.line}`, background: color.cardBg }}>
+        {whatsapp ? (
+          <a
+            href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener noreferrer"
+            style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '8px 10px', borderRadius: 10, background: '#25d366', color: '#fff', fontWeight: 600, fontSize: 13, textDecoration: 'none' }}
+          >
+            <WhatsAppIcon /> WhatsApp us
+          </a>
+        ) : <span style={{ flex: 1, fontSize: 12, color: color.muted, alignSelf: 'center' }}>Chat with the support team here.</span>}
+        {chatId && (
+          <button
+            type="button"
+            onClick={async () => {
+              if (!window.confirm('End this chat? Writing again starts a new one.')) return;
+              try {
+                await api.endPlatformSupport();
+                last.current = 0;
+                setMessages([]);
+                setChatId(null);
+                store.toast('Chat ended');
+              } catch (e) { store.toast(e.message); }
+            }}
+            style={{ border: `1px solid ${color.line}`, background: color.cardBg, color: color.inkSoft, borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+          >
+            End chat
+          </button>
+        )}
+      </div>
       <Thread
         messages={messages}
         mineSender="visitor"
@@ -229,8 +251,15 @@ function OwnerPanel({ open, onUnread }) {
       </>
     );
   }
+  const noWhatsapp = !store.settings?.org?.support_phone;
   return (
     <div style={{ flex: 1, overflowY: 'auto' }}>
+      {noWhatsapp && (
+        <div style={{ margin: 10, padding: '9px 11px', borderRadius: 10, background: color.amberBg, color: color.amberInk, fontSize: 12.5, lineHeight: 1.45 }}>
+          ISPs get a WhatsApp us button once your Support WhatsApp is saved.{' '}
+          <button type="button" onClick={() => navigate('/settings?tab=general')} style={{ border: 'none', background: 'none', padding: 0, color: color.amberInk, fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>Add it in Settings</button>
+        </div>
+      )}
       {!chats.length && <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: color.muted }}>No ISP is waiting for support.</div>}
       {chats.map((c) => (
         <button

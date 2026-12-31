@@ -6634,7 +6634,7 @@ async function ispSupportTarget(req) {
   return owner && owner !== req.tenant.id ? owner : null;
 }
 const openIspChat = async (owner, tenantId) => (await pool.query(
-  "select id, status from live_chats where tenant_id=$1 and channel='isp' and visitor_ref=$2 and status<>'closed' order by started_at desc limit 1",
+  "select id, status, bot_state from live_chats where tenant_id=$1 and channel='isp' and visitor_ref=$2 and status<>'closed' order by started_at desc limit 1",
   [owner, tenantId])).rows[0] ?? null;
 
 app.get('/api/platform-support', requirePermission('platform_support.chat'), wrap(async (req, res) => {
@@ -6673,12 +6673,26 @@ app.post('/api/platform-support/messages', requirePermission('platform_support.c
   await pool.query("insert into chat_messages (tenant_id, chat_id, sender, body, staff_id) values ($1,$2,'visitor',$3,$4)",
     [owner, chat.id, body, req.session?.staff_id ?? null]);
   await pool.query('update live_chats set last_visitor_at=now(), display_name=$2 where id=$1', [chat.id, company]);
+  // Nobody on the team online: the assistant answers (isp-assistant.js). Never allowed to lose the ISP's message.
+  await (await import('./isp-assistant.js')).assist({ id: chat.id, tenant_id: owner, bot_state: chat.bot_state }, body, { isNew: !chat.bot_state && turn })
+    .catch((e) => console.error('isp assistant:', e.message));
   if (turn) {
     const { notifyOwner } = await import('./jobs.js');
     await notifyOwner(owner, `${company} (${req.session?.name ?? 'staff'}): ${body.slice(0, 140)}`,
       { url: `/live-support?chat=${chat.id}`, title: 'An ISP needs support' }).catch(() => {});
   }
   res.json({ ok: true, chatId: chat.id });
+}));
+
+/** The ISP ends the conversation. Writing again starts a new one. */
+app.post('/api/platform-support/end', requirePermission('platform_support.chat'), wrap(async (req, res) => {
+  const owner = await ispSupportTarget(req);
+  const chat = owner ? await openIspChat(owner, req.tenant.id) : null;
+  if (!chat) return res.json({ ok: true });
+  await pool.query("insert into chat_messages (tenant_id, chat_id, sender, body) values ($1,$2,'bot',$3)",
+    [owner, chat.id, `${req.session?.name ?? 'The ISP'} ended the chat.`]);
+  await pool.query("update live_chats set status='closed', closed_at=now() where id=$1", [chat.id]);
+  res.json({ ok: true });
 }));
 
 // ── WhatsApp (Meta Cloud API): the ISP's own number ──
