@@ -136,6 +136,18 @@ app.use('/api/settings/logo', express.json({ limit: '1mb' }));
 app.use('/api/open', express.json({ limit: '25mb' }));
 app.use('/api/skyplan/items', express.json({ limit: '8mb' }));
 app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
+
+// Any API request slower than 1.5 s is logged with its path and time, so a slow screen can be traced to the query behind
+// it: docker logs billing-api 2>&1 | grep 'slow request'
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/')) return next();
+  const t0 = process.hrtime.bigint();
+  res.on('finish', () => {
+    const ms = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
+    if (ms > 1500) console.warn(`slow request: ${req.method} ${req.path} ${ms}ms (${res.statusCode})`);
+  });
+  next();
+});
 /*
  * Cloudflare sits in front of the server and swaps any 502 or 504 coming from it for its own "Bad gateway" page, so the reason in our
  * reply never reached the screen (it read "502 on /api/…"). A gateway that refused something (M-Pesa, KopoKopo, a router) is answered
