@@ -85,7 +85,7 @@ function Bubble({ from, text, mine }) {
 
 /** What the visitor typed as their name, or the number they gave when they did not. */
 const visitorName = (c) => {
-  const wa = c.channel === 'whatsapp' ? ' (WhatsApp)' : c.channel === 'isp' ? ' (ISP)' : '';
+  const wa = c.channel === 'whatsapp' ? ' (WhatsApp)' : c.channel === 'isp' ? ' (ISP)' : c.channel === 'website' ? ' (website)' : '';
   if (c.display_name && !/^(guest|hotspot guest)$/i.test(c.display_name)) return c.display_name + wa;
   return (c.visitor_ref && c.visitor_ref !== 'anonymous' ? c.visitor_ref : 'Visitor') + wa;
 };

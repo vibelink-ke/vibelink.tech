@@ -35,7 +35,7 @@ function WhatsAppIcon() {
   );
 }
 
-export default function PortalChatBubble({ me }) {
+export default function PortalChatBubble({ me, intro = null }) {
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState({ company: '', whatsapp: null });
   const [chat, setChat] = useState(null);   // { id, token, messages, note }
@@ -173,7 +173,7 @@ export default function PortalChatBubble({ me }) {
           <div style={{ flex: 1, overflowY: 'auto', padding: 12, background: '#fafaff', display: 'flex', flexDirection: 'column', gap: 8 }}>
             {!chat && !form && (
               <div style={{ display: 'grid', gap: 10 }}>
-                <span style={{ fontSize: 13.5, color: C.muted }}>Chat with our support team. We usually reply within minutes; when nobody is online, our assistant helps straight away.</span>
+                <span style={{ fontSize: 13.5, color: C.muted }}>{intro ?? 'Chat with our support team. We usually reply within minutes; when nobody is online, our assistant helps straight away.'}</span>
                 <button type="button" style={primary} onClick={begin}>Start chat</button>
               </div>
             )}

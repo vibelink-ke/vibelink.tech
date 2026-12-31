@@ -2737,14 +2737,30 @@ function filter(){
  * conversation. Without it the chat id alone would let anyone read somebody
  * else's by guessing.
  */
+/** The platform's own website (the root domain, with or without www): its chats go to the platform owner. */
+const isPlatformSite = (req) => String(req.hostname ?? '').toLowerCase().replace(/^www\./, '') === (process.env.ROOT_DOMAIN ?? 'vibelink.tech').toLowerCase();
+/** Whose chat this is: the ISP the address belongs to, or on the platform's website, the platform owner (platformSite). */
+async function chatTenant(req) {
+  const t = await tenantByHost(req.hostname) ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  if (t || !isPlatformSite(req)) return t ?? null;
+  const { ownerTenantId } = await import('./charges.js');
+  const id = await ownerTenantId();
+  const { rows: [o] } = id ? await pool.query('select * from tenants where id=$1', [id]) : { rows: [] };
+  return o ? { ...o, platformSite: true } : null;
+}
+
 /** For the chat panel before a chat starts: the ISP's name and its support number in WhatsApp form (or null). */
 app.get('/chat/info', wrap(async (req, res) => {
-  const tenant = await tenantByHost(req.hostname)
-    ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  const tenant = await chatTenant(req);
   if (!tenant) return res.status(404).json({ error: 'Unknown network' });
   const raw = String(tenant.support_phone ?? '').replace(/[^0-9]/g, '');
   let whatsapp = raw ? (raw.startsWith('0') ? `254${raw.slice(1)}` : raw) : null;
   try { const { normaliseMsisdn, tenantCountry } = await import('./phone.js'); if (raw) whatsapp = normaliseMsisdn(raw, await tenantCountry(tenant.id)) ?? whatsapp; } catch { /* no phone.js here: Kenyan numbers */ }
+  if (tenant.platformSite) {
+    // The website's own WhatsApp (admin console → Website), as the page itself shows it.
+    const S = await (await import('./site-assistant.js')).siteContent();
+    return res.json({ company: 'Vibelink', whatsapp: String(S.contact?.whatsapp ?? '').replace(/[^0-9]/g, '') || whatsapp });
+  }
   res.json({ company: tenant.name ?? '', whatsapp });
 }));
 
@@ -2753,8 +2769,7 @@ const teamOnline = async (tenantId) => (await pool.query(
   "select exists(select 1 from staff where tenant_id=$1 and last_seen > now() - interval '2 minutes') as any", [tenantId])).rows[0]?.any === true;
 
 app.post('/chat/start', chatStartLimiter, wrap(async (req, res) => {
-  const tenant = await tenantByHost(req.hostname)
-    ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  const tenant = await chatTenant(req);
   if (!tenant) return res.status(404).json({ error: 'Unknown network' });
 
   const name = String(req.body?.name ?? '').trim().slice(0, 60) || 'Guest';
@@ -2787,6 +2802,8 @@ app.post('/chat/start', chatStartLimiter, wrap(async (req, res) => {
       [tenant.id, phone ?? 'anonymous', token, name]);
   });
   const chat = chatRow.rows[0];
+  // From the platform's website: marked so Live support shows where it came from, and answered by the website's assistant.
+  if (tenant.platformSite) await pool.query("update live_chats set channel='website' where id=$1", [chat.id]).catch(() => {});
 
   // An immediate acknowledgment when nobody's actually around to answer —
   // the standard shape for this (see the WhatsApp/live-chat research this
@@ -2843,6 +2860,10 @@ app.post('/chat/start', chatStartLimiter, wrap(async (req, res) => {
   // The assistant's hello, if the tenant has it on. Never allowed to fail the chat.
   // The assistant's hello, if the tenant has it on, or whenever nobody is online to answer. Never allowed to fail the chat.
   const nobodyOnline = !(await teamOnline(tenant.id).catch(() => true));
+  if (tenant.platformSite) {
+    if (nobodyOnline) await (await import('./site-assistant.js')).siteAssist({ id: chat.id, tenant_id: tenant.id }, '', { first: true }).catch((e) => console.error('site assistant:', e.message));
+    return res.json({ chatId: chat.id, token });
+  }
   await (await import('./chatbot.js')).botStart({ id: chat.id, tenant_id: tenant.id, display_name: name, device_router: deviceRouter, subscriber_id: subscriberId }, { force: nobodyOnline }).catch((e) => console.error('chat bot:', e.message));
   res.json({ chatId: chat.id, token });
 }));
@@ -2853,7 +2874,7 @@ app.post('/chat/:id/message', chatMessageLimiter, wrap(async (req, res) => {
   if (!body) return res.status(400).json({ error: 'Type a message first' });
 
   const { rows: [chat] } = await pool.query(
-    "select id, tenant_id, status from live_chats where id=$1 and token=$2",
+    "select id, tenant_id, status, channel, bot_state from live_chats where id=$1 and token=$2",
     [req.params.id, String(req.body?.token ?? '')]);
   if (!chat) return res.status(404).json({ error: 'That conversation has ended' });
   if (chat.status === 'closed') return res.status(409).json({ error: 'That conversation was closed' });
@@ -2864,6 +2885,10 @@ app.post('/chat/:id/message', chatMessageLimiter, wrap(async (req, res) => {
   await pool.query('update live_chats set last_visitor_at=now() where id=$1', [chat.id]);
   // Answers while nobody has taken the chat; a failure here must never lose the visitor's own message.
   const nobodyOnline = !(await teamOnline(chat.tenant_id).catch(() => true));
+  if (chat.channel === 'website') {
+    if (nobodyOnline && chat.status === 'waiting') await (await import('./site-assistant.js')).siteAssist(chat, body).catch((e) => console.error('site assistant:', e.message));
+    return res.json({ ok: true });
+  }
   await (await import('./chatbot.js')).botReply(chat.id, body, { force: nobodyOnline }).catch((e) => console.error('chat bot:', e.message));
   res.json({ ok: true });
 }));

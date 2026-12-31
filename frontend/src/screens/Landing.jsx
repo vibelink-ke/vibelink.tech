@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { SITE_DEFAULTS, mergeSite, safeHref } from '../site/siteContent';
+import PortalChatBubble from '../app/PortalChatBubble';
 
 /**
  * The public page of the platform, shown on the root domain only (an ISP registers here, then works on their own
@@ -358,6 +359,8 @@ export default function Landing({ onRegister, content }) {
           <span>{c.location}{c.email ? <> · <a href={safeHref(`mailto:${c.email}`)} style={{ color: 'inherit' }}>{c.email}</a></> : null}</span>
         </div>
       </footer>
+      {/* Talk to us: the round chat button. Not in the admin console's preview of the page (content is passed there). */}
+      {!content && <PortalChatBubble me={null} intro="Questions about Vibelink? Ask here: pricing, getting started, the demo, routers or payments. We usually reply within minutes; when we are offline, our assistant answers straight away." />}
     </div>
   );
 }
