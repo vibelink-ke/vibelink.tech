@@ -51,7 +51,8 @@ const fakePhone = (n) => `07${String(10000000 + n * 137).slice(0, 8)}`;
 export async function resetDemoTenant(password) {
   // Only ever in the demo's own database, never beside real tenants (demo-mode.js).
   assertDemoDatabase();
-  const demoPassword = password || process.env.DEMO_PASSWORD || 'DemoFiber2026!';
+  // The same password the website's Live demo card shows (frontend/src/site/siteContent.js, screens.demo). Change both together.
+  const demoPassword = password || process.env.DEMO_PASSWORD || 'demo@123';
   const c0 = await pool.connect();
   try {
     await c0.query('begin');
