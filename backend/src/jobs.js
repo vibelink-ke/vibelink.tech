@@ -875,18 +875,27 @@ async function expireStuckStkRequests() {
     ['expireStuckStkRequests']);
 }
 
+/**
+ * Invoice numbers are INV-<YYMM>-<start of the customer's id>. A customer billed twice in one month (paid, then due again: weekly
+ * plans, or renewing early) would get the same number twice, and that one clash failed the whole insert, so nobody was invoiced
+ * that day. A repeat now gets -2, -3… on the end, and "on conflict do nothing" means one odd row can never block everyone else.
+ */
 async function generateInvoices() {
   await pool.query(`
     insert into invoices (tenant_id, subscriber_id, plan_id, number, amount, due_date)
     select s.tenant_id, s.id, s.plan_id,
-           'INV-' || to_char(now(),'YYMM') || '-' || substr(s.id::text,1,6),
+           x.base || case when b.taken = 0 then '' else '-' || (b.taken + 1) end,
            coalesce(s.custom_price, p.price), (s.expires_at)::date
     from subscribers s join plans p on p.id = s.plan_id
+    cross join lateral (select 'INV-' || to_char(now(),'YYMM') || '-' || substr(s.id::text,1,6) as base) x
+    cross join lateral (select count(*) as taken from invoices i
+                         where i.tenant_id = s.tenant_id and (i.number = x.base or i.number like x.base || '-%')) b
     where s.status in ('active','grace')
       and s.expires_at between now() and now() + interval '3 days'
       and s.tenant_id in (${enabledTenants})
       and not exists (select 1 from invoices i
-                      where i.subscriber_id = s.id and i.status in ('open','partial'))`,
+                      where i.subscriber_id = s.id and i.status in ('open','partial'))
+    on conflict (tenant_id, number) do nothing`,
     ['generateInvoices']);
 }
 
