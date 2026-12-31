@@ -119,6 +119,10 @@ export async function connectManual(tenantId, { phoneNumberId, wabaId, accessTok
     throw Object.assign(new Error('Fill in the phone number ID, WhatsApp Business account ID, access token and app secret.'), { status: 400 });
   const details = await numberDetails(f.phoneNumberId, f.token);
   await subscribe(f.wabaId, f.token);
+  // A number added in the Meta app may not be switched on for the Cloud API yet. Registering it does that; one that
+  // already is (or that has its own two-step PIN) answers with an error, which is fine to ignore.
+  await http.post(`/${encodeURIComponent(f.phoneNumberId)}/register`, { messaging_product: 'whatsapp', pin: String(crypto.randomInt(100000, 1000000)) },
+    { headers: { Authorization: `Bearer ${f.token}` } }).catch(() => {});
   await save(tenantId, { ...f, ...details, via: 'manual' });
   await createTemplate(tenantId).catch((e) => console.error('whatsapp template:', e.message));
   return status(tenantId);

@@ -22,6 +22,82 @@ function loadFacebookSdk(appId) {
   });
 }
 
+/** Step by step, for an ISP connecting its own number. Meta renames menus now and then; the order stays the same. */
+const GUIDE = [
+  ['Get the number ready', [
+    'Pick a phone number that can receive an SMS or a call. It becomes your business WhatsApp number.',
+    'It must not be on the WhatsApp or WhatsApp Business app. If it is, open the app → Settings → Account → Delete my account first (back up chats you want to keep).',
+    'Have your business name, address, email and, if you have them, your website and registration certificate.',
+  ]],
+  ['Create your Meta business account', [
+    'Go to business.facebook.com and sign in with your Facebook account.',
+    'Create a business portfolio: your business name, your name and your business email. Confirm the email Meta sends.',
+    'Optional but recommended: Business settings → Security Centre → Start verification, and upload your registration certificate. Unverified businesses can message about 250 customers a day; verified ones far more.',
+  ]],
+  ['Create a Meta app', [
+    'Go to developers.facebook.com → My Apps → Create app.',
+    'Choose "Other", then the "Business" app type. Give it a name (e.g. your ISP name) and pick the business portfolio you just made.',
+    'On the app page, find WhatsApp and press Set up.',
+  ]],
+  ['Add your phone number', [
+    'In the app: WhatsApp → API Setup → Add phone number.',
+    'Enter the display name customers will see (it must match your business name), your category and a short description.',
+    'Enter the number, choose SMS or voice call, and type in the code Meta sends.',
+    'In WhatsApp Manager → Payment methods, add a card: Meta bills the messages your business starts.',
+  ]],
+  ['Make a permanent access token', [
+    'business.facebook.com → Business settings → Users → System users → Add. Give it a name and the Admin role.',
+    'Press Assign assets: give it your app (full control) and your WhatsApp account (full control).',
+    'Press Generate new token, pick your app, set expiry to Never, and tick whatsapp_business_messaging and whatsapp_business_management.',
+    'Copy the token straight into the box below. Meta shows it only once; keep it private.',
+  ]],
+  ['Copy the IDs and the app secret', [
+    'In the app: WhatsApp → API Setup, choose your number under "From". Copy the Phone number ID and the WhatsApp Business account ID.',
+    'App settings → Basic → App secret → Show. Copy it.',
+  ]],
+  ['Connect it here', [
+    'Press "Connect with my own Meta app" below, fill in the four boxes and press Connect.',
+    'This screen then shows a Callback URL and a Verify token.',
+  ]],
+  ['Let customers\' replies reach you', [
+    'In the app: WhatsApp → Configuration → Webhook → Edit. Paste the Callback URL and Verify token from this screen, then Verify and save.',
+    'Under Webhook fields press Manage and subscribe to "messages".',
+    'App settings → Basic: add a privacy policy link (your website\'s is fine), then switch the app from Development to Live at the top of the page.',
+  ]],
+  ['Wait for the template, then test', [
+    'Meta reviews the message template we sent for you. It usually takes minutes, sometimes a day; "Check template" shows where it is.',
+    'When it says Approved, use "Send a test" to your own phone. Reminders and receipts now go out on WhatsApp too.',
+  ]],
+];
+
+function Guide({ embedded }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: color.inkSoft, lineHeight: 1.6 }}>
+        <li>Have a phone number that is <b>not</b> on the WhatsApp app (or delete it from the app first), and your business details.</li>
+        {embedded
+          ? <li>Press <b>Connect WhatsApp</b>, sign in to Facebook, and follow Meta's steps. Meta sends a code to the number.</li>
+          : <li>Set the number up in your own Meta app and connect it below. The full steps are in the guide.</li>}
+        <li>Meta checks the message template; once approved, reminders and receipts go out on WhatsApp too.</li>
+      </ol>
+      <div><Button size="sm" onClick={() => setOpen((x) => !x)}>{open ? 'Hide the step-by-step guide' : 'Step-by-step guide'}</Button></div>
+      {open && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13, color: color.inkSoft, lineHeight: 1.55 }}>
+          {GUIDE.map(([title, steps], i) => (
+            <div key={title}>
+              <div style={{ fontWeight: 600, color: color.ink, marginBottom: 4 }}>{i + 1}. {title}</div>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {steps.map((t) => <li key={t}>{t}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const TEMPLATE_WORDS = {
   APPROVED: ['active', 'Approved'],
   PENDING: ['pending', 'Waiting for Meta'],
@@ -172,11 +248,7 @@ export default function WhatsAppCloud() {
           </>
         ) : (
           <>
-            <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: color.inkSoft, lineHeight: 1.6 }}>
-              <li>Have a phone number that is <b>not</b> on the WhatsApp app (or delete it from the app first), and your business details.</li>
-              <li>Press <b>Connect WhatsApp</b>, sign in to Facebook, and follow Meta's steps. Meta sends a code to the number.</li>
-              <li>Meta checks the message template; once approved, reminders and receipts go out on WhatsApp too.</li>
-            </ol>
+            <Guide embedded={!!s.embedded} />
             {s.embedded ? (
               <div>
                 <Button variant="primary" disabled={busy === 'connect'} onClick={connect}>
