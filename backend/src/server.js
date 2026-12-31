@@ -14401,7 +14401,8 @@ app.get('/api/vouchers', requirePermission('hotspot.view'), wrap(async (req, res
            -- The M-Pesa/KopoKopo reference that paid for this code, for the
            -- same reason a receipt names the transaction it came from.
            pay.provider_ref as mpesa_ref, pay.provider as pay_provider
-      from vouchers v
+      -- The newest 1,000 first, then the per-voucher lookups for those only (they ran for every voucher before the limit).
+      from (select * from vouchers where tenant_id=$1 order by created_at desc limit 1000) v
       left join plans p on p.id = v.plan_id
       left join payments pay on pay.voucher_id = v.id
       left join lateral (

@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { servesSubdomain } from './demo-mode.js';
-export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 20 });
+// 30: a dashboard load asks for ~35 lists at once while the scheduler runs, and 20 left quick requests queuing.
+export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 30 });
 
 /** Run fn inside a transaction scoped to one tenant (RLS applies). */
 export async function withTenant(tenantId, fn) {

@@ -4266,3 +4266,9 @@ create table if not exists wa_seen (
   id text primary key,
   at timestamptz not null default now()
 );
+
+-- Speed: a payment looks up its M-Pesa prompt by checkout id (the payments list, every STK confirmation), and the
+-- vouchers list reads the newest first. Neither had an index that fits.
+create index if not exists stk_requests_checkout_id on stk_requests (checkout_id);
+create index if not exists vouchers_tenant_created on vouchers (tenant_id, created_at desc);
+create index if not exists payments_voucher_id_idx on payments (voucher_id);
