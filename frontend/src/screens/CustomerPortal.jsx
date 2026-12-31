@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import SecretInput from '../ui/SecretInput';
 import Footer from '../app/Footer';
+import PortalChatBubble from '../app/PortalChatBubble';
 // Opened on its own (main.jsx), not inside App.jsx, so it brings the chart and pop-up animation styles itself.
 import '../theme/interactions.css';
 import { font, cur } from '../theme/tokens';
@@ -187,18 +188,6 @@ export default function CustomerPortal() {
   const [recoverBusy, setRecoverBusy] = useState(false);
   const [recoverMsg, setRecoverMsg] = useState('');
 
-  /**
-   * Live chat, on the same endpoints the hotspot portal uses.
-   *
-   * A customer here has signed in, but the chat still runs on its own token
-   * rather than the portal cookie: it is the same conversation a hotspot guest
-   * starts, support reads it in the same queue, and giving it a second
-   * authentication path would mean two of everything for one feature.
-   */
-  const [chat, setChat] = useState(null);   // { id, token, messages, note }
-  const [chatDraft, setChatDraft] = useState('');
-  // Who is asking, so support can follow up: filled in before a chat starts unless the account already has both.
-  const [chatForm, setChatForm] = useState(null);   // { name, phone, error } while the form is showing
 
   // Changing the portal password, once signed in — separate state from the
   // signed-out "forgot it" flow above, and separate columns server-side from
@@ -241,35 +230,6 @@ export default function CustomerPortal() {
     if (me?.company) document.title = me.company;
   }, [me?.company]);
 
-  /**
-   * Moved here from after the signed-out early return below, where it broke
-   * the Rules of Hooks: a customer who already holds a valid portal session
-   * skips the signed-out render entirely and lands straight on the signed-in
-   * one, calling one more hook than that first render did. React requires
-   * the same hooks in the same order every render regardless of branch, and
-   * violating it doesn't degrade gracefully — it throws (minified error
-   * #310) and the whole component renders nothing, with no error boundary
-   * catching it, which reads as a blank page. The `if (!chat?.id)` guard
-   * inside already made this hook a safe no-op before chat exists, so
-   * calling it unconditionally changes nothing for the signed-out case.
-   */
-  useEffect(() => {
-    if (!chat?.id) return undefined;
-    let live = true;
-    const pull = async () => {
-      try {
-        const res = await fetch(`/chat/${chat.id}?token=${encodeURIComponent(chat.token)}&since=0`);
-        const d = await res.json();
-        if (!live || !d.messages) return;
-        setChat((c) => (c?.id === chat.id
-          ? { ...c, messages: d.messages, note: d.status === 'closed' ? 'Support closed this chat.' : c.note }
-          : c));
-      } catch { /* keep trying; a dropped poll is not a failure */ }
-    };
-    pull();
-    const id = setInterval(pull, 3000);
-    return () => { live = false; clearInterval(id); };
-  }, [chat?.id, chat?.token]);
 
   const signIn = async (e) => {
     e.preventDefault();
@@ -548,94 +508,6 @@ export default function CustomerPortal() {
     }
   };
 
-  /**
-   * Parses the same way api.call() above does — text first, JSON.parse only
-   * if there is a body — instead of res.json() directly. res.json() on an
-   * empty or non-JSON body (a proxy timeout, a 204, a network hiccup) throws
-   * "Unexpected end of JSON input", which is a real error but a useless one
-   * to show a customer trying to reach support; this turns that into
-   * whatever text actually came back, or a plain "try again."
-   */
-  const safeJson = async (res) => {
-    const text = await res.text();
-    if (!text) return { error: `Support did not respond (${res.status}). Try again in a moment.` };
-    try { return JSON.parse(text); } catch { return { error: 'Support did not respond. Try again in a moment.' }; }
-  };
-
-  /**
-   * Usable signed out as well as signed in — a visitor who can't sign in at
-   * all still needs a way to reach a person, which is the point of putting
-   * this on the sign-in page too. `me` is null there, so name/phone fall
-   * back to something support can still work with.
-   */
-  const startChat = async (contact) => {
-    setChatForm(null);
-    setChat({ id: null, token: null, messages: [], note: 'Connecting…' });
-    try {
-      const res = await fetch('/chat/start', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        // me.account is an account number, not a phone number — sending it
-        // as "phone" meant every customer-portal chat's visitor_ref was
-        // actually an account number, which is not something WhatsApp (or
-        // anyone) can message. me.phone is the real thing on file.
-        body: JSON.stringify({ name: contact?.name ?? me?.name ?? 'Guest', phone: contact?.phone ?? me?.phone ?? null }),
-      });
-      const d = await safeJson(res);
-      if (!d.chatId) throw new Error(d.error ?? 'Support is not available');
-      setChat({ id: d.chatId, token: d.token, messages: [], note: 'Someone will reply here.' });
-    } catch (e) {
-      setChat({ id: null, token: null, messages: [], note: e.message });
-    }
-  };
-
-  const openChat = () => {
-    if (me?.name && me?.phone) return startChat({ name: me.name, phone: me.phone });
-    setChatForm({ name: me?.name ?? '', phone: me?.phone ?? '', error: '' });
-  };
-  const submitChatForm = () => {
-    const name = chatForm.name.trim();
-    const digits = chatForm.phone.replace(/[^0-9]/g, '');
-    if (name.length < 2) return setChatForm((f) => ({ ...f, error: 'Please enter your name.' }));
-    if (digits.length < 9 || digits.length > 13) return setChatForm((f) => ({ ...f, error: 'Please enter a valid phone number.' }));
-    return startChat({ name, phone: chatForm.phone.trim() });
-  };
-  const chatFormView = chatForm && (
-    <div style={{ display: 'grid', gap: 8, marginTop: 4 }}>
-      <span style={{ fontSize: 13, color: pc.muted }}>Tell us who you are so support can follow up with you.</span>
-      <input
-        value={chatForm.name}
-        onChange={(e) => setChatForm((f) => ({ ...f, name: e.target.value, error: '' }))}
-        placeholder="Your name" autoComplete="name" maxLength={60}
-        style={{ padding: '10px 12px', fontSize: 15, borderRadius: 9, border: `1px solid ${pc.line}`, outline: 'none' }}
-      />
-      <input
-        value={chatForm.phone}
-        onChange={(e) => setChatForm((f) => ({ ...f, phone: e.target.value, error: '' }))}
-        onKeyDown={(e) => e.key === 'Enter' && submitChatForm()}
-        placeholder="Your phone number, e.g. 0712 345 678" inputMode="tel" autoComplete="tel" maxLength={20}
-        style={{ padding: '10px 12px', fontSize: 15, borderRadius: 9, border: `1px solid ${pc.line}`, outline: 'none' }}
-      />
-      {chatForm.error && <span style={{ fontSize: 12.5, color: '#b3261e' }}>{chatForm.error}</span>}
-      <button style={button(true)} onClick={submitChatForm}>Start chat</button>
-    </div>
-  );
-
-  const sendChat = async () => {
-    const body = chatDraft.trim();
-    if (!body || !chat?.id) return;
-    setChatDraft('');
-    try {
-      await fetch(`/chat/${chat.id}/message`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: chat.token, body }),
-      });
-    } catch {
-      setChat((c) => ({ ...c, note: 'That message did not send.' }));
-    }
-  };
-
   if (me === undefined) return <div style={page} />;
 
   if (me === null) {
@@ -714,45 +586,14 @@ export default function CustomerPortal() {
             )}
           </form>
 
-          {/* Chat, reachable without signing in — for a visitor who can't get in at
-              all and needs a person rather than another self-service form. */}
+          {/* Chat, reachable without signing in — for a visitor who can't get in at all and needs a person. It opens the
+              round support button's panel (PortalChatBubble). */}
           <div style={card}>
             <span style={{ fontSize: 14, fontWeight: 700 }}>Still stuck?</span>
-            {!chat && !chatForm && (
-              <button style={button(false)} onClick={openChat}>Chat with support to request your login</button>
-            )}
-            {!chat && chatFormView}
-            {chat && (
-              <div style={{ display: 'grid', gap: 8, marginTop: 4 }}>
-                <div style={{ maxHeight: 180, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {chat.messages.map((m) => (
-                    <span
-                      key={m.id}
-                      style={{
-                        alignSelf: m.sender !== 'visitor' ? 'flex-start' : 'flex-end',
-                        maxWidth: '85%', padding: '7px 10px', borderRadius: 9, fontSize: 13.5,
-                        background: m.sender !== 'visitor' ? '#fff' : pc.accent,
-                        color: m.sender !== 'visitor' ? pc.ink : '#fff',
-                        border: m.sender !== 'visitor' ? `1px solid ${pc.line}` : 'none', whiteSpace: 'pre-line',
-                      }}
-                    >
-                      {m.body}
-                    </span>
-                  ))}
-                </div>
-                <input
-                  value={chatDraft}
-                  onChange={(e) => setChatDraft(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && sendChat()}
-                  placeholder="Type your message"
-                  style={input}
-                />
-                <button style={button(true)} onClick={sendChat}>Send</button>
-              </div>
-            )}
-            {chat?.note && <span style={{ fontSize: 12.5, color: pc.muted }}>{chat.note}</span>}
+            <button style={button(false)} onClick={() => window.dispatchEvent(new Event('vl-open-chat'))}>Chat with support to request your login</button>
           </div>
         </div>
+        <PortalChatBubble me={null} />
         <Footer />
       </div>
     );
@@ -1222,49 +1063,12 @@ export default function CustomerPortal() {
               </div>
             </div>
           )}
-          {!chat && !chatForm && (
-            <button style={button(false)} onClick={openChat}>Chat with support</button>
-          )}
-          {!chat && chatFormView}
+          <button style={button(false)} onClick={() => window.dispatchEvent(new Event('vl-open-chat'))}>Chat with support</button>
           {note && <span style={{ fontSize: 13, color: pc.teal }}>{note}</span>}
 
-          {chat && (
-            <div style={{ display: 'grid', gap: 8, marginTop: 4 }}>
-              <div style={{
-                maxHeight: 180, overflowY: 'auto', display: 'flex',
-                flexDirection: 'column', gap: 6,
-              }}>
-                {chat.messages.map((m) => (
-                  <span
-                    key={m.id}
-                    style={{
-                      alignSelf: m.sender !== 'visitor' ? 'flex-start' : 'flex-end',
-                      maxWidth: '85%', padding: '7px 10px', borderRadius: 9, fontSize: 13.5,
-                      background: m.sender !== 'visitor' ? '#fff' : pc.accent,
-                      color: m.sender !== 'visitor' ? pc.ink : '#fff',
-                      border: m.sender !== 'visitor' ? `1px solid ${pc.line}` : 'none', whiteSpace: 'pre-line',
-                    }}
-                  >
-                    {m.body}
-                  </span>
-                ))}
-              </div>
-              <input
-                value={chatDraft}
-                onChange={(e) => setChatDraft(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && sendChat()}
-                placeholder="Type your message"
-                style={{
-                  padding: '10px 12px', fontSize: 15, borderRadius: 9,
-                  border: `1px solid ${pc.line}`, outline: 'none',
-                }}
-              />
-              <button style={button(true)} onClick={sendChat}>Send</button>
-              {chat.note && <span style={{ fontSize: 12.5, color: pc.muted }}>{chat.note}</span>}
-            </div>
-          )}
         </div>
       </div>
+      <PortalChatBubble me={me} />
       <Footer company={me.company} />
     </div>
   );

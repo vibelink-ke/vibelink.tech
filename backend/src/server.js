@@ -2737,6 +2737,17 @@ function filter(){
  * conversation. Without it the chat id alone would let anyone read somebody
  * else's by guessing.
  */
+/** For the chat panel before a chat starts: the ISP's name and its support number in WhatsApp form (or null). */
+app.get('/chat/info', wrap(async (req, res) => {
+  const tenant = await tenantByHost(req.hostname)
+    ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  if (!tenant) return res.status(404).json({ error: 'Unknown network' });
+  const raw = String(tenant.support_phone ?? '').replace(/[^0-9]/g, '');
+  let whatsapp = raw ? (raw.startsWith('0') ? `254${raw.slice(1)}` : raw) : null;
+  try { const { normaliseMsisdn, tenantCountry } = await import('./phone.js'); if (raw) whatsapp = normaliseMsisdn(raw, await tenantCountry(tenant.id)) ?? whatsapp; } catch { /* no phone.js here: Kenyan numbers */ }
+  res.json({ company: tenant.name ?? '', whatsapp });
+}));
+
 /** Someone on this ISP's team has the app open (the presence heartbeat keeps staff.last_seen current). */
 const teamOnline = async (tenantId) => (await pool.query(
   "select exists(select 1 from staff where tenant_id=$1 and last_seen > now() - interval '2 minutes') as any", [tenantId])).rows[0]?.any === true;
