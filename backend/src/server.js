@@ -16728,6 +16728,32 @@ app.delete('/api/platform/sms-gateways/:id', superAdminOnly, wrap(async (req, re
   res.json({ ok: true });
 }));
 
+/*
+ * Low SMS balance alerts for tenants on the platform gateway (sms-low-alert.js): the switch and threshold, who is low now, and
+ * "send now" for some or all of them. Platform owner only.
+ */
+app.get('/api/platform/sms-low-alert', superAdminOnly, wrap(async (_req, res) => {
+  const m = await import('./sms-low-alert.js');
+  const s = await m.getLowAlertSettings();
+  res.json({ ...s, low: s.ready ? await m.lowTenants(s.threshold) : [] });
+}));
+app.put('/api/platform/sms-low-alert', superAdminOnly, wrap(async (req, res) => {
+  const m = await import('./sms-low-alert.js');
+  if (!(await m.getLowAlertSettings()).ready) return res.status(409).json({ error: 'Run the low-balance alert SQL on this server first.' });
+  res.json(await m.setLowAlertSettings({ enabled: req.body?.enabled, threshold: req.body?.threshold }));
+}));
+app.post('/api/platform/sms-low-alert/send', superAdminOnly, wrap(async (req, res) => {
+  const m = await import('./sms-low-alert.js');
+  const s = await m.getLowAlertSettings();
+  if (!s.ready) return res.status(409).json({ error: 'Run the low-balance alert SQL on this server first.' });
+  const ids = Array.isArray(req.body?.tenantIds) && req.body.tenantIds.length
+    ? req.body.tenantIds.map(String).slice(0, 500)
+    : (await m.lowTenants(s.threshold)).map((t) => t.id);
+  const sent = [];
+  for (const id of ids) sent.push(await m.sendLowAlert(id).catch((e) => ({ id, error: e.message })));
+  res.json({ sent });
+}));
+
 /** Which platform gateway a tenant falls back to — null clears it back to whichever is flagged default. */
 app.put('/api/tenants/:id/sms-gateway', superAdminOnly, wrap(async (req, res) => {
   const gatewayId = req.body?.gatewayId || null;

@@ -180,6 +180,8 @@ export function startJobs() {
   cron.schedule('0 4 * * *', safely('dormantSweep', dormantSweep));
   cron.schedule('15 6 * * *', safely('generateMonthlyBills', generateMonthlyBills));
   cron.schedule('*/1 * * * *', safely('pollWireguardStatus', pollWireguardStatus));
+  // Tenants on the platform SMS gateway whose balance is low are told (sms-low-alert.js). Off until the platform owner switches it on.
+  cron.schedule('20 * * * *', safely('lowSmsBalance', async () => (await import('./sms-low-alert.js')).lowSmsBalanceJob()));
   // The sales demo is not reset from here: it lives in its own database, and the demo API reseeds it there (demo-db.js).
   // Every 6 hours, not continuously: this calls out to a third-party IP-to-ISP
   // service per router, so it is deliberately paced rather than run on the

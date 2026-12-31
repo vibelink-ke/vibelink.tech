@@ -1910,6 +1910,12 @@ alter table tenants add column if not exists platform_sms_balance int not null d
 -- buy more platform SMS credit once their given balance runs out.
 alter table platform_sms_config add column if not exists price_per_credit numeric(12,2) not null default 2;
 
+-- Low balance alerts (sms-low-alert.js): the platform owner's switch and threshold, and when each tenant was last told.
+alter table platform_sms_config add column if not exists low_alert_enabled boolean not null default false;
+alter table platform_sms_config add column if not exists low_alert_threshold int not null default 100;
+insert into platform_sms_config (id) values (true) on conflict do nothing;
+alter table tenants add column if not exists platform_sms_low_alerted_at timestamptz;
+
 -- More than one platform-owned gateway can now exist — e.g. two approved
 -- sender IDs under the same provider account — so specific tenants can be
 -- pinned to a specific one instead of every tenant sharing the single row

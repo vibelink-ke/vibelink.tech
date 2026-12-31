@@ -3,6 +3,7 @@ import { color, font, kes, radius } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
 import { Badge, Button, Card, Drawer, Empty, Field, Grid, Input, KV, Modal, Screen, Select, Stat, Table } from '../ui/primitives';
+import SmsLowAlert from './SmsLowAlert';
 
 const BLANK = { name: '', subdomain: '', hosting: 'platform', flatMonthlyFee: '', supportPhone: '' };
 
@@ -614,6 +615,8 @@ export default function Tenants() {
           </div>
         )}
       </Card>
+
+      <SmsLowAlert />
 
       {gateways.length > 1 && (
         <Card title="Tenant senders" subtitle="Which sender each tenant falls back to — unset uses the default above">
