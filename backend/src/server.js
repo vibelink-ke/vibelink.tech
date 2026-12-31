@@ -12861,7 +12861,10 @@ app.get('/api/payments', requirePermission('payments.view'), wrap(async (req, re
              -- Which bundle a hotspot sale actually paid for — a payment
              -- carried only voucher_id, which named nothing a person could
              -- read on this screen.
-             v.code as voucher_code, p.title as plan_title, p.rate_down, p.rate_up,
+             -- The voucher is cleaned up a day after it runs out; the payment keeps its code and package (to_jsonb: works before
+             -- the columns exist too).
+             coalesce(v.code, to_jsonb(pay)->>'voucher_code') as voucher_code, coalesce(p.title, to_jsonb(pay)->>'plan_title') as plan_title,
+             p.rate_down, p.rate_up,
              -- Payments recorded before the payer's number was kept fall back to the number the STK prompt was sent to.
              coalesce(pay.payer_phone, (select sr.phone from stk_requests sr
                                          where sr.tenant_id = pay.tenant_id and sr.checkout_id = pay.payload->>'checkoutId' limit 1)) as payer_phone,
@@ -12897,17 +12900,20 @@ app.get('/api/payments', requirePermission('payments.view'), wrap(async (req, re
 }));
 
 /**
- * The last four months of transactions, read by date rather than as "the newest 2,000": a busy paybill passes that in a few weeks,
- * and the older ones then vanished from All transactions even though they are all still stored. Nothing is ever deleted; this
- * is just the window the screen browses. `kind` splits hotspot sales from PPPoE payments, the same rule the by-site report uses.
+ * Transactions by date, for All transactions: the last 4 months unless ?months= asks for more, up to 24. Read by date rather than
+ * as "the newest 2,000": a busy paybill passes that in a few weeks. Nothing is ever deleted; this is just the window the screen
+ * browses. `kind` splits hotspot sales from PPPoE payments, the same rule the by-site report uses. At most 100,000 rows at once.
  */
+const HISTORY_MAX_ROWS = 100000;
 app.get('/api/payments/history', requirePermission('payments.view'), wrap(async (req, res) => {
+  const months = Math.min(24, Math.max(1, Math.round(Number(req.query.months) || 4)));
   const { rows } = await pool.query(`
     select pay.id, pay.provider, pay.provider_ref, pay.amount, pay.payer_name, pay.raw_account, pay.status, pay.received_at,
            pay.subscriber_id, pay.voucher_id,
            coalesce(pay.payer_phone, (select sr.phone from stk_requests sr
                                        where sr.tenant_id = pay.tenant_id and sr.checkout_id = pay.payload->>'checkoutId' limit 1)) as payer_phone,
-           v.code as voucher_code, p.title as plan_title, p.rate_down, p.rate_up, s.name as customer_name,
+           coalesce(v.code, to_jsonb(pay)->>'voucher_code') as voucher_code, coalesce(p.title, to_jsonb(pay)->>'plan_title') as plan_title,
+           p.rate_down, p.rate_up, s.name as customer_name,
            case when pay.voucher_id is not null then 'hotspot'
                 when pay.subscriber_id is not null then 'pppoe'
                 else coalesce(pay.service, 'pppoe') end as kind
@@ -12915,9 +12921,10 @@ app.get('/api/payments/history', requirePermission('payments.view'), wrap(async 
       left join vouchers v on v.id = pay.voucher_id
       left join plans p on p.id = v.plan_id
       left join subscribers s on s.id = pay.subscriber_id
-     where pay.tenant_id = $1 and pay.received_at >= now() - interval '4 months'
+     where pay.tenant_id = $1 and pay.received_at >= now() - make_interval(months => $2::int)
      order by pay.received_at desc
-     limit 30000`, [req.tenant.id]);
+     limit ${HISTORY_MAX_ROWS}`, [req.tenant.id, months]);
+  res.set('X-History-Capped', rows.length >= HISTORY_MAX_ROWS ? '1' : '0');
   res.json(rows);
 }));
 

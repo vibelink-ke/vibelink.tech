@@ -611,7 +611,8 @@
     "items": [
       "The chat assistant now gives step-by-step help: how to pay, what to do after paying, how to connect to the Wi-Fi, a code that won't work, buying for someone else, a house that needs another router (it books a technician), and a TV payment that seems lost (it says which device the package is on). It understands and answers in Swahili too. In Live support, a suggested reply to the customer's last message appears above the box, in their language. The Wi-Fi login page is now animated.",
       "Fixed: the daily invoice run could fail for everyone when one customer was billed twice in the same month (for example on a weekly plan). A repeat invoice now gets its own number.",
-      "New Year wishes now start on New Year's Eve and run to 3 January: the dashboard greeting and the decorations on the Wi-Fi login page, customer portal and website say Happy New Year. The holiday SMS to customers still goes once, on 1 January."
+      "New Year wishes now start on New Year's Eve and run to 3 January: the dashboard greeting and the decorations on the Wi-Fi login page, customer portal and website say Happy New Year. The holiday SMS to customers still goes once, on 1 January.",
+      "Payments, All transactions: browse up to 24 months (6, 12 and 24 months added). Hotspot sales also keep their voucher code and package after the voucher is cleaned up, so old transactions read the same as new ones."
     ]
   }
 ]

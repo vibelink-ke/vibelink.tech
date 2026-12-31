@@ -1348,6 +1348,21 @@ alter table payments add constraint payments_voucher_id_fkey
 -- those two columns did not — real hotspot and PPPoE revenue history was
 -- quietly draining into "other" within a day or two of being earned.
 alter table payments add column if not exists service text check (service in ('pppoe', 'hotspot'));
+
+-- A hotspot sale keeps its voucher code and package after the voucher itself is cleaned up (a day after it runs out), so
+-- transactions read the same for as long as they are kept (24 months at least). Copied just before any voucher is deleted.
+alter table payments add column if not exists voucher_code text;
+alter table payments add column if not exists plan_title text;
+create index if not exists payments_voucher_id_idx on payments (voucher_id);
+create or replace function keep_voucher_on_payments() returns trigger language plpgsql as $f$
+begin
+  update payments p set voucher_code = coalesce(p.voucher_code, old.code),
+                        plan_title = coalesce(p.plan_title, (select title from plans where id = old.plan_id))
+   where p.voucher_id = old.id;
+  return old;
+end $f$;
+drop trigger if exists vouchers_keep_on_payments on vouchers;
+create trigger vouchers_keep_on_payments before delete on vouchers for each row execute function keep_voucher_on_payments();
 update payments set service = case when voucher_id is not null then 'hotspot'
                                     when subscriber_id is not null then 'pppoe' end
  where service is null;

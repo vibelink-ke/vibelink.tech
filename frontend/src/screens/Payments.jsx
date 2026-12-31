@@ -211,8 +211,15 @@ export default function Payments() {
   const [history, setHistory] = useState(null);
   const [histMonths, setHistMonths] = useState(4);
   const [kindFilter, setKindFilter] = useState('all');   // under M-Pesa Paybill: hotspot sales or PPPoE payments
-  const loadHistory = () => api.paymentsHistory().then(setHistory).catch(() => {});
+  // 4 months load with the tab; 6, 12 or 24 (transactions are kept at least that long) are fetched when picked.
+  const [histLoaded, setHistLoaded] = useState(0);
+  const [histLoading, setHistLoading] = useState(false);
+  const loadHistory = (months = Math.max(4, histMonths)) => {
+    setHistLoading(true);
+    return api.paymentsHistory(months).then((rows) => { setHistory(rows); setHistLoaded(months); }).catch(() => {}).finally(() => setHistLoading(false));
+  };
   useEffect(() => { if (tab === 'all') loadHistory(); }, [tab]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab === 'all' && histLoaded && histMonths > histLoaded) loadHistory(histMonths); }, [histMonths]);   // eslint-disable-line react-hooks/exhaustive-deps
   const all = history ?? store.mpesaTx ?? [];
   const invoices = store.invoices ?? [];
   const settlements = store.settlements ?? [];
@@ -297,10 +304,10 @@ export default function Payments() {
   // without having to pick the channel first.
   const paybillView = channelFilter === 'daraja' || (channelsPresent.length === 1 && channelsPresent[0] === 'daraja');
   const inWindow = useMemo(() => {
-    if (histMonths >= 4) return all;
+    if (histMonths >= histLoaded && histLoaded) return all;
     const since = Date.now() - histMonths * 30.44 * 86400000;
     return all.filter((p) => new Date(p.received_at ?? 0).getTime() >= since);
-  }, [all, histMonths]);
+  }, [all, histMonths, histLoaded]);
   const filteredBase = useMemo(() => {
     const byChart = !chartFilter ? inWindow
       : chartFilter.day ? inWindow.filter((p) => (p.received_at ?? '').slice(0, 10) === chartFilter.day)
@@ -847,7 +854,7 @@ export default function Payments() {
             <>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
                 <span style={{ fontSize: 12.5, color: color.muted, marginRight: 4 }}>Showing</span>
-                {[[1, 'Last month'], [2, '2 months'], [3, '3 months'], [4, '4 months']].map(([n, label]) => (
+                {[[1, 'Last month'], [2, '2 months'], [3, '3 months'], [4, '4 months'], [6, '6 months'], [12, '12 months'], [24, '24 months']].map(([n, label]) => (
                   <span
                     key={n}
                     onClick={() => setHistMonths(n)}
@@ -859,7 +866,11 @@ export default function Payments() {
                     }}
                   >{label}</span>
                 ))}
-                <span onClick={loadHistory} style={{ color: color.green, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', marginLeft: 6 }}>Refresh</span>
+                <span onClick={() => loadHistory()} style={{ color: color.green, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', marginLeft: 6 }}>Refresh</span>
+                {histLoading && <span style={{ fontSize: 12, color: color.muted }}>Loading {histMonths} months…</span>}
+                {!histLoading && history && history.length >= 100000 && (
+                  <span style={{ fontSize: 12, color: color.rust }}>Showing the newest 100,000. Pick a shorter period to see all of it.</span>
+                )}
               </div>
               {paybillView && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>

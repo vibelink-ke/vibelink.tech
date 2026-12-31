@@ -149,7 +149,7 @@ export const api = {
 
   // ── money ──
   payments: () => get('/api/payments'),
-  paymentsHistory: () => get('/api/payments/history'),
+  paymentsHistory: (months = 4) => get(`/api/payments/history?months=${months}`),
   paymentsBySite: (from, to) => get(`/api/payments/by-site?from=${from}&to=${to}`),
   dashboardCollections: () => get('/api/dashboard/collections'),
   dashboardHotspot: () => get('/api/dashboard/hotspot'),
