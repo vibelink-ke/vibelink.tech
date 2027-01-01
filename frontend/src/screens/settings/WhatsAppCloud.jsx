@@ -112,6 +112,8 @@ const TEMPLATE_WORDS = {
  * out on it next to SMS, and customers' replies come into Live support.
  */
 export default function WhatsAppCloud() {
+  // Inside the Vibelink phone app (a Capacitor shell around this site).
+  const inApp = !!window.Capacitor?.isNativePlatform?.();
   const store = useStore();
   const [s, setS] = useState(null);
   const [err, setErr] = useState('');
@@ -249,7 +251,12 @@ export default function WhatsAppCloud() {
         ) : (
           <>
             <Guide embedded={!!s.embedded} />
-            {s.embedded ? (
+            {s.embedded && inApp ? (
+              // Facebook refuses its sign-in inside apps (embedded web views), so the Connect popup cannot work here.
+              <p style={{ margin: 0, fontSize: 12.5, color: color.amberInk, background: color.amberBg, padding: '9px 11px', borderRadius: 10 }}>
+                Facebook does not allow its sign-in inside apps. Open <b>{window.location.host}/settings?tab=whatsapp</b> in Chrome or another browser to connect WhatsApp.
+              </p>
+            ) : s.embedded ? (
               <div>
                 <Button variant="primary" disabled={busy === 'connect'} onClick={connect}>
                   {busy === 'connect' ? 'Connecting…' : 'Connect WhatsApp'}
