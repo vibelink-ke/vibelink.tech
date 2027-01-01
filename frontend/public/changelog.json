@@ -635,7 +635,8 @@
       "Employee of the month no longer changes. Once a month ends its winner is saved and stays, even if old jobs or payments from that month are edited later. Ties are settled the same way every time: the bigger lead over their own team, then whoever got there first.",
       "Extending a client's expiry now puts them straight back online. If they were expired or in grace, changing the date to a future one (or giving outage days) resumes the line automatically. Paused and suspended clients still need Resume, since someone chose that.",
       "Owners can now delete unpaid expenses that are approved (including overdue bills) or rejected, and payroll runs whose period is over if nobody was paid from them. Paid expenses, payments on their way, and runs that paid anyone are kept. The new permissions are under Staff & roles.",
-      "Wallet fixes: Adjust now sets the balance you see. Setting 0 on a customer who owes closes their unpaid invoices too, so they show exactly 0 (untick to change only the wallet). A new Clients button, Clear positive balances, sets every PPPoE wallet with credit to 0 at once (owners only). Saving Edit client no longer overwrites a balance that changed while the form was open."
+      "Wallet fixes: Adjust now sets the balance you see. Setting 0 on a customer who owes closes their unpaid invoices too, so they show exactly 0 (untick to change only the wallet). A new Clients button, Clear positive balances, sets every PPPoE wallet with credit to 0 at once (owners only). Saving Edit client no longer overwrites a balance that changed while the form was open.",
+      "Clear positive balances now opens a list first. Every client with credit shows their last payment, expiry and package price, and clients who paid in the last 7 days start unticked. You choose who to clear. A client whose balance changed after the list opened, for example because they just paid, is left alone."
     ]
   }
 ]

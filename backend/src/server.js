@@ -12059,31 +12059,60 @@ async function closeDueInvoices(c, tenantId, accountCode) {
 const closedNote = (closed) => closed?.count
   ? ` — ${closed.count} unpaid invoice${closed.count === 1 ? '' : 's'} (KES ${closed.amount.toFixed(2)}) closed` : '';
 
-/** How many PPPoE accounts have money on their wallet, and how much: what "Clear positive balances" would wipe. */
+/**
+ * Every PPPoE account with money on its wallet, with what is needed to judge it before clearing: the last payment
+ * (a positive balance is often money just paid, held for the next renewal), the soonest expiry and the package price.
+ */
 app.get('/api/wallets/positive', requirePermission('clients.wallet_clear_all'), wrap(async (req, res) => {
-  const { rows: [r] } = await pool.query(
-    `select count(*)::int as accounts, coalesce(sum(w.balance), 0) as total from account_wallets w
+  const { rows } = await pool.query(
+    `select w.account_code, w.balance, sub.name, sub.lines, sub.expires_at, sub.status, sub.price,
+            lp.received_at as last_paid_at, lp.amount as last_paid_amount
+       from account_wallets w
+       join lateral (
+         select min(s.name) as name, count(*)::int as lines, min(s.expires_at) as expires_at,
+                (array_agg(s.status order by s.expires_at nulls last))[1] as status,
+                sum(coalesce(s.custom_price, p.price, 0)) as price
+           from subscribers s left join plans p on p.id = s.plan_id
+          where s.tenant_id = w.tenant_id and s.account_code = w.account_code and s.service = 'pppoe'
+       ) sub on sub.lines > 0
+       left join lateral (
+         select py.received_at, py.amount from payments py join subscribers s2 on s2.id = py.subscriber_id
+          where py.tenant_id = w.tenant_id and s2.account_code = w.account_code and py.status = 'applied'
+          order by py.received_at desc limit 1
+       ) lp on true
       where w.tenant_id = $1 and w.balance > 0
-        and exists (select 1 from subscribers s where s.tenant_id = w.tenant_id and s.account_code = w.account_code and s.service = 'pppoe')`,
+      order by w.balance desc`,
     [req.tenant.id]);
-  res.json({ accounts: r.accounts, total: Number(r.total) });
+  const out = rows.map((r) => ({ ...r, balance: Number(r.balance), price: Number(r.price ?? 0),
+    last_paid_amount: r.last_paid_amount == null ? null : Number(r.last_paid_amount) }));
+  res.json({ accounts: out.length, total: out.reduce((a, r) => a + r.balance, 0), rows: out });
 }));
 
-/** Every PPPoE account's positive wallet to 0, in one transaction. Each account's activity log keeps what it had. */
+/**
+ * The ticked accounts' positive wallets to 0, in one transaction. Each comes with the balance it had when the list
+ * was loaded, and is only cleared if it still has exactly that: a payment that landed in between is never wiped.
+ * Each account's activity log keeps what it had.
+ */
 app.post('/api/wallets/clear-positive', requirePermission('clients.wallet_clear_all'), wrap(async (req, res) => {
   const reason = String(req.body?.reason ?? '').trim();
   if (!reason) return res.status(400).json({ error: 'A reason is required.' });
+  const items = (Array.isArray(req.body?.items) ? req.body.items : [])
+    .map((x) => ({ code: String(x?.accountCode ?? ''), bal: Number(x?.balance) }))
+    .filter((x) => x.code && Number.isFinite(x.bal) && x.bal > 0);
+  if (!items.length) return res.status(400).json({ error: 'Tick at least one client.' });
   const { withTenant } = await import('./db.js');
   const rows = await withTenant(req.tenant.id, async (c) => (await c.query(
-    `with old as (
+    `with want as (select * from jsonb_to_recordset($2::jsonb) as x(code text, bal numeric)),
+     old as (
        select w.account_code, w.balance from account_wallets w
+        join want on want.code = w.account_code and want.bal = w.balance
         where w.tenant_id = $1 and w.balance > 0
           and exists (select 1 from subscribers s where s.tenant_id = w.tenant_id and s.account_code = w.account_code and s.service = 'pppoe')
-        for update
+        for update of w
      )
      update account_wallets w set balance = 0, updated_at = now()
        from old where w.tenant_id = $1 and w.account_code = old.account_code
-     returning old.account_code, old.balance`, [req.tenant.id])).rows);
+     returning old.account_code, old.balance`, [req.tenant.id, JSON.stringify(items)])).rows);
   if (rows.length) {
     const { rows: subs } = await pool.query(
       `select distinct on (account_code) account_code, id from subscribers
@@ -12095,7 +12124,8 @@ app.post('/api/wallets/clear-positive', requirePermission('clients.wallet_clear_
         `Set to KES 0.00 (was ${Number(r.balance).toFixed(2)}) — every positive balance cleared — ${reason}`);
     }
   }
-  res.json({ cleared: rows.length, total: rows.reduce((a, r) => a + Number(r.balance), 0) });
+  // Whatever was ticked but not cleared had its balance change since the list was loaded (most likely a payment).
+  res.json({ cleared: rows.length, total: rows.reduce((a, r) => a + Number(r.balance), 0), skipped: items.length - rows.length });
 }));
 
 app.post('/api/subscribers/:id/wallet-adjustment', requirePermission('clients.wallet_adjust'), wrap(async (req, res) => {

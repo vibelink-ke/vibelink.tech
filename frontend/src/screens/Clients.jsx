@@ -13,6 +13,7 @@ import ExpiryCalendar from './clients/ExpiryCalendar';
 import ClientInvoices from './clients/ClientInvoices';
 import Troubleshoot from './clients/Troubleshoot';
 import ImportClients from './clients/ImportClients';
+import ClearBalances from './clients/ClearBalances';
 import { ActionMenu, Button, Empty, Field, Input, MenuItem, Modal, Screen, Select, useActionMenu } from '../ui/primitives';
 import { useTable, TableToolbar, TableFooter } from '../ui/paging';
 
@@ -510,20 +511,13 @@ export default function Clients() {
     }
   };
 
-  // Every PPPoE account's positive wallet to 0 at once (clients.wallet_clear_all).
-  const clearPositive = async () => {
-    try {
-      const { accounts, total } = await api.positiveWallets();
-      if (!accounts) { store.toast('No PPPoE client has a positive balance.'); return; }
-      const reason = window.prompt(`Set the wallet of ${accounts} PPPoE account${accounts === 1 ? '' : 's'} (${cur()} ${kes(total)} in total) to 0?\n\nThis cannot be undone. Each account's activity log keeps what it had.\n\nType a reason to continue:`);
-      if (reason == null) return;
-      if (!reason.trim()) { store.toast('A reason is required.'); return; }
-      const r = await api.clearPositiveWallets({ reason: reason.trim() });
-      store.toast(`Cleared ${r.cleared} balance${r.cleared === 1 ? '' : 's'}, ${cur()} ${kes(r.total)} in total`);
-      store.reload({ quiet: true });
-    } catch (e) {
-      store.toast(`Could not clear: ${e.message}`);
-    }
+  // Positive PPPoE balances to 0, picked from a list showing each one's billing (clients.wallet_clear_all).
+  const [clearing, setClearing] = useState(false);
+  const clearPositive = () => setClearing(true);
+  const clearedBalances = (r) => {
+    setClearing(false);
+    store.toast(`Cleared ${r.cleared} balance${r.cleared === 1 ? '' : 's'}, ${cur()} ${kes(r.total)} in total${r.skipped ? `. ${r.skipped} left alone: their balance changed since the list was opened` : ''}`);
+    store.reload({ quiet: true });
   };
 
   return (
@@ -564,6 +558,7 @@ export default function Clients() {
         </>
       }
     >
+      <ClearBalances open={clearing} onClose={() => setClearing(false)} onDone={clearedBalances} money={cur()} />
       {importFile && <ImportClients file={importFile} onClose={() => setImportFile(null)} onDone={afterImport} />}
       {view === 'calendar' && (
         <div style={{
