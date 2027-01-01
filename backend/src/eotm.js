@@ -19,7 +19,7 @@ import { pool } from './db.js';
 
 async function jobsLane(tenantId, start, end) {
   const { rows } = await pool.query(
-    `select assigned_to as staff_id, count(*)::int as n
+    `select assigned_to as staff_id, count(*)::int as n, max(resolved_at) as last_at
        from tickets
       where tenant_id=$1 and assigned_to is not null and status='resolved'
         and resolved_at >= $2 and resolved_at < $3
@@ -35,12 +35,13 @@ async function salesLane(tenantId, start, end) {
     // Package fees only: per client, what they paid in the period capped at one package's price, so an installation
     // fee, a top-up or periods paid ahead do not count as selling.
     `select r.staff_id as staff_id,
-            coalesce(sum(least(w.amt, coalesce(nullif(coalesce(s.custom_price, pl.price), 0), w.amt))), 0) as n
+            coalesce(sum(least(w.amt, coalesce(nullif(coalesce(s.custom_price, pl.price), 0), w.amt))), 0) as n,
+            max(w.last_at) as last_at
        from leads l
        join referrers r on r.id = l.referrer_id
        join subscribers s on s.id = l.subscriber_id
        left join plans pl on pl.id = s.plan_id
-       join (select subscriber_id, sum(amount) as amt from payments
+       join (select subscriber_id, sum(amount) as amt, max(received_at) as last_at from payments
               where tenant_id=$1 and status='applied' and received_at >= $2 and received_at < $3
               group by subscriber_id) w on w.subscriber_id = l.subscriber_id
       where l.tenant_id=$1 and r.staff_id is not null
@@ -61,9 +62,19 @@ export async function leaderboard(tenantId, start, end) {
   const maxJobs = Math.max(0, ...jobs.map((r) => r.n));
   const maxSales = Math.max(0, ...sales.map((r) => Number(r.n)));
 
+  // How far ahead of the next person in their own lane (1 = level, or nobody else in it). Each lane's leader
+  // always scores exactly 1, so without this the top technician and the top salesperson tied every month and
+  // the winner came down to row order — which is what made the name keep changing.
+  const runnerUp = (vals, v) => { const rest = vals.filter((x) => x < v); return rest.length ? Math.max(...rest) : v; };
+  const jobVals = jobs.map((r) => r.n);
+  const saleVals = sales.map((r) => Number(r.n));
+  const lead = (vals, v) => { const r = runnerUp(vals, v); return r > 0 ? v / r : 1; };
+
   const entries = [
-    ...jobs.map((r) => ({ staffId: r.staff_id, metric: 'jobs', value: r.n, score: maxJobs ? r.n / maxJobs : 0 })),
-    ...sales.map((r) => ({ staffId: r.staff_id, metric: 'sales', value: Number(r.n), score: maxSales ? Number(r.n) / maxSales : 0 })),
+    ...jobs.map((r) => ({ staffId: r.staff_id, metric: 'jobs', value: r.n, score: maxJobs ? r.n / maxJobs : 0,
+      lead: lead(jobVals, r.n), lastAt: r.last_at })),
+    ...sales.map((r) => ({ staffId: r.staff_id, metric: 'sales', value: Number(r.n), score: maxSales ? Number(r.n) / maxSales : 0,
+      lead: lead(saleVals, Number(r.n)), lastAt: r.last_at })),
   ].filter((e) => nameById[e.staffId]);
 
   // A staff member can appear in both lanes (a salesperson who also closes tickets) —
@@ -71,15 +82,63 @@ export async function leaderboard(tenantId, start, end) {
   const best = new Map();
   for (const e of entries) {
     const cur = best.get(e.staffId);
-    if (!cur || e.score > cur.score) best.set(e.staffId, e);
+    if (!cur || order(e, cur) < 0) best.set(e.staffId, e);
   }
   return [...best.values()]
     .map((e) => ({ ...e, name: nameById[e.staffId] }))
-    .sort((a, b) => b.score - a.score);
+    .sort(order);
+}
+
+/**
+ * Ranking, fixed so the same figures always give the same order: higher score; then the bigger lead over
+ * their own lane's runner-up; then whoever got there first (their last job / payment of the period came
+ * earlier); then name. The database returns grouped rows in no particular order, so a tie must never be
+ * left to it.
+ */
+function order(a, b) {
+  if (b.score !== a.score) return b.score - a.score;
+  if (b.lead !== a.lead) return b.lead - a.lead;
+  const ta = a.lastAt ? new Date(a.lastAt).getTime() : Infinity;
+  const tb = b.lastAt ? new Date(b.lastAt).getTime() : Infinity;
+  if (ta !== tb) return ta - tb;
+  return String(a.name ?? a.staffId).localeCompare(String(b.name ?? b.staffId));
 }
 
 /** The single winner for the period, or null if nobody had any qualifying activity. */
 export async function winner(tenantId, start, end) {
   const board = await leaderboard(tenantId, start, end);
   return board[0] ?? null;
+}
+
+/**
+ * A finished month's winner, decided once and kept. Recomputing it later gave a different name whenever last
+ * month's figures moved — a ticket reopened (which clears resolved_at), a payment applied or reversed late, a
+ * client's package price changed. The first time a finished month is asked for (the 1st-of-month job, or the
+ * Dashboard banner if someone opens it before that runs) it is saved, and every later read returns that.
+ * Works without the table too (before its SQL has been run): it just falls back to computing live.
+ */
+export async function monthAward(tenantId, monthStart) {
+  const start = new Date(monthStart.getFullYear(), monthStart.getMonth(), 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+  const month = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-01`;
+  const saved = async () => {
+    const { rows: [r] } = await pool.query(
+      `select a.staff_id, a.metric, a.value, s.name from eotm_awards a
+         left join staff s on s.id = a.staff_id and s.tenant_id = a.tenant_id
+        where a.tenant_id=$1 and a.month=$2`, [tenantId, month]);
+    return r ? { staffId: r.staff_id, metric: r.metric, value: Number(r.value), name: r.name ?? 'Former staff member', saved: true } : null;
+  };
+  try {
+    const have = await saved();
+    if (have) return have;
+  } catch (e) {
+    if (e.code === '42P01') return winner(tenantId, start, end); // table not created yet
+    throw e;
+  }
+  const top = await winner(tenantId, start, end);
+  if (!top) return null;
+  await pool.query(
+    `insert into eotm_awards (tenant_id, month, staff_id, metric, value) values ($1, $2, $3, $4, $5)
+     on conflict (tenant_id, month) do nothing`, [tenantId, month, top.staffId, top.metric, top.value]);
+  return (await saved()) ?? top; // another request may have saved first — theirs stands
 }

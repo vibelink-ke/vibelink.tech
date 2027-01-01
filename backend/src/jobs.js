@@ -5,7 +5,7 @@ import { send, sendViaPlatformGateway, orgVars } from './sms.js';
 import * as email from './email.js';
 import { fmtNairobi, fmtNairobiDate } from './nairobi-time.js';
 import { generateDueBills } from './bills.js';
-import { winner as eotmWinner } from './eotm.js';
+import { monthAward as eotmAward } from './eotm.js';
 import { walledGarden, forgetVoucherAccess, expireVoucherNow, disconnectVoucherSession, ensureHotspotProfiles, forgetSubscriberCredentials, ensureMacRadiusLogin } from './radius.js';
 import { enforceFup } from './fup.js';
 import * as daraja from './payments/daraja.js';
@@ -1447,7 +1447,7 @@ async function employeeOfTheMonth() {
 
   for (const t of tenants) {
     try {
-      const top = await eotmWinner(t.id, monthStart, monthEnd);
+      const top = await eotmAward(t.id, monthStart);
       if (!top) continue;
 
       const { rows: [s] } = await pool.query('select name, phone from staff where id=$1 and tenant_id=$2', [top.staffId, t.id]);

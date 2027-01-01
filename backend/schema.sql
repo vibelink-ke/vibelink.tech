@@ -2451,6 +2451,18 @@ alter table app_settings add column if not exists sales_phone text;
 -- expense is raised for it — see employeeOfTheMonth in jobs.js.
 alter table app_settings add column if not exists eotm_reward_amount numeric(12,2) not null default 0;
 
+-- A finished month's Employee of the month, decided once (eotm.js monthAward) so later edits to that month's
+-- tickets or payments cannot change who won.
+create table if not exists eotm_awards (
+  tenant_id uuid not null references tenants(id) on delete cascade,
+  month date not null,
+  staff_id uuid not null,
+  metric text not null,
+  value numeric(14,2) not null,
+  created_at timestamptz not null default now(),
+  primary key (tenant_id, month)
+);
+
 -- Which of a tenant's own already-configured paybills (tenant_payment_config
 -- — several are supported per provider, see the "several paybills per
 -- provider" migration above) a customer at this router actually pays into.

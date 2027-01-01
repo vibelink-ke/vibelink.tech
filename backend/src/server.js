@@ -5479,8 +5479,9 @@ app.get('/api/team/eotm', requirePermission('tickets.view'), wrap(async (req, re
     start = new Date(now.getFullYear(), 0, 1);
     end = new Date(now.getFullYear() + 1, 0, 1);
   } else if (req.query.period === 'last_month') {
-    start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    end = new Date(now.getFullYear(), now.getMonth(), 1);
+    // A finished month: the winner saved when it closed, not a fresh count that moves as old records change.
+    const award = await eotm.monthAward(req.tenant.id, new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    return res.json({ leaderboard: award ? [award] : [], winner: award });
   } else {
     start = new Date(now.getFullYear(), now.getMonth(), 1);
     end = new Date(now.getFullYear(), now.getMonth() + 1, 1);

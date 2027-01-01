@@ -631,7 +631,8 @@
     "items": [
       "Licence: the month you join is free. Your first statement, due on the 5th of the next month, is the one-off activation fee; monthly usage billing starts with your first full month.",
       "Chat assistant: answers loyalty points questions. It tells the customer their points and rewards, or explains why their number has none (no M-Pesa purchase from it, points already used, or bought before the programme started), in English or Swahili.",
-      "Chat assistant: answers the common hotspot questions: time and data left on your bundle, a bundle that ended early, pausing, being signed out, the wallet, adding time, paying without M-Pesa, the Wi-Fi name, unused codes, data limits and using a laptop. Two new menu options: 27 (time or data left) and 28 (ended too early)."
+      "Chat assistant: answers the common hotspot questions: time and data left on your bundle, a bundle that ended early, pausing, being signed out, the wallet, adding time, paying without M-Pesa, the Wi-Fi name, unused codes, data limits and using a laptop. Two new menu options: 27 (time or data left) and 28 (ended too early).",
+      "Employee of the month no longer changes. Once a month ends its winner is saved and stays, even if old jobs or payments from that month are edited later. Ties are settled the same way every time: the bigger lead over their own team, then whoever got there first."
     ]
   }
 ]
