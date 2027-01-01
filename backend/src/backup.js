@@ -46,9 +46,11 @@ function r2Client() {
  */
 export async function dbBackup() {
   const now = new Date();
-  const stamp = now.toISOString().slice(0, 10); // YYYY-MM-DD
+  // Named by the date in Kenya. It runs at midnight there, which is still the previous day in UTC, so the UTC date
+  // named it after the wrong day (and a Sunday copy after Saturday).
+  const stamp = now.toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' }); // YYYY-MM-DD
   const name = `vibelink-${stamp}.dump`;
-  const sunday = now.getUTCDay() === 0;
+  const sunday = new Date(`${stamp}T12:00:00Z`).getUTCDay() === 0;
   const tmp = `/tmp/${name}`;
   const problems = [];
 

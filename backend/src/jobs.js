@@ -171,7 +171,8 @@ export function startJobs() {
   cron.schedule('*/5 * * * *', safely('checkSlaBreaches', checkSlaBreaches));
   // 3am local — after the day's invoicing/charging runs, before the 6am invoice
   // generation for the *next* day, so the dump reliably lands in the quiet gap.
-  cron.schedule('0 3 * * *', safely('dbBackup', dbBackup));
+  // Every midnight (Nairobi): a copy of the whole day, taken before anything the next day changes.
+  cron.schedule('0 0 * * *', safely('dbBackup', dbBackup));
   cron.schedule('30 3 * * *', safely('purgeExpiredVouchers', purgeExpiredVouchers));
   cron.schedule('*/5 * * * *', safely('restoreDeviceLogins', restoreDeviceLogins));
   cron.schedule('*/30 * * * *', safely('expireUnusedVouchers', expireUnusedVouchers));
