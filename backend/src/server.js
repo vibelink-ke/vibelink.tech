@@ -5748,10 +5748,34 @@ app.put('/api/expenses/:id', requirePermission('expenses.edit'), wrap(async (req
   res.json(e);
 }));
 
+/**
+ * A pending expense can be deleted by whoever can log one. Anything else still unpaid — approved but never paid
+ * (overdue bills included), or rejected — needs expenses.delete. Never a paid one, and never while an M-Pesa
+ * payment for it is on its way. One already on an approved payroll run as a reimbursement stays: that run will
+ * pay it; if it sits on a draft run, that line goes with it.
+ */
 app.delete('/api/expenses/:id', requirePermission('expenses.edit'), wrap(async (req, res) => {
+  const { rows: [e] } = await pool.query(
+    'select status, pay_state from expenses where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
+  if (!e) return res.status(404).json({ error: 'No such expense' });
+  if (e.status === 'paid') return res.status(409).json({ error: 'A paid expense cannot be deleted.' });
+  if (e.pay_state === 'processing') return res.status(409).json({ error: 'An M-Pesa payment for this is on its way. Wait for it to finish.' });
+  if (e.status !== 'pending' && !(req.session?.is_super_admin || await hasPermission(req.tenant.id, req.session?.role, 'expenses.delete'))) {
+    return res.status(403).json({ error: 'Only a pending expense can be deleted by you. Deleting an approved or rejected one needs the "Delete an unpaid expense" permission.' });
+  }
+  const { rows: [onRun] } = await pool.query(
+    `select pr.status from payroll_items pi join payroll_runs pr on pr.id = pi.run_id
+      where pi.type='expense_reimbursement' and pi.source_id=$1 and pr.tenant_id=$2 and pr.status <> 'draft' limit 1`,
+    [req.params.id, req.tenant.id]);
+  if (onRun) return res.status(409).json({ error: 'This expense is on an approved payroll run, which will pay it. Delete it from there first.' });
+  await pool.query(
+    `delete from payroll_items pi using payroll_runs pr
+      where pi.type='expense_reimbursement' and pi.source_id=$1 and pr.id=pi.run_id and pr.tenant_id=$2 and pr.status='draft'`,
+    [req.params.id, req.tenant.id]);
   const { rowCount } = await pool.query(
-    "delete from expenses where id=$1 and tenant_id=$2 and status='pending'", [req.params.id, req.tenant.id]);
-  if (!rowCount) return res.status(409).json({ error: 'Only a pending expense can be deleted' });
+    "delete from expenses where id=$1 and tenant_id=$2 and status <> 'paid' and pay_state is distinct from 'processing'",
+    [req.params.id, req.tenant.id]);
+  if (!rowCount) return res.status(409).json({ error: 'That expense changed while deleting it. Refresh and try again.' });
   res.json({ ok: true });
 }));
 
@@ -6449,17 +6473,34 @@ app.patch('/api/payroll/runs/:id', requirePermission('payroll.create'), wrap(asy
  */
 app.delete('/api/payroll/runs/:id', requirePermission('payroll.create'), wrap(async (req, res) => {
   const { rows: [run] } = await pool.query(
-    'select status from payroll_runs where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
+    `select status, (period_end < (now() at time zone 'Africa/Nairobi')::date) as past,
+            (select count(*)::int from payroll_payouts where run_id=pr.id and status in ('paid','processing')) as paid
+       from payroll_runs pr where id=$1 and tenant_id=$2`, [req.params.id, req.tenant.id]);
   if (!run) return res.status(404).json({ error: 'No such payroll run' });
-  if (run.status !== 'draft') return res.status(409).json({ error: 'Only a draft run can be deleted — this one has already been approved.' });
-  await pool.query('delete from payroll_runs where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
+  /**
+   * An approved run whose period is over and that nobody was paid from can also go (payroll.delete) — a run
+   * approved and then abandoned otherwise sat there for good. Not once anyone on it has been paid, or an M-Pesa
+   * payout is on its way: that is money that moved, and the record of it stays.
+   */
+  if (run.status !== 'draft') {
+    if (!(req.session?.is_super_admin || await hasPermission(req.tenant.id, req.session?.role, 'payroll.delete'))) return res.status(403).json({ error: 'Only a draft run can be deleted by you. Deleting an approved one needs the "Delete an unpaid run" permission.' });
+    if (!run.past) return res.status(409).json({ error: 'This run\'s period has not ended yet. An approved run can be deleted once its period is over.' });
+    if (run.paid) return res.status(409).json({ error: `${run.paid} staff member${run.paid === 1 ? ' has' : 's have'} already been paid from this run (or a payment is on its way), so it cannot be deleted.` });
+  }
+  const { rowCount } = await pool.query(
+    `delete from payroll_runs pr where id=$1 and tenant_id=$2
+       and not exists (select 1 from payroll_payouts where run_id=pr.id and status in ('paid','processing'))`,
+    [req.params.id, req.tenant.id]);
+  if (!rowCount) return res.status(409).json({ error: 'A payment from this run started while deleting it, so it was kept.' });
   res.json({ ok: true });
 }));
 
 app.get('/api/payroll/runs', requirePermission('payroll.create'), wrap(async (req, res) => {
   const { rows } = await pool.query(
     `select pr.*,
-            (select coalesce(sum(amount),0) from payroll_items where run_id=pr.id) as total
+            (select coalesce(sum(amount),0) from payroll_items where run_id=pr.id) as total,
+            (select count(*)::int from payroll_payouts where run_id=pr.id and status in ('paid','processing')) as paid_count,
+            (pr.period_end < (now() at time zone 'Africa/Nairobi')::date) as period_over
        from payroll_runs pr where pr.tenant_id=$1 order by pr.created_at desc`,
     [req.tenant.id]);
   res.json(rows);

@@ -201,11 +201,12 @@ function Payroll() {
   };
 
   const deleteRun = async (r) => {
-    if (!window.confirm(`Delete this draft run (${r.period_start} – ${r.period_end})? Its line items go with it.`)) return;
+    const what = r.status === 'draft' ? 'this draft run' : `this ${r.status} run, which nobody has been paid from`;
+    if (!window.confirm(`Delete ${what} (${r.period_start} – ${r.period_end})? Its line items go with it. This cannot be undone.`)) return;
     try {
       await api.deletePayrollRun(r.id);
       await load();
-      store.toast('Draft deleted');
+      store.toast('Run deleted');
     } catch (e) {
       store.toast(`Could not delete: ${e.message}`);
     }
@@ -285,7 +286,7 @@ function Payroll() {
               render: (r) => (
                 <span style={{ display: 'inline-flex', gap: 12 }}>
                   <span onClick={() => openRun(r.id)} style={{ color: color.ink, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>View</span>
-                  {r.status === 'draft' && (
+                  {(r.status === 'draft' || (store.session?.perms?.['payroll.delete'] && r.period_over && !r.paid_count && r.status !== 'completed')) && (
                     <span onClick={() => deleteRun(r)} style={{ color: color.rust, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Delete</span>
                   )}
                 </span>

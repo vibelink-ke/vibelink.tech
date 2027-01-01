@@ -172,7 +172,8 @@ export default function Expenses() {
   };
 
   const remove = async (e) => {
-    if (!window.confirm(`Delete this ${e.category} expense?`)) return;
+    const extra = e.status === 'approved' ? ' It was approved but never paid.' : e.status === 'rejected' ? ' It was rejected.' : '';
+    if (!window.confirm(`Delete this ${e.category} expense of ${cur()} ${Number(e.amount).toLocaleString('en-KE')}?${extra} This cannot be undone.`)) return;
     try {
       await api.deleteExpense(e.id);
       store.setCollection('expenses', (xs) => xs.filter((x) => x.id !== e.id));
@@ -359,6 +360,10 @@ export default function Expenses() {
                       )}
                       <span onClick={() => markPaid(e)} style={{ color: color.ink, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Mark paid</span>
                     </>
+                  )}
+                  {/* Unpaid and no longer wanted: an overdue approved bill, or a rejected one. */}
+                  {perms['expenses.delete'] && ['approved', 'rejected'].includes(e.status) && e.pay_state !== 'processing' && (
+                    <span onClick={() => remove(e)} style={{ color: color.rust, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', marginLeft: 10 }}>Delete</span>
                   )}
                 </span>
               ),

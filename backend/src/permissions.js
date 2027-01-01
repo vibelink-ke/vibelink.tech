@@ -246,6 +246,10 @@ export const DEFAULT_PERMISSIONS = {
   // one line at a time.
   'payroll.create':  { owner: true, cashier: false, technician: false, support: false, sales: false },
   'payroll.approve': { owner: true, cashier: false, technician: false, support: false, sales: false },
+  // Clearing out what was never paid: an approved or rejected expense, or a payroll run whose period is over and
+  // that nobody was paid from. Owner only — a record of money owed disappearing is the owner's call.
+  'expenses.delete': { owner: true, cashier: false, technician: false, support: false, sales: false },
+  'payroll.delete':  { owner: true, cashier: false, technician: false, support: false, sales: false },
 };
 
 /**
@@ -257,7 +261,7 @@ export const DEFAULT_PERMISSIONS = {
  */
 const MANAGER_WITHOUT = new Set([
   'billing.view', 'billing.pay', 'profitloss.view', 'payments.request_payout', 'payment_gateways.edit',
-  'payroll.create', 'payroll.approve', 'staff.delete', 'staff.manage_permissions',
+  'payroll.create', 'payroll.approve', 'staff.delete', 'staff.manage_permissions', 'expenses.delete', 'payroll.delete',
 ]);
 for (const [key, row] of Object.entries(DEFAULT_PERMISSIONS)) {
   row.manager = row.owner !== false && !MANAGER_WITHOUT.has(key);
@@ -368,6 +372,7 @@ export const PERMISSION_META = [
   { key: 'expenses.approve', page: 'Expenses', action: 'Approve for payment' },
   { key: 'expenses.pay', page: 'Expenses', action: 'Request an M-Pesa payment' },
   { key: 'expenses.pay_approve', page: 'Expenses', action: 'Approve an M-Pesa payment (not your own)' },
+  { key: 'expenses.delete', page: 'Expenses', action: 'Delete an unpaid approved or rejected expense' },
   { key: 'suppliers.view',   page: 'Suppliers', action: 'View' },
   { key: 'suppliers.edit',   page: 'Suppliers', action: 'Create / edit' },
   { key: 'bills.view',       page: 'Monthly bills', action: 'View' },
@@ -387,6 +392,7 @@ export const PERMISSION_META = [
   { key: 'hr.edit', page: 'HR', action: 'Edit staff pay/employment details' },
   { key: 'payroll.create',  page: 'HR', action: 'Draft a payroll run' },
   { key: 'payroll.approve', page: 'HR', action: 'Approve / disburse a payroll run' },
+  { key: 'payroll.delete',  page: 'HR', action: 'Delete an unpaid run after its period' },
 ];
 
 /** The full matrix for a tenant — defaults with any saved overrides applied on top. */
