@@ -14,6 +14,7 @@ import ClientInvoices from './clients/ClientInvoices';
 import Troubleshoot from './clients/Troubleshoot';
 import ImportClients from './clients/ImportClients';
 import ClearBalances from './clients/ClearBalances';
+import ExtendClient from './clients/ExtendClient';
 import { ActionMenu, Button, Empty, Field, Input, MenuItem, Modal, Screen, Select, useActionMenu } from '../ui/primitives';
 import { useTable, TableToolbar, TableFooter } from '../ui/paging';
 
@@ -514,6 +515,14 @@ export default function Clients() {
   // Positive PPPoE balances to 0, picked from a list showing each one's billing (clients.wallet_clear_all).
   const [clearing, setClearing] = useState(false);
   const clearPositive = () => setClearing(true);
+  // Extend one line, free or paid from the wallet (ExtendClient).
+  const [extending, setExtending] = useState(null);
+  const extended = (r) => {
+    setExtending(null);
+    if (r?.pending) store.toast('Sent to the administrator for approval. The expiry has not changed yet.');
+    else store.toast(`Extended ${r.days} day${r.days === 1 ? '' : 's'}${r.cost ? `, ${cur()} ${kes(r.cost)} from the wallet` : ' free'}`);
+    store.reload({ quiet: true });
+  };
   const clearedBalances = (r) => {
     setClearing(false);
     store.toast(`Cleared ${r.cleared} balance${r.cleared === 1 ? '' : 's'}, ${cur()} ${kes(r.total)} in total${r.skipped ? `. ${r.skipped} left alone: their balance changed since the list was opened` : ''}`);
@@ -558,6 +567,7 @@ export default function Clients() {
         </>
       }
     >
+      <ExtendClient client={extending} onClose={() => setExtending(null)} onDone={extended} money={cur()} />
       <ClearBalances open={clearing} onClose={() => setClearing(false)} onDone={clearedBalances} money={cur()} />
       {importFile && <ImportClients file={importFile} onClose={() => setImportFile(null)} onDone={afterImport} />}
       {view === 'calendar' && (
@@ -868,6 +878,9 @@ export default function Clients() {
                         <MenuItem onClick={() => { actionMenu.close(); setTroubleshooting(lines.find((l) => l.service === 'pppoe') ?? c); }}>Troubleshoot</MenuItem>
                         <MenuItem onClick={() => { actionMenu.close(); setEditing({ ...c, credit: c.wallet_balance ?? 0 }); }}>
                           Edit client
+                        </MenuItem>
+                        <MenuItem onClick={() => { actionMenu.close(); setExtending(c); }}>
+                          Extend…
                         </MenuItem>
                         <MenuItem tone={color.rust} onClick={() => { actionMenu.close(); removeClient(c); }}>
                           Delete client

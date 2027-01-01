@@ -638,7 +638,8 @@
       "Wallet fixes: Adjust now sets the balance you see. Setting 0 on a customer who owes closes their unpaid invoices too, so they show exactly 0 (untick to change only the wallet). A new Clients button, Clear positive balances, sets every PPPoE wallet with credit to 0 at once (owners only). Saving Edit client no longer overwrites a balance that changed while the form was open.",
       "Clear positive balances now opens a list first. Every client with credit shows their last payment, expiry and package price, and clients who paid in the last 7 days start unticked. You choose who to clear. A client whose balance changed after the list opened, for example because they just paid, is left alone.",
       "The version under your company name now goes up with each update. It was stuck at v2.4. Hover over it to see when the system was last updated, and click it to see what's new.",
-      "The version number now starts at 1.4.6 and goes up by one with every update (1.4.7, 1.4.8 and so on)."
+      "The version number now starts at 1.4.6 and goes up by one with every update (1.4.7, 1.4.8 and so on).",
+      "Extend now asks whether the days are free or paid from the client's wallet. From the wallet, a day costs the package price divided by its length (1,500 for 30 days = 50 a day). The wallet buys as many whole days as it covers, or the number you enter, and exactly that is taken off. Open it from a client's Extend, or from Extend… in the Clients list."
     ]
   }
 ]

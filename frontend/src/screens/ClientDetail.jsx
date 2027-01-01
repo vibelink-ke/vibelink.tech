@@ -6,6 +6,7 @@ import 'leaflet/dist/leaflet.css';
 import { color, font, radius, kes, cur } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
+import ExtendClient from './clients/ExtendClient';
 import { Badge, Button, Empty, Field, Input, KV, Modal, RowAction, RowActions, Screen, Select, Tabs } from '../ui/primitives';
 import ClientOnu from './clients/ClientOnu';
 import { Signal, StatusBadge } from './SmartOlt';
@@ -239,6 +240,14 @@ export default function ClientDetail() {
     } finally {
       setAcctBusy(false);
     }
+  };
+  // Extend a line, free or paid from the wallet (ExtendClient): the header link and each line's Extend in Services.
+  const [extendLine, setExtendLine] = useState(null);
+  const extended = (r) => {
+    setExtendLine(null);
+    if (r?.pending) store.toast('Sent to the administrator for approval. The expiry has not changed yet.');
+    else store.toast(`Extended ${r.days} day${r.days === 1 ? '' : 's'}${r.cost ? `, ${cur()} ${kes(r.cost)} from the wallet` : ' free'}`);
+    store.reload({ quiet: true });
   };
   const [walletAdjust, setWalletAdjust] = useState(null);   // { amount: '', reason: '' } while the modal is open
   const [walletBusy, setWalletBusy] = useState(false);
@@ -552,43 +561,8 @@ export default function ClientDetail() {
     }
   };
 
-  // { client, date } while the calendar modal is open — date is a plain
-  // "YYYY-MM-DD" from the native date input, day-count typing (window.prompt)
-  // replaced with picking the actual day this line should stay active
-  // through. Clients.jsx's own bulk "outage credit" flow still uses a
-  // relative day-count on purpose — one uniform number of days makes sense
-  // applied across many customers with different current expiries, where a
-  // single target date would not.
-  const [extending, setExtending] = useState(null);
-
-  const openExtend = (c) => {
-    const current = c.expires_at ? new Date(c.expires_at) : null;
-    // Pre-fills to the day after whatever's later of "already active until"
-    // or "today" — a customer mid-plan sees their own expiry nudged
-    // forward, not reset backward to tomorrow.
-    const base = current && current > new Date() ? current : new Date();
-    const next = new Date(base.getTime() + 86400000);
-    setExtending({ client: c, date: next.toISOString().slice(0, 10) });
-  };
-
-  const submitExtend = async () => {
-    if (!extending) return;
-    const { client, date } = extending;
-    if (!date) return store.toast('Pick a date');
-    try {
-      // "Active through <date>" lands on the same Nairobi-midnight boundary
-      // every other PPPoE expiry already uses (ceilToMidnight, apply.js) —
-      // the instant that reads as 00:00 the FOLLOWING day in Nairobi (fixed
-      // UTC+3, no DST), so the picked day itself is fully included.
-      const expiresAt = new Date(new Date(`${date}T00:00:00+03:00`).getTime() + 86400000).toISOString();
-      const updated = await api.updateSubscriber(client.id, { expires_at: expiresAt });
-      store.setCollection('clients', (cs) => cs.map((x) => (x.id === client.id ? updated : x)));
-      store.toast(`${client.line_label || client.name} active through ${new Date(`${date}T00:00:00+03:00`).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}`);
-      setExtending(null);
-    } catch (e) {
-      store.toast(`Could not extend: ${e.message}`);
-    }
-  };
+  // A line's Extend opens the same window as the header's: a number of days, free or paid from the wallet.
+  const openExtend = (c) => setExtendLine(c);
 
   const refreshNetwork = async (c) => {
     if (!window.confirm(`Refresh the network for ${c.line_label || c.name}? Their connection drops for a few seconds and the router dials back in.`)) return;
@@ -790,6 +764,9 @@ export default function ClientDetail() {
             style={{ fontSize: 12, fontWeight: 600, color: color.green, cursor: 'pointer' }}
           >
             Adjust
+          </a>{' '}
+          <a onClick={() => setExtendLine(client)} style={{ fontSize: 12, fontWeight: 600, color: color.green, cursor: 'pointer', marginLeft: 8 }}>
+            Extend
           </a>
         </span>
       </div>
@@ -966,7 +943,7 @@ export default function ClientDetail() {
                             Suspend
                           </RowAction>
                         )}
-                        <RowAction tone={color.green} onClick={() => openExtend(line)} title="Outage credit or a grace period">Extend</RowAction>
+                        <RowAction tone={color.green} onClick={() => openExtend(line)} title="Add days: free, or paid from the wallet at the package's daily price">Extend</RowAction>
                         {line.service === 'pppoe' && (
                           <RowAction tone={color.amberInk} onClick={() => setTroubleshooting(line)} title="Online but no internet? Ask the router what is wrong with this line">
                             Troubleshoot
@@ -1574,29 +1551,6 @@ export default function ClientDetail() {
       <Troubleshoot open={!!troubleshooting} line={troubleshooting} onClose={() => setTroubleshooting(null)} />
 
       <Modal
-        open={!!extending}
-        title={`Extend — ${extending?.client?.line_label || extending?.client?.name || ''}`}
-        onClose={() => setExtending(null)}
-        footer={
-          <>
-            <Button onClick={() => setExtending(null)}>Cancel</Button>
-            <Button variant="primary" onClick={submitExtend}>Extend</Button>
-          </>
-        }
-      >
-        {extending && (
-          <Field label="Active through" hint="The line stays online through the end of this day">
-            <Input
-              type="date"
-              value={extending.date}
-              onChange={(e) => setExtending((s) => ({ ...s, date: e.target.value }))}
-              autoFocus
-            />
-          </Field>
-        )}
-      </Modal>
-
-      <Modal
         open={!!addingService}
         title={`Add a service — account ${addingService?.account_code ?? ''}`}
         onClose={() => { if (!serviceBusy) setAddingService(null); }}
@@ -1996,6 +1950,7 @@ export default function ClientDetail() {
           </div>
         )}
       </Modal>
+      <ExtendClient client={extendLine} onClose={() => setExtendLine(null)} onDone={extended} money={cur()} />
       {pay.modal}
     </Screen>
   );

@@ -11692,6 +11692,87 @@ function coord(value, limit) {
  * Paused and suspended are left alone: those were a person's decision, and only a person lifts them.
  * Returns the ids that were put back.
  */
+/**
+ * Extending one line's expiry, free or bought from the account's wallet. From the wallet, a day costs the package
+ * price over the package's length in days (custom price when the client has one), the wallet buys as many whole days
+ * as it covers (or fewer, when a number is given), and exactly that cost is taken off it. Days are added to the later
+ * of now and the current expiry, and a PPPoE expiry goes on to Nairobi midnight like every other one.
+ */
+async function extendQuote(db, tenantId, id, { lock = false } = {}) {
+  const { rows: [s] } = await db.query(
+    `select s.id, s.account_code, s.service, s.expires_at, s.router_id,
+            coalesce(s.custom_price, p.price) as price, p.duration_min, p.title as plan_title
+       from subscribers s left join plans p on p.id = s.plan_id
+      where s.id = $1 and s.tenant_id = $2`, [id, tenantId]);
+  if (!s) return null;
+  const { rows: [w] } = await db.query(
+    `select balance from account_wallets where tenant_id = $1 and account_code = $2${lock ? ' for update' : ''}`,
+    [tenantId, s.account_code]);
+  const price = Number(s.price ?? 0);
+  const periodDays = Number(s.duration_min ?? 0) / 1440;
+  const daily = price > 0 && periodDays > 0 ? Math.round((price / periodDays) * 100) / 100 : 0;
+  const balance = Number(w?.balance ?? 0);
+  const affordableDays = daily > 0 && balance > 0 ? Math.floor(balance / daily + 1e-9) : 0;
+  return { s, price, periodDays, daily, balance, affordableDays };
+}
+
+const extendError = (status, message) => Object.assign(new Error(message), { status });
+
+async function extendSubscriber(req, id, { mode, days, reason } = {}) {
+  const n0 = days === null || days === undefined || days === '' ? null : Math.floor(Number(days));
+  if (n0 !== null && !(n0 >= 1 && n0 <= 366)) throw extendError(400, 'Days must be between 1 and 366.');
+  if (mode === 'free' && n0 === null) throw extendError(400, 'Say how many days to add.');
+  const { ceilToMidnight } = await import('./payments/apply.js');
+  const { withTenant } = await import('./db.js');
+  const done = await withTenant(req.tenant.id, async (c) => {
+    const q = await extendQuote(c, req.tenant.id, id, { lock: mode === 'wallet' });
+    if (!q) throw extendError(404, 'No such client');
+    let n = n0;
+    let cost = 0;
+    if (mode === 'wallet') {
+      if (!q.daily) throw extendError(400, 'This client has no package price, so days cannot be charged to the wallet.');
+      if (q.affordableDays < 1) throw extendError(400, `The wallet has KES ${q.balance.toFixed(2)}; one day costs KES ${q.daily.toFixed(2)}.`);
+      if (n === null) n = q.affordableDays;
+      if (n > q.affordableDays) throw extendError(400, `The wallet covers ${q.affordableDays} day${q.affordableDays === 1 ? '' : 's'} (KES ${q.daily.toFixed(2)} a day).`);
+      cost = Math.round(n * q.daily * 100) / 100;
+      await c.query('update account_wallets set balance = balance - $3, updated_at = now() where tenant_id = $1 and account_code = $2',
+        [req.tenant.id, q.s.account_code, cost]);
+    }
+    const base = Math.max(Date.now(), q.s.expires_at ? new Date(q.s.expires_at).getTime() : 0);
+    let next = new Date(base + n * 86400000);
+    if (q.s.service === 'pppoe') next = ceilToMidnight(next);
+    await c.query('update subscribers set expires_at = $3 where tenant_id = $1 and id = $2', [req.tenant.id, id, next]);
+    return { q, n, cost, next };
+  });
+  const { q, n, cost, next } = done;
+  const until = next.toLocaleDateString('en-KE', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', year: 'numeric' });
+  const why = String(reason ?? '').trim();
+  await logActivity(req, id, q.s.account_code, 'Extended', mode === 'wallet'
+    ? `${n} day${n === 1 ? '' : 's'} from the wallet: KES ${cost.toFixed(2)} (KES ${q.daily.toFixed(2)} a day), wallet ${q.balance.toFixed(2)} → ${(q.balance - cost).toFixed(2)}, until ${until}${why ? ` — ${why}` : ''}`
+    : `${n} day${n === 1 ? '' : 's'} free, until ${until}${why ? ` — ${why}` : ''}`);
+  await resumeIfExtended(req, [id]);
+  { const { queueRouterSync } = await import('./router-queues.js'); queueRouterSync(req.tenant.id, q.s.router_id); }
+  return { days: n, cost, expires_at: next, wallet_balance: mode === 'wallet' ? q.balance - cost : q.balance };
+}
+
+app.get('/api/subscribers/:id/extend-quote', requirePermission('clients.edit'), wrap(async (req, res) => {
+  const q = await extendQuote(pool, req.tenant.id, req.params.id);
+  if (!q) return res.status(404).json({ error: 'No such client' });
+  res.json({ balance: q.balance, price: q.price, periodDays: q.periodDays, daily: q.daily, affordableDays: q.affordableDays,
+    planTitle: q.s.plan_title, currentExpiry: q.s.expires_at });
+}));
+
+app.post('/api/subscribers/:id/extend', requirePermission('clients.edit'), wrap(async (req, res) => {
+  const mode = ['free', 'wallet'].includes(req.body?.mode) ? req.body.mode : null;
+  if (!mode) return res.status(400).json({ error: 'Choose free or from the wallet.' });
+  try {
+    res.json(await extendSubscriber(req, req.params.id, { mode, days: req.body?.days, reason: req.body?.reason }));
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    throw e;
+  }
+}));
+
 async function resumeIfExtended(req, ids) {
   if (!ids.length) return [];
   const { rows } = await pool.query(
