@@ -1,5 +1,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
+
+// The version in the sidebar. It was typed in by hand ("v2.4") and so never moved. Now it is 2.<number of
+// changelog entries>: every user-visible change adds one (see public/changelog.json), so each release that
+// changes anything shows a higher number, with the build time beside it.
+let releases = 0;
+try { releases = JSON.parse(readFileSync(new URL('./public/changelog.json', import.meta.url))).length; } catch { /* no changelog: 2.0 */ }
+const APP_VERSION = `2.${releases}`;
+const BUILT_AT = new Date().toISOString();
 
 // The Express backend resolves the tenant from the request hostname
 // (tenantByHost -> subdomain), so proxied calls carry an explicit Host header.
@@ -18,6 +27,10 @@ const proxy = Object.fromEntries(
 );
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
+    'import.meta.env.VITE_BUILT_AT': JSON.stringify(BUILT_AT),
+  },
   build: {
     rollupOptions: {
       output: {

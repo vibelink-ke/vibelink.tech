@@ -195,10 +195,10 @@ export default function Sidebar() {
           </span>
           <span
             onClick={() => setShowWhatsNew(true)}
-            title="What's new"
+            title={`What's new · updated ${new Date(import.meta.env.VITE_BUILT_AT ?? Date.now()).toLocaleString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`}
             style={{ fontSize: 11, fontFamily: font.mono, color: color.sideMuted, cursor: 'pointer', textDecoration: 'underline dotted', width: 'fit-content' }}
           >
-            v2.4
+            v{import.meta.env.VITE_APP_VERSION ?? '2'}
           </span>
         </div>
       </div>
