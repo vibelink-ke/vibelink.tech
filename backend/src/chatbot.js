@@ -139,7 +139,9 @@ const MENU = [
     + '23. I paid for a TV and can\'t find it\n'
     + '24. My code is not working\n'
     + '25. My house needs another router\n'
-    + '26. Buy for someone else, or I changed my phone',
+    + '26. Buy for someone else, or I changed my phone\n'
+    + '27. How much time or data is left on my bundle\n'
+    + '28. My bundle ended too early',
   "Or paste your M-Pesa message here and I'll look up your payment.",
 ];
 
@@ -224,6 +226,7 @@ async function reconnectThisPhone(chat) {
 
 async function reconnectOption(chat, state, n) {
   if (n === 13 || n === 0) return handOff(chat, state, 'asked for a person');
+  if (n === 27 || n === 28) return bundleHelp(chat, state, n === 28 ? 'early' : 'left');
   if (n >= 21) return guideOption(chat, state, n);
   if (n >= 14) return homeOption(chat, state, n);
   if (n >= 8) {
@@ -628,6 +631,13 @@ async function answerAwaiting(chat, state, text) {
   const t = String(text ?? '').trim();
   if (!state.awaiting || !t) return false;
   const kind = state.awaiting;
+  if (kind === 'bundle_phone') {
+    const digits = t.replace(/[^0-9]/g, '');
+    if (digits.length < 9) return false;
+    state.awaiting = null;
+    await bundleHelp(chat, state, state.bundleMode ?? 'left', digits);
+    return true;
+  }
   if (kind === 'loyalty_phone') {
     const digits = t.replace(/[^0-9]/g, '');
     if (digits.length < 9) return false;   // not a number: treat it as a new question
@@ -724,7 +734,7 @@ const ABOUT_WIFI_PASS = /\b(wi-?fi password|change (the |my )?password|wi-?fi na
 const ABOUT_CANCEL = /\b(cancel|terminate|disconnect my|stop my (service|internet)|pause|suspend my|close my account)\b/i;
 const ABOUT_RECEIPT = /\b(receipt|invoice|statement|kra|etr)\b/i;
 const ABOUT_HOURS = /\b(open|opening|working hours|office hours|what time|saa ngapi|weekend|sunday)\b/i;
-const ABOUT_DEVICES = /\b(how many devices|how many phones|share (the|my) (bundle|code)|more than one (phone|device))\b/i;
+const ABOUT_DEVICES = /\b(how many devices|how many phones|share (the|my) (bundle|code)|more than one (phone|device)|two (phones|devices)|(on|use it on|with) (my |a )?(laptop|tablet|computer|second phone)|another device|vifaa viwili|simu mbili)\b/i;
 
 /** Short answers that need no question back. Returns true when it answered. */
 async function quickAnswer(chat, state, text) {
@@ -768,6 +778,220 @@ const ABOUT_CODE_BAD = /\b(code (is )?(not working|invalid|rejected|wrong|does ?
 const ABOUT_SOMEONE_ELSE = /\b(someone else|somebody else|for my (friend|wife|husband|child|kid|son|daughter|mum|mom|mother|dad|father|brother|sister)|another phone|other phone|new phone|changed (my )?phone|for another (person|device)|simu nyingine|simu mpya|kwa mtu mwingine)\b/i;
 const ABOUT_HELP = /\b(help|assist|support|nisaidie|nisaidieni|saidia|msaada|naomba msaada|problem|shida|issue)\b/i;
 const ABOUT_HOW_TO_PAY_STEPS = /\b(step by step|steps to pay|how (do|can|to) (i )?(buy|pay)|nalipaje|nitalipaje|jinsi ya kulipa|nalipa aje|nitalipa aje|nilipe aje|kununua)\b/i;
+
+// ── Hotspot questions: time and data left, a bundle that ended early, pausing, being signed out, the wallet, adding
+// time, paying without M-Pesa, the Wi-Fi name, unused codes, data limits. Answered from the hotspot's own settings and,
+// where it helps, the visitor's own bundle (found by their device on the login page, or the number they pay with).
+const ABOUT_TIME_LEFT = /\b(time left|how much time|how long (is )?left|how many (hours|minutes|days) (are )?left|remaining|when (does|will) (my )?(bundle|package|code|internet|time) (end|expire|finish|run out)|data left|mbs? left|how much data|muda (uliobaki|umebaki|wangu)|imebaki|itaisha lini|nimebakisha)\b/i;
+const ABOUT_ENDED_EARLY = /\b(finished early|ended early|expired early|ran out (so )?(fast|early|quickly)|(bundle|package|time|data|code) (has |is )?(finished|over|done|ended|expired) (already|so soon|early|quickly)|(too|so) (fast|quick|soon)|before (the )?time|imeisha (mapema|haraka)|imekwisha mapema|haikukaa|imeisha kabla)\b/i;
+const ABOUT_PAUSE = /\b(pause|stop the time|freeze|keep (my )?(time|bundle) for later|use (it|the rest) (later|tomorrow)|does (the )?time (run|count|continue)|when i('| a)?m not using|when (my )?phone is off|simamisha|kuhifadhi muda)\b/i;
+const ABOUT_SIGNED_OUT = /\b(logged out|logs me out|log me out|kicked (me )?out|signed out|disconnect(s|ed)? (me )?(after|every)|asks? (me )?(for )?(the |my )?code again|enter (the |my )?code again|inaniondoa|inanitoa|inaniitisha code)\b/i;
+const ABOUT_WALLET = /\b(wallet|top ?-?up|send (a |my )?(bundle|package|data) to|gift (a )?(bundle|package)|pochi|salio la (wallet|pochi))\b/i;
+const ABOUT_ADD_TIME = /\b(upgrade|add (more )?(time|data|hours|days)|extend (my )?(bundle|time)|increase (my )?(bundle|time|speed)|buy more|top up (my )?bundle|ongeza (muda|data|kifurushi))\b/i;
+const ABOUT_OTHER_PAY = /\b(airtel money|t-?kash|pay (with |in |by )?cash|cash payment|card|visa|equitel|without m-?pesa|no m-?pesa|don'?t have m-?pesa|sina m-?pesa|other ways? (to|of) pay)\b/i;
+const ABOUT_WIFI_NAME = /\b(wi-?fi name|network name|ssid|which (wi-?fi|network)|name of (the )?(wi-?fi|network)|jina la (wi-?fi|mtandao))\b/i;
+const ABOUT_UNUSED = /\b(unused|not used (it|the code)|did ?n'?t use|have ?n'?t used|does (my |the )?(code|voucher) expire|keep (the |my )?code|sijatumia|code (ina|itaisha) muda)\b/i;
+const ABOUT_DATA_LIMIT = /\b(data (cap|limit)|fair use|fup|throttl\w*|(speed|internet) (reduced|dropped|went down|became slow) after|limit ya data|kikomo)\b/i;
+
+const mins = (m) => {
+  const n = Number(m) || 0;
+  if (n % 1440 === 0) return `${n / 1440} day${n === 1440 ? '' : 's'}`;
+  if (n % 60 === 0) return `${n / 60} hour${n === 60 ? '' : 's'}`;
+  return `${n} minutes`;
+};
+const untilText = (d) => {
+  const ms = new Date(d).getTime() - Date.now();
+  if (ms <= 0) return 'now';
+  const h = Math.floor(ms / 3600000); const m = Math.floor((ms % 3600000) / 60000);
+  return h >= 48 ? `${Math.floor(h / 24)} days` : h ? `${h}h ${m}m` : `${m} minutes`;
+};
+const mb = (bytes) => (Number(bytes) >= 1073741824 ? `${(Number(bytes) / 1073741824).toFixed(1)} GB` : `${Math.round(Number(bytes) / 1048576)} MB`);
+
+async function hotspotSettings(tenantId) {
+  const { rows: [r] } = await pool.query('select to_jsonb(h) as s from hotspot_settings h where tenant_id=$1', [tenantId]).catch(() => ({ rows: [] }));
+  return r?.s ?? {};
+}
+
+/** The visitor's current or latest bundle: by the device they chat from, else the number they pay with (last 45 days). */
+async function findBundle(chat, phoneText = null) {
+  const cols = `v.id, v.code, v.status, v.expires_at, v.starts_at, v.created_at, v.mac::text as mac, pl.title, pl.duration_min, pl.data_cap_mb`;
+  if (chat.device_mac) {
+    const { rows: [v] } = await pool.query(
+      `select ${cols} from vouchers v left join plans pl on pl.id = v.plan_id
+        where v.tenant_id = $1 and (v.mac = $2::macaddr or exists (select 1 from voucher_devices d where d.voucher_id = v.id and d.mac = $2::macaddr))
+        order by v.created_at desc limit 1`, [chat.tenant_id, chat.device_mac]).catch(() => ({ rows: [] }));
+    if (v) return v;
+  }
+  const l9 = last9(phoneText ?? chatPhone(chat) ?? '');
+  if (l9.length !== 9) return null;
+  const { rows: [v] } = await pool.query(
+    `select ${cols} from payments p join vouchers v on v.id = p.voucher_id left join plans pl on pl.id = v.plan_id
+      where p.tenant_id = $1 and p.status = 'applied' and p.received_at > now() - interval '45 days'
+        and right(regexp_replace(coalesce(p.payer_phone, ''), '[^0-9]', '', 'g'), 9) = $2
+      order by p.received_at desc limit 1`, [chat.tenant_id, l9]).catch(() => ({ rows: [] }));
+  return v ?? null;
+}
+
+/** Data the bundle has used so far, from RADIUS accounting (best effort: 0 when it cannot be read). */
+async function bundleBytes(v) {
+  const { rows: [r] } = await pool.query(
+    `select coalesce(sum(coalesce(acctinputoctets, 0) + coalesce(acctoutputoctets, 0)), 0) as b from radacct
+      where username in ($1, upper(coalesce($2, ''))) and acctstarttime >= coalesce($3::timestamptz - interval '1 minute', $4::timestamptz)`,
+    [v.code, v.mac, v.starts_at, v.created_at]).catch(() => ({ rows: [{ b: 0 }] }));
+  return Number(r?.b ?? 0);
+}
+
+/** "How much time is left?" (mode 'left') and "My bundle ended too early" (mode 'early'). */
+async function bundleHelp(chat, state, mode, phoneText = null) {
+  const v = await findBundle(chat, phoneText);
+  if (!v) {
+    if (!phoneText && !chatPhone(chat) && !chat.device_mac) {
+      state.awaiting = 'bundle_phone'; state.bundleMode = mode;
+      return say(chat, L(state, 'Which phone number did you pay with by M-Pesa? I will look up your bundle.', 'Ulilipa kwa M-Pesa kutumia nambari gani? Nitaangalia kifurushi chako.'));
+    }
+    return say(chat,
+      L(state, "I couldn't find a bundle bought from this phone or device in the last 45 days.", 'Sikupata kifurushi kilichonunuliwa kwa simu hii au kifaa hiki katika siku 45 zilizopita.'),
+      L(state, "If you paid from another number, type it here, or paste your M-Pesa message and I'll check that payment.", 'Kama ulilipa kwa nambari nyingine, iandike hapa, au bandika ujumbe wako wa M-Pesa nitaangalia malipo hayo.'));
+  }
+  const s = await hotspotSettings(chat.tenant_id);
+  const title = v.title ?? L(state, 'your', 'chako');
+  const capBytes = v.data_cap_mb ? Number(v.data_cap_mb) * 1048576 : null;
+  const used = v.status === 'unused' ? 0 : await bundleBytes(v);
+  const dataLine = capBytes
+    ? L(state, `Data: ${mb(used)} used of ${mb(capBytes)}.`, `Data: umetumia ${mb(used)} kati ya ${mb(capBytes)}.`)
+    : L(state, 'It has no data limit: only the time counts.', 'Hakina kikomo cha data: muda pekee ndio unahesabiwa.');
+  const gone = isGone(v.status, v.expires_at);
+
+  if (v.status === 'unused' && !v.expires_at) {
+    return say(chat, L(state,
+      `Your ${title} bundle has not been used yet. Its ${mins(v.duration_min)} start when you first sign in, so nothing has been used.`,
+      `Kifurushi chako cha ${title} bado hakijatumika. Muda wake wa ${mins(v.duration_min)} unaanza unapoingia mara ya kwanza, kwa hiyo hakuna kilichotumika.`));
+  }
+  if (mode === 'left') {
+    if (gone) {
+      return say(chat,
+        L(state, `Your last bundle (${title}) ended ${when(v.expires_at)}.`, `Kifurushi chako cha mwisho (${title}) kiliisha ${when(v.expires_at)}.`),
+        capBytes ? dataLine : null,
+        L(state, 'To get online again, buy a new bundle on the login page.', 'Kuingia tena mtandaoni, nunua kifurushi kipya kwenye ukurasa wa kuingia.'));
+    }
+    return say(chat,
+      L(state, `Your ${title} bundle ends ${when(v.expires_at)}, in about ${untilText(v.expires_at)}.`, `Kifurushi chako cha ${title} kinaisha ${when(v.expires_at)}, baada ya takriban ${untilText(v.expires_at)}.`),
+      dataLine);
+  }
+  // mode 'early'
+  const capHit = capBytes && used >= capBytes * 0.97;
+  // Whether the start and end on record span the bundle's whole time, or it was cut short.
+  const full = v.starts_at && v.expires_at && (new Date(v.expires_at) - new Date(v.starts_at)) >= Number(v.duration_min) * 60000 * 0.98;
+  return say(chat,
+    v.starts_at && v.expires_at
+      ? (full
+        ? L(state, `Your ${title} bundle started ${when(v.starts_at)} and ${gone ? 'ended' : 'ends'} ${when(v.expires_at)}: that is its full ${mins(v.duration_min)}.`,
+          `Kifurushi chako cha ${title} kilianza ${when(v.starts_at)} na ${gone ? 'kiliisha' : 'kitaisha'} ${when(v.expires_at)}: huo ndio muda wake kamili wa ${mins(v.duration_min)}.`)
+        : L(state, `Your ${title} bundle started ${when(v.starts_at)} and ${gone ? 'ended' : 'ends'} ${when(v.expires_at)}, sooner than its ${mins(v.duration_min)}.`,
+          `Kifurushi chako cha ${title} kilianza ${when(v.starts_at)} na ${gone ? 'kiliisha' : 'kitaisha'} ${when(v.expires_at)}, mapema kuliko muda wake wa ${mins(v.duration_min)}.`))
+      : null,
+    s.voucher_expiry === 'creation'
+      ? L(state, 'The time counts from when the bundle is bought, and keeps running whether or not you are online.', 'Muda unahesabiwa tangu kifurushi kinaponunuliwa, na unaendelea iwe uko mtandaoni au la.')
+      : L(state, 'The time counts from your first sign-in and keeps running after that, even when you are not using the internet or your phone is off. It does not pause.',
+        'Muda unaanza unapoingia mara ya kwanza na unaendelea baada ya hapo, hata usipotumia intaneti au simu ikiwa imezimwa. Hausimami.'),
+    capHit
+      ? L(state, `It also ends when its data is used up, and you used ${mb(used)} of ${mb(capBytes)}: that is why it finished before the time.`,
+        `Pia kinaisha data yake ikiisha, na umetumia ${mb(used)} kati ya ${mb(capBytes)}: ndiyo maana kiliisha kabla ya muda.`)
+      : capBytes ? dataLine : null,
+    L(state, "If it stopped working before the end time and you still had data left, type 'person' and our team will check it.",
+      "Kama kiliacha kufanya kazi kabla ya muda kuisha na bado ulikuwa na data, andika 'person' na timu yetu itaangalia."));
+}
+
+async function pauseHelp(chat, state) {
+  const s = await hotspotSettings(chat.tenant_id);
+  return say(chat,
+    s.voucher_expiry === 'creation'
+      ? L(state, "A bundle can't be paused: its time starts when you buy it and runs until it ends.", 'Kifurushi hakiwezi kusimamishwa: muda wake unaanza unapokinunua na unaendelea hadi kiishe.')
+      : L(state, "A bundle can't be paused: its time starts at your first sign-in and then runs continuously, even when you are offline or your phone is off.",
+        'Kifurushi hakiwezi kusimamishwa: muda wake unaanza unapoingia mara ya kwanza na unaendelea bila kusimama, hata ukiwa nje ya mtandao au simu imezimwa.'),
+    L(state, "Tip: if you only need the internet for a short while, buy a shorter bundle. A bundle you haven't started yet keeps its full time until you first sign in.",
+      'Ushauri: kama unahitaji intaneti kwa muda mfupi, nunua kifurushi kifupi. Kifurushi ambacho bado hujaanza kutumia kinabaki na muda wake wote hadi uingie mara ya kwanza.'));
+}
+
+async function signedOutHelp(chat, state) {
+  const s = await hotspotSettings(chat.tenant_id);
+  const idle = Number(s.idle_timeout_sec) > 0 ? Math.round(Number(s.idle_timeout_sec) / 60) : null;
+  return say(chat,
+    idle
+      ? L(state, `If your device does not use the internet for about ${idle} minute${idle === 1 ? '' : 's'}, it is signed out to keep the network fair. Your bundle keeps running and nothing is lost.`,
+        `Kifaa chako kisipotumia intaneti kwa takriban dakika ${idle}, kinatolewa ili mtandao uwe wa haki kwa wote. Kifurushi chako kinaendelea na hakuna kinachopotea.`)
+      : L(state, 'Your device can be signed out when it goes to sleep or leaves the Wi-Fi for a while. Your bundle keeps running and nothing is lost.',
+        'Kifaa chako kinaweza kutolewa kikilala au kikitoka kwenye Wi-Fi kwa muda. Kifurushi chako kinaendelea na hakuna kinachopotea.'),
+    L(state, "To get back on: open the login page and tap 'I already have an active bundle: connect me', or type your code again.",
+      "Kurudi mtandaoni: fungua ukurasa wa kuingia na ubonyeze 'I already have an active bundle: connect me', au uandike code yako tena."),
+    s.bind_mac !== false
+      ? L(state, 'Your code works on the device it was first used on. On a new phone, reply 26.', 'Code yako inafanya kazi kwenye kifaa ilichotumika mara ya kwanza. Kwa simu mpya, jibu 26.')
+      : null);
+}
+
+async function walletHelp(chat, state) {
+  const { rows: [w] } = await pool.query('select enabled, min_topup, max_topup from visitor_wallet_settings where tenant_id=$1', [chat.tenant_id]).catch(() => ({ rows: [] }));
+  if (w && !w.enabled) {
+    return say(chat, L(state, "We don't offer a wallet at the moment: each bundle is paid with M-Pesa on the login page.", 'Kwa sasa hatuna pochi (wallet): kila kifurushi kinalipiwa kwa M-Pesa kwenye ukurasa wa kuingia.'));
+  }
+  const l9 = last9(chatPhone(chat) ?? '');
+  let bal = null;
+  if (l9.length === 9) {
+    const { rows: [b] } = await pool.query(
+      "select balance from visitor_wallets where tenant_id=$1 and right(regexp_replace(phone, '[^0-9]', '', 'g'), 9) = $2", [chat.tenant_id, l9]).catch(() => ({ rows: [] }));
+    if (b) bal = Number(b.balance);
+  }
+  return say(chat,
+    L(state, 'The wallet keeps money for bundles, so you are not asked for M-Pesa every time:', 'Pochi (wallet) inahifadhi pesa za vifurushi, ili usiombwe M-Pesa kila mara:'),
+    L(state, `1. On the login page open the wallet and top it up with M-Pesa${w ? ` (KES ${Number(w.min_topup)} to ${Number(w.max_topup)})` : ''}.\n2. Buy bundles from the balance in one tap.\n3. You can also send a bundle to a friend's number from your wallet.`,
+      `1. Kwenye ukurasa wa kuingia fungua pochi na uiongezee pesa kwa M-Pesa${w ? ` (KES ${Number(w.min_topup)} hadi ${Number(w.max_topup)})` : ''}.\n2. Nunua vifurushi kutoka kwenye salio kwa kubonyeza mara moja.\n3. Unaweza pia kumtumia rafiki kifurushi kwa nambari yake kutoka kwenye pochi yako.`),
+    bal !== null ? L(state, `Your wallet balance is KES ${bal.toLocaleString('en-KE')}.`, `Salio la pochi yako ni KES ${bal.toLocaleString('en-KE')}.`) : null);
+}
+
+async function addTimeHelp(chat, state) {
+  return say(chat,
+    L(state, "A bundle that is running can't be changed, but you can buy another one any time on the login page. The new code starts when you first use it.",
+      'Kifurushi kinachoendelea hakiwezi kubadilishwa, lakini unaweza kununua kingine wakati wowote kwenye ukurasa wa kuingia. Code mpya inaanza unapoitumia mara ya kwanza.'),
+    L(state, "So buy it now and use it when the current one ends, or straight away if you need a longer or faster bundle. Reply 8 to see the bundles and prices.",
+      'Kwa hiyo nunua sasa uitumie kifurushi cha sasa kikiisha, au papo hapo kama unahitaji kifurushi kirefu zaidi au chenye kasi zaidi. Jibu 8 kuona vifurushi na bei.'));
+}
+
+async function otherPayHelp(chat, state) {
+  return say(chat,
+    L(state, "Bundles bought on the login page are paid with the M-Pesa prompt it sends to your phone. If you have a printed voucher, type its code in the voucher box instead.",
+      'Vifurushi vinavyonunuliwa kwenye ukurasa wa kuingia vinalipiwa kwa ombi la M-Pesa linalotumwa kwa simu yako. Kama una vocha iliyochapishwa, andika code yake kwenye kisanduku cha vocha.'),
+    L(state, "No M-Pesa? Someone else can pay for you: on the login page they enter their own number and approve it on their phone, and the code works on your device. Reply 26 for how.",
+      'Huna M-Pesa? Mtu mwingine anaweza kukulipia: kwenye ukurasa wa kuingia anaweka nambari yake na kukubali kwenye simu yake, na code inafanya kazi kwenye kifaa chako. Jibu 26 kujua jinsi.'));
+}
+
+async function wifiNameHelp(chat, state) {
+  const s = await hotspotSettings(chat.tenant_id);
+  return say(chat, s.ssid
+    ? L(state, `Connect to the Wi-Fi named "${s.ssid}". The login page opens by itself; if it doesn't, reply 22.`, `Unganisha kwenye Wi-Fi inayoitwa "${s.ssid}". Ukurasa wa kuingia unafunguka wenyewe; usipofunguka, jibu 22.`)
+    : L(state, 'Connect to our Wi-Fi at the site. The login page opens by itself; if it does not, reply 22.', 'Unganisha kwenye Wi-Fi yetu mahali ulipo. Ukurasa wa kuingia unafunguka wenyewe; usipofunguka, jibu 22.'));
+}
+
+async function unusedHelp(chat, state) {
+  const s = await hotspotSettings(chat.tenant_id);
+  const d = Number(s.unused_expire_days) || null; const short = Number(s.unused_expire_short_days) || null;
+  return say(chat,
+    d || short
+      ? L(state, `A bundle you bought and haven't used yet stays valid for ${d ? `${d} day${d === 1 ? '' : 's'}` : 'a while'}${short ? ` (${short} day${short === 1 ? '' : 's'} for bundles shorter than a day)` : ''}. After that it stops working, so use it before then.`,
+        `Kifurushi ulichonunua na bado hujakitumia kinabaki halali kwa ${d ? `siku ${d}` : 'muda fulani'}${short ? ` (siku ${short} kwa vifurushi vya chini ya siku moja)` : ''}. Baada ya hapo hakifanyi kazi, kwa hiyo kitumie kabla ya hapo.`)
+      : L(state, "A bundle you haven't used yet doesn't run out: its time starts when you first sign in.", 'Kifurushi ambacho bado hujakitumia hakiishi: muda wake unaanza unapoingia mara ya kwanza.'),
+    L(state, "Lost the code? Paste your M-Pesa message here and I'll find it (or reply 3).", 'Umepoteza code? Bandika ujumbe wako wa M-Pesa hapa nitaipata (au jibu 3).'));
+}
+
+async function dataLimitHelp(chat, state) {
+  const { rows } = await pool.query(
+    "select title, data_cap_mb from plans where tenant_id=$1 and service='hotspot' and active and coalesce(visible, true) and data_cap_mb is not null order by price limit 8", [chat.tenant_id]).catch(() => ({ rows: [] }));
+  return say(chat,
+    rows.length
+      ? L(state, `These bundles include a data amount, and end when it is used up, even if time is left: ${rows.map((p) => `${p.title} (${mb(Number(p.data_cap_mb) * 1048576)})`).join(', ')}. The others have no data limit.`,
+        `Vifurushi hivi vina kiasi cha data, na vinaisha data ikiisha hata kama muda umebaki: ${rows.map((p) => `${p.title} (${mb(Number(p.data_cap_mb) * 1048576)})`).join(', ')}. Vingine havina kikomo cha data.`)
+      : L(state, 'Our hotspot bundles have no data limit: only the time counts.', 'Vifurushi vyetu vya hotspot havina kikomo cha data: muda pekee ndio unahesabiwa.'),
+    L(state, "If the internet is slow, reply 10. To check how much you have used, reply 27.", 'Kama intaneti ni ya polepole, jibu 10. Kuangalia umetumia kiasi gani, jibu 27.'));
+}
 
 const ABOUT_LOYALTY = /\b(loyalty|(?<!access )points?|pointi|rewards?|redeem|zawadi)\b/i;
 
@@ -843,7 +1067,7 @@ async function converse(chat, state, text) {
   const m = readMpesa(text);
   // A pasted M-Pesa message is in English whatever the customer speaks, so it does not change the language.
   if (!m.codes.length && /[a-z]{3,}/i.test(text)) state.sw = SWAHILI.test(text);
-  const pick = /^\s*(2[0-6]|1[0-9]|[0-9])[.)]?\s*$/.exec(text);
+  const pick = /^\s*(2[0-8]|1[0-9]|[0-9])[.)]?\s*$/.exec(text);
   if (pick) { state.awaiting = null; return reconnectOption(chat, state, Number(pick[1])); }
   // A pasted M-Pesa message is the expected answer to the wrong-payment question; to any other open question it is a payment to look up.
   if (state.awaiting && !WANTS_PERSON.test(text) && !WANTS_MENU.test(text) && (!m.codes.length || state.awaiting === 'wrong_payment') && await answerAwaiting(chat, state, text)) return;
@@ -851,6 +1075,16 @@ async function converse(chat, state, text) {
   if (!m.codes.length && await quickAnswer(chat, state, text)) return;
   if (!m.codes.length && !WANTS_PERSON.test(text)) {
     if (ABOUT_LOYALTY.test(text)) return loyaltyHelp(chat, state);
+    if (ABOUT_ENDED_EARLY.test(text)) return bundleHelp(chat, state, 'early');
+    if (ABOUT_TIME_LEFT.test(text)) return bundleHelp(chat, state, 'left');
+    if (ABOUT_PAUSE.test(text)) return pauseHelp(chat, state);
+    if (ABOUT_SIGNED_OUT.test(text)) return signedOutHelp(chat, state);
+    if (ABOUT_WALLET.test(text)) return walletHelp(chat, state);
+    if (ABOUT_ADD_TIME.test(text) && !chat.subscriber_id) return addTimeHelp(chat, state);
+    if (ABOUT_OTHER_PAY.test(text)) return otherPayHelp(chat, state);
+    if (ABOUT_WIFI_NAME.test(text)) return wifiNameHelp(chat, state);
+    if (ABOUT_UNUSED.test(text)) return unusedHelp(chat, state);
+    if (ABOUT_DATA_LIMIT.test(text)) return dataLimitHelp(chat, state);
     if (ABOUT_TV.test(text) && ABOUT_LOST.test(text)) return reconnectOption(chat, state, 23);
     if (ABOUT_EXTRA_ROUTER.test(text) && /\b(router|wi-?fi|wifi|network|signal|mtandao|reach|fiki)\b/i.test(text)) return reconnectOption(chat, state, 25);
     if (ABOUT_CODE_BAD.test(text)) return reconnectOption(chat, state, 24);
