@@ -11645,6 +11645,34 @@ function coord(value, limit) {
  * mutation succeeding is what matters; failing to record that it happened is
  * not worth failing the request over.
  */
+/**
+ * Moving an expiry into the future is giving the customer time, so a line the nightly sweep had cut off
+ * (expired, or in its day of grace) goes back on there and then — nobody should have to press Resume as well.
+ * Paused and suspended are left alone: those were a person's decision, and only a person lifts them.
+ * Returns the ids that were put back.
+ */
+async function resumeIfExtended(req, ids) {
+  if (!ids.length) return [];
+  const { rows } = await pool.query(
+    `update subscribers set status='active'
+      where tenant_id=$1 and id = any($2::uuid[]) and status in ('expired','grace') and expires_at > now()
+      returning id, account_code, router_id`, [req.tenant.id, ids]);
+  if (!rows.length) return [];
+  const { withTenant } = await import('./db.js');
+  const radius = await import('./radius.js');
+  const { queueRouterSync } = await import('./router-queues.js');
+  const routers = new Set();
+  for (const r of rows) {
+    // activateSubscriber lifts the block and sends the plan's speed to a session already online.
+    await withTenant(req.tenant.id, (c) => radius.activateSubscriber(c, req.tenant.id, r.id))
+      .catch((e) => console.warn('auto-resume: radius not updated —', e?.message ?? e));
+    await logActivity(req, r.id, r.account_code, 'Resumed', 'automatically: expiry extended');
+    if (r.router_id) routers.add(r.router_id);
+  }
+  for (const id of routers) queueRouterSync(req.tenant.id, id);
+  return rows.map((r) => r.id);
+}
+
 async function logActivity(req, subscriberId, accountCode, action, detail = null) {
   try {
     await pool.query(
@@ -12247,6 +12275,12 @@ app.patch('/api/subscribers/:id', requirePermission('clients.edit'), wrap(async 
     previousUser = req.body.pppoe_user != null ? (old?.pppoe_user ?? null) : null;
     previousRouter = old?.router_id ?? null;
   }
+  // The status before this edit: the edit form sends status back unchanged with every save, so only a status the
+  // operator actually changed counts as them choosing one (and stops the expiry extension below resuming the line).
+  let statusBefore = null;
+  if (sets.includes('expires_at')) {
+    ({ rows: [{ status: statusBefore } = {}] } = await pool.query('select status from subscribers where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]));
+  }
   // The package and price as they are now, for the package-change charge below.
   let beforePlan = null;
   if (sets.includes('plan_id')) {
@@ -12328,6 +12362,12 @@ app.patch('/api/subscribers/:id', requirePermission('clients.edit'), wrap(async 
     const { withTenant } = await import('./db.js');
     await withTenant(req.tenant.id, (c) => radius.activateSubscriber(c, req.tenant.id, s.id))
       .catch((e) => console.warn('plan change: live session not updated —', e?.message ?? e));
+  }
+
+  // A new expiry in the future puts an expired line straight back on — see resumeIfExtended.
+  if (sets.includes('expires_at') && (!sets.includes('status') || req.body.status === statusBefore)) {
+    const back = await resumeIfExtended(req, [s.id]);
+    if (back.length) s = { ...s, status: 'active' };
   }
 
   // Which fields, not their values — a credential or balance change belongs
@@ -13878,6 +13918,7 @@ app.post('/api/subscribers/compensate', requirePermission('clients.compensate'),
     rows.push(u);
   }
   for (const r of rows) await logActivity(req, r.id, r.account_code, 'Extended', `${n} day${n === 1 ? '' : 's'}`);
+  await resumeIfExtended(req, rows.map((r) => r.id));
   res.json({ compensated: rows.length, days: n, rows });
 }));
 
