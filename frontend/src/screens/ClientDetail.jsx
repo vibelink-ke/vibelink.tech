@@ -258,13 +258,15 @@ export default function ClientDetail() {
     setWalletBusy(true);
     setWalletError('');
     try {
-      const { wallet_balance } = await api.adjustWallet(client.id, { balance, reason: walletAdjust.reason.trim() });
+      const { wallet_balance } = await api.adjustWallet(client.id, { balance, reason: walletAdjust.reason.trim(), clearDue: !!(walletAdjust.due > 0 && walletAdjust.clearDue) });
       // Same sibling-refresh every line on this account_code needs after any
       // wallet change — mirrors saveEdit's own refresh elsewhere in this file.
       store.setCollection('clients', (cs) => cs.map((c) => (
         c.account_code === client.account_code ? { ...c, wallet_balance } : c)));
       store.toast(`Wallet set to ${cur()} ${balance.toLocaleString('en-KE')}`);
       setWalletAdjust(null);
+      // Invoices may have been closed too: the balance everywhere comes from the server again.
+      store.reload({ quiet: true });
     } catch (e) {
       setWalletError(e.message || 'Could not adjust the wallet.');
     } finally {
@@ -778,7 +780,13 @@ export default function ClientDetail() {
               : null;
           })()}{' '}
           <a
-            onClick={() => { setWalletAdjust({ amount: String(Number(client.wallet_balance ?? 0)), reason: '' }); setWalletError(''); }}
+            onClick={() => { {
+              // Starts from the balance shown (wallet minus invoices already due), not the bare wallet.
+              const lines = (store.clients ?? []).filter((c) => c.account_code === client.account_code);
+              const wallet = Number(client.wallet_balance ?? 0);
+              const due = Math.max(0, Math.round((lines.length ? lines : [client]).reduce((a, l) => a + (wallet - Number(l.net_balance ?? wallet)), 0) * 100) / 100);
+              setWalletAdjust({ amount: String(Math.round((wallet - due) * 100) / 100), due, clearDue: true, reason: '' });
+            } setWalletError(''); }}
             style={{ fontSize: 12, fontWeight: 600, color: color.green, cursor: 'pointer' }}
           >
             Adjust
@@ -1958,7 +1966,7 @@ export default function ClientDetail() {
       >
         {walletAdjust && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <Field label={`New wallet balance (${cur()})`} hint="The wallet becomes exactly this — 0 clears it, 100 makes it 100. Negative means they owe. Shared across every line on this account">
+            <Field label={`New wallet balance (${cur()})`} hint="The balance becomes exactly this: 0 clears it, 100 gives them 100 credit, -500 means they owe 500. Shared across every line on this account">
               <Input
                 type="number"
                 value={walletAdjust.amount}
@@ -1967,6 +1975,16 @@ export default function ClientDetail() {
                 autoFocus
               />
             </Field>
+            {walletAdjust.due > 0 && (
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12.5, color: color.inkSoft, cursor: 'pointer' }}>
+                <input type="checkbox" checked={!!walletAdjust.clearDue} style={{ marginTop: 2 }}
+                  onChange={(e) => setWalletAdjust((w) => ({ ...w, clearDue: e.target.checked }))} />
+                <span>
+                  Close their unpaid invoices too ({`${cur()} ${kes(walletAdjust.due)}`} due), so the balance is exactly what you enter.
+                  {!walletAdjust.clearDue && ` Left unticked, only the wallet changes and the invoices stay owed: the balance will show ${cur()} ${kes((Number(walletAdjust.amount) || 0) - walletAdjust.due)}.`}
+                </span>
+              </label>
+            )}
             <Field label="Reason" hint="Recorded on the account's activity log">
               <Input
                 value={walletAdjust.reason}

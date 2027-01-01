@@ -12041,6 +12041,63 @@ app.get('/api/subscribers/:id/speed-tests', requirePermission('clients.view'), w
   res.json(rows);
 }));
 
+/**
+ * The balance staff see is the wallet minus invoices already due. Setting "the balance" to a figure only ever
+ * changed the wallet, so a customer showing -1,500 because of an unpaid invoice stayed at -1,500 after being
+ * "set to 0". With clearDue, the account's due invoices are closed (void) in the same transaction, so the balance
+ * then reads exactly what was typed. Invoices not yet due are left: they are not in the balance either.
+ */
+async function closeDueInvoices(c, tenantId, accountCode) {
+  const { rows } = await c.query(
+    `update invoices i set status='void'
+       from subscribers s
+      where s.id = i.subscriber_id and s.tenant_id = $1 and s.account_code = $2 and i.tenant_id = $1
+        and i.status in ('open','partial') and i.due_date <= current_date
+      returning (i.amount - i.paid) as owed`, [tenantId, accountCode]);
+  return { count: rows.length, amount: rows.reduce((a, r) => a + Number(r.owed), 0) };
+}
+const closedNote = (closed) => closed?.count
+  ? ` — ${closed.count} unpaid invoice${closed.count === 1 ? '' : 's'} (KES ${closed.amount.toFixed(2)}) closed` : '';
+
+/** How many PPPoE accounts have money on their wallet, and how much: what "Clear positive balances" would wipe. */
+app.get('/api/wallets/positive', requirePermission('clients.wallet_clear_all'), wrap(async (req, res) => {
+  const { rows: [r] } = await pool.query(
+    `select count(*)::int as accounts, coalesce(sum(w.balance), 0) as total from account_wallets w
+      where w.tenant_id = $1 and w.balance > 0
+        and exists (select 1 from subscribers s where s.tenant_id = w.tenant_id and s.account_code = w.account_code and s.service = 'pppoe')`,
+    [req.tenant.id]);
+  res.json({ accounts: r.accounts, total: Number(r.total) });
+}));
+
+/** Every PPPoE account's positive wallet to 0, in one transaction. Each account's activity log keeps what it had. */
+app.post('/api/wallets/clear-positive', requirePermission('clients.wallet_clear_all'), wrap(async (req, res) => {
+  const reason = String(req.body?.reason ?? '').trim();
+  if (!reason) return res.status(400).json({ error: 'A reason is required.' });
+  const { withTenant } = await import('./db.js');
+  const rows = await withTenant(req.tenant.id, async (c) => (await c.query(
+    `with old as (
+       select w.account_code, w.balance from account_wallets w
+        where w.tenant_id = $1 and w.balance > 0
+          and exists (select 1 from subscribers s where s.tenant_id = w.tenant_id and s.account_code = w.account_code and s.service = 'pppoe')
+        for update
+     )
+     update account_wallets w set balance = 0, updated_at = now()
+       from old where w.tenant_id = $1 and w.account_code = old.account_code
+     returning old.account_code, old.balance`, [req.tenant.id])).rows);
+  if (rows.length) {
+    const { rows: subs } = await pool.query(
+      `select distinct on (account_code) account_code, id from subscribers
+        where tenant_id = $1 and account_code = any($2::text[]) order by account_code, created_at`,
+      [req.tenant.id, rows.map((r) => r.account_code)]);
+    const idBy = Object.fromEntries(subs.map((s) => [s.account_code, s.id]));
+    for (const r of rows) {
+      await logActivity(req, idBy[r.account_code] ?? null, r.account_code, 'Wallet adjusted',
+        `Set to KES 0.00 (was ${Number(r.balance).toFixed(2)}) — every positive balance cleared — ${reason}`);
+    }
+  }
+  res.json({ cleared: rows.length, total: rows.reduce((a, r) => a + Number(r.balance), 0) });
+}));
+
 app.post('/api/subscribers/:id/wallet-adjustment', requirePermission('clients.wallet_adjust'), wrap(async (req, res) => {
   // Either { balance } — the wallet becomes exactly that (0 clears it) — or the older
   // { amount }, a signed amount added to whatever is there.
@@ -12054,12 +12111,14 @@ app.post('/api/subscribers/:id/wallet-adjustment', requirePermission('clients.wa
     return res.status(400).json({ error: 'Enter a non-zero amount to add or subtract.' });
   }
   if (!reason) return res.status(400).json({ error: 'A reason is required for a manual wallet adjustment.' });
+  // Also close the invoices already due, so the balance becomes exactly the figure set (see closeDueInvoices).
+  const clearDue = settingBalance && req.body?.clearDue === true;
 
   const { rows: [sub] } = await pool.query(
     'select id, account_code from subscribers where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
   if (!sub) return res.status(404).json({ error: 'not found' });
 
-  const { before, after } = await withTenant(req.tenant.id, async (c) => {
+  const { before, after, closed } = await withTenant(req.tenant.id, async (c) => {
     // Same lock-via-upsert idiom settleSubscriber uses in apply.js: the
     // UPDATE branch takes the same row lock `for update` would, so this can
     // never race a payment landing on the same account mid-adjustment.
@@ -12074,12 +12133,13 @@ app.post('/api/subscribers/:id/wallet-adjustment', requirePermission('clients.wa
     await c.query(
       'update account_wallets set balance=$3, updated_at=now() where tenant_id=$1 and account_code=$2',
       [req.tenant.id, sub.account_code, after]);
-    return { before, after };
+    const closed = clearDue ? await closeDueInvoices(c, req.tenant.id, sub.account_code) : null;
+    return { before, after, closed };
   });
 
   await logActivity(req, sub.id, sub.account_code, 'Wallet adjusted',
     settingBalance
-      ? `Set to KES ${after.toFixed(2)} (was ${before.toFixed(2)}) — ${reason}`
+      ? `Set to KES ${after.toFixed(2)} (was ${before.toFixed(2)}) — ${reason}${closedNote(closed)}`
       : `${amount > 0 ? '+' : ''}KES ${amount.toFixed(2)} (${before.toFixed(2)} → ${after.toFixed(2)}) — ${reason}`);
 
   res.json({ wallet_balance: after });

@@ -22,6 +22,8 @@ export const DEFAULT_PERMISSIONS = {
   // Real money moving with no payment behind it — same trust level as
   // payments.apply, not clients.edit (which a cashier can't touch either).
   'clients.wallet_adjust': { owner: true, cashier: true,  technician: false, support: false, sales: false },
+  // Every PPPoE account's positive wallet to 0 in one go. Owner only: it wipes credit across the whole client base.
+  'clients.wallet_clear_all': { owner: true, cashier: false, technician: false, support: false, sales: false },
   // Extends service for free, in bulk, across however many accounts are
   // named — a bigger blast radius than one wallet adjustment on one
   // account, so owner-only by default rather than matching wallet_adjust.
@@ -261,7 +263,7 @@ export const DEFAULT_PERMISSIONS = {
  */
 const MANAGER_WITHOUT = new Set([
   'billing.view', 'billing.pay', 'profitloss.view', 'payments.request_payout', 'payment_gateways.edit',
-  'payroll.create', 'payroll.approve', 'staff.delete', 'staff.manage_permissions', 'expenses.delete', 'payroll.delete',
+  'payroll.create', 'payroll.approve', 'staff.delete', 'staff.manage_permissions', 'expenses.delete', 'payroll.delete', 'clients.wallet_clear_all',
 ]);
 for (const [key, row] of Object.entries(DEFAULT_PERMISSIONS)) {
   row.manager = row.owner !== false && !MANAGER_WITHOUT.has(key);
@@ -275,6 +277,7 @@ export const PERMISSION_META = [
   { key: 'clients.suspend', page: 'Clients',          action: 'Pause / suspend / resume' },
   { key: 'clients.delete',  page: 'Clients',          action: 'Delete' },
   { key: 'clients.wallet_adjust', page: 'Clients',    action: 'Adjust wallet balance' },
+  { key: 'clients.wallet_clear_all', page: 'Clients', action: 'Clear every positive balance to 0' },
   { key: 'clients.compensate', page: 'Clients',       action: 'Compensate (extend free, in bulk)' },
   { key: 'clients.refresh_network', page: 'Clients', action: "Refresh a customer's network (reconnect their line)" },
   { key: 'clients.reset_portal_password', page: 'Clients', action: "Reset a customer's portal password" },

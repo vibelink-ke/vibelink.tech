@@ -439,7 +439,10 @@ export default function Clients() {
       // RADIUS is scoped to the tenant, not the router — so this decides which
       // pool they draw an address from and which tower an engineer is sent to.
       router_id: editing.router_id || null,
-      credit: editing.credit === '' || editing.credit == null ? 0 : Number(editing.credit),
+      // Only when it was changed here: sent every time, it put back the balance the form opened with, undoing a
+      // payment or adjustment that landed while the form was open.
+      ...(Number(editing.credit || 0) !== Number(clients.find((c) => c.id === editing.id)?.wallet_balance ?? 0)
+        ? { credit: editing.credit === '' || editing.credit == null ? 0 : Number(editing.credit) } : {}),
       expires_at: editing.expires_at || null,
       autopay: editing.autopay || null,
       location: editing.location || null,
@@ -507,6 +510,22 @@ export default function Clients() {
     }
   };
 
+  // Every PPPoE account's positive wallet to 0 at once (clients.wallet_clear_all).
+  const clearPositive = async () => {
+    try {
+      const { accounts, total } = await api.positiveWallets();
+      if (!accounts) { store.toast('No PPPoE client has a positive balance.'); return; }
+      const reason = window.prompt(`Set the wallet of ${accounts} PPPoE account${accounts === 1 ? '' : 's'} (${cur()} ${kes(total)} in total) to 0?\n\nThis cannot be undone. Each account's activity log keeps what it had.\n\nType a reason to continue:`);
+      if (reason == null) return;
+      if (!reason.trim()) { store.toast('A reason is required.'); return; }
+      const r = await api.clearPositiveWallets({ reason: reason.trim() });
+      store.toast(`Cleared ${r.cleared} balance${r.cleared === 1 ? '' : 's'}, ${cur()} ${kes(r.total)} in total`);
+      store.reload({ quiet: true });
+    } catch (e) {
+      store.toast(`Could not clear: ${e.message}`);
+    }
+  };
+
   return (
     <Screen
       title="Clients"
@@ -531,6 +550,11 @@ export default function Clients() {
             label={count > 0 ? `Export ${count} selected` : 'Export'}
             title={count > 0 ? 'Export the ticked clients' : 'Export every client the current filter shows'}
           />
+          {store.session?.perms?.['clients.wallet_clear_all'] && (
+            <Button onClick={clearPositive} title="Set every PPPoE client's positive wallet balance to 0 at once">
+              Clear positive balances
+            </Button>
+          )}
           <Button onClick={importCsv} title="A CSV of clients: this system's own export, or another billing system's client list (PPPoE logins, packages, expiry dates, balances)">
             Bulk import CSV
           </Button>
