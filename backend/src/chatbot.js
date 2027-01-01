@@ -628,6 +628,13 @@ async function answerAwaiting(chat, state, text) {
   const t = String(text ?? '').trim();
   if (!state.awaiting || !t) return false;
   const kind = state.awaiting;
+  if (kind === 'loyalty_phone') {
+    const digits = t.replace(/[^0-9]/g, '');
+    if (digits.length < 9) return false;   // not a number: treat it as a new question
+    state.awaiting = null;
+    await loyaltyHelp(chat, state, digits);
+    return true;
+  }
   if (kind === 'lead_area') {
     state.leadArea = t.slice(0, 200);
     const phone = chatPhone(chat) ?? readMpesa(t).phone;
@@ -762,6 +769,76 @@ const ABOUT_SOMEONE_ELSE = /\b(someone else|somebody else|for my (friend|wife|hu
 const ABOUT_HELP = /\b(help|assist|support|nisaidie|nisaidieni|saidia|msaada|naomba msaada|problem|shida|issue)\b/i;
 const ABOUT_HOW_TO_PAY_STEPS = /\b(step by step|steps to pay|how (do|can|to) (i )?(buy|pay)|nalipaje|nitalipaje|jinsi ya kulipa|nalipa aje|nitalipa aje|nilipe aje|kununua)\b/i;
 
+const ABOUT_LOYALTY = /\b(loyalty|(?<!access )points?|pointi|rewards?|redeem|zawadi)\b/i;
+
+/**
+ * "Why don't I have points?" / "How many points do I have?": the loyalty programme, answered from the customer's own
+ * number (the one given when the chat started, or asked for). Points are earned on hotspot bundles paid by M-Pesa and go
+ * to the number that paid, so a purchase paid from someone else's phone, or a code bought with cash, earns nothing here.
+ */
+async function loyaltyHelp(chat, state, phoneText = null) {
+  const { rows: [s] } = await pool.query('select enabled, kes_per_point, self_serve from loyalty_settings where tenant_id=$1', [chat.tenant_id])
+    .catch(() => ({ rows: [] }));
+  if (!s?.enabled) {
+    return say(chat, L(state,
+      "We don't run a loyalty points programme at the moment, so no number earns points yet. If that changes we'll let customers know.",
+      'Kwa sasa hatuna mpango wa pointi za uaminifu, kwa hiyo hakuna nambari inayopata pointi. Ukianza tutawajulisha wateja.'));
+  }
+  const raw = phoneText ?? chatPhone(chat);
+  const d = String(raw ?? '').replace(/[^0-9]/g, '');
+  if (d.length < 9) {
+    state.awaiting = 'loyalty_phone';
+    return say(chat, L(state, 'Which phone number do you pay with by M-Pesa? I will check its points.', 'Unalipa kwa M-Pesa kutumia nambari gani? Nitaangalia pointi zake.'));
+  }
+  const ph = '254' + d.slice(-9);
+  const shown = '0' + d.slice(-9);
+  const rate = Math.max(1, Number(s.kes_per_point) || 10);
+  const { rows: [a] } = await pool.query('select points, lifetime_points from loyalty_accounts where tenant_id=$1 and phone=$2', [chat.tenant_id, ph]).catch(() => ({ rows: [] }));
+  const { rows: rewards } = await pool.query(
+    'select r.points_cost, p.title from loyalty_rewards r join plans p on p.id = r.plan_id where r.tenant_id=$1 order by r.points_cost', [chat.tenant_id]).catch(() => ({ rows: [] }));
+  const rewardList = rewards.length ? rewards.map((r) => `- ${r.title}: ${r.points_cost} points`).join('\n') : null;
+  const howRedeem = s.self_serve
+    ? L(state, "To use them: on the Wi-Fi login page tap 'My loyalty points', enter your number and the code we text you, then pick a reward.",
+      "Kuzitumia: kwenye ukurasa wa kuingia Wi-Fi bonyeza 'My loyalty points', weka nambari yako na msimbo tutakaokutumia kwa SMS, kisha chagua zawadi.")
+    : L(state, "To use them, type 'person' and our team will redeem a reward for you.", "Kuzitumia, andika 'person' na timu yetu itakupa zawadi.");
+  const earnLine = L(state,
+    `You earn 1 point for every KES ${rate} you pay for hotspot bundles by M-Pesa. The points go to the number the M-Pesa payment came from.`,
+    `Unapata pointi 1 kwa kila KES ${rate} unayolipa kwa vifurushi vya hotspot kupitia M-Pesa. Pointi zinaenda kwa nambari iliyolipa M-Pesa.`);
+
+  if (a && Number(a.points) > 0) {
+    return say(chat,
+      L(state, `${shown} has ${a.points} loyalty points.`, `Nambari ${shown} ina pointi ${a.points}.`),
+      rewardList ? L(state, 'Rewards you can get:', 'Zawadi unazoweza kupata:') + '\n' + rewardList : null,
+      howRedeem);
+  }
+  // No points: say why, from what the records show.
+  const { rows: [buys] } = await pool.query(
+    `select count(*)::int as n, max(received_at) as last from payments
+      where tenant_id=$1 and status='applied' and voucher_id is not null
+        and right(regexp_replace(coalesce(payer_phone, ''), '[^0-9]', '', 'g'), 9) = $2`, [chat.tenant_id, d.slice(-9)]).catch(() => ({ rows: [] }));
+  if (a && Number(a.lifetime_points) > 0) {
+    return say(chat,
+      L(state, `${shown} has 0 points right now: the ${a.lifetime_points} points it earned have been used on rewards.`,
+        `Nambari ${shown} haina pointi sasa: pointi ${a.lifetime_points} ilizopata zimetumika kwa zawadi.`),
+      earnLine, L(state, 'Your next bundles will start earning again.', 'Vifurushi vyako vijavyo vitaanza kupata pointi tena.'));
+  }
+  if (!buys?.n) {
+    return say(chat,
+      L(state, `I can't see any hotspot bundle paid by M-Pesa from ${shown}, which is why it has no points.`,
+        `Sioni kifurushi chochote cha hotspot kilicholipwa kwa M-Pesa kutoka ${shown}, ndiyo maana haina pointi.`),
+      earnLine,
+      L(state, 'If someone else paid for you, or you used a code bought with cash or from an agent, the points went to that other number or were not earned. Pay with your own M-Pesa number next time and the points come to you.',
+        'Kama mtu mwingine alikulipia, au ulitumia msimbo ulionunuliwa kwa pesa taslimu au kwa wakala, pointi zilienda kwa nambari hiyo au hazikupatikana. Lipa kwa nambari yako ya M-Pesa wakati ujao na pointi zitakuja kwako.'),
+      L(state, "If you paid from a different number, type it here and I'll check that one.", 'Kama ulilipa kwa nambari nyingine, iandike hapa nitaiangalia.'));
+  }
+  state.awaiting = 'loyalty_phone';
+  return say(chat,
+    L(state, `${shown} has paid for hotspot bundles, but has not earned points yet.`, `${shown} imelipia vifurushi vya hotspot, lakini bado haijapata pointi.`),
+    earnLine,
+    L(state, `Points only count from when our loyalty programme started, and a bundle under KES ${rate} earns none. Your next bundles will earn points. If you think points are missing, type 'person' and our team will check.`,
+      `Pointi zinahesabiwa tangu mpango wetu wa pointi ulipoanza, na kifurushi cha chini ya KES ${rate} hakipati pointi. Vifurushi vyako vijavyo vitapata pointi. Ukiona pointi zimepotea, andika 'person' na timu yetu itaangalia.`));
+}
+
 async function converse(chat, state, text) {
   const m = readMpesa(text);
   // A pasted M-Pesa message is in English whatever the customer speaks, so it does not change the language.
@@ -773,6 +850,7 @@ async function converse(chat, state, text) {
   state.awaiting = null;
   if (!m.codes.length && await quickAnswer(chat, state, text)) return;
   if (!m.codes.length && !WANTS_PERSON.test(text)) {
+    if (ABOUT_LOYALTY.test(text)) return loyaltyHelp(chat, state);
     if (ABOUT_TV.test(text) && ABOUT_LOST.test(text)) return reconnectOption(chat, state, 23);
     if (ABOUT_EXTRA_ROUTER.test(text) && /\b(router|wi-?fi|wifi|network|signal|mtandao|reach|fiki)\b/i.test(text)) return reconnectOption(chat, state, 25);
     if (ABOUT_CODE_BAD.test(text)) return reconnectOption(chat, state, 24);
@@ -816,6 +894,7 @@ async function converse(chat, state, text) {
   state.unclear += 1;
   if (state.unclear >= 3) return handOff(chat, state, 'the assistant could not tell what was needed');
   return say(chat,
+    L(state, "Sorry, I didn't quite get that.", 'Samahani, sijaelewa vizuri.'),
     'I can check a payment for you. Please paste the M-Pesa confirmation message, or just the 10-character code at the start of it (for example SGH7K2L9QX).',
     "Or reply 'options' to see every way to reconnect, or type 'person' to talk to our team.");
 }

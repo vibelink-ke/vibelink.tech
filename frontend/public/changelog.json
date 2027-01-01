@@ -629,7 +629,8 @@
     "date": "2027-01-01",
     "title": "First month free",
     "items": [
-      "Licence: the month you join is free. Your first statement, due on the 5th of the next month, is the one-off activation fee; monthly usage billing starts with your first full month."
+      "Licence: the month you join is free. Your first statement, due on the 5th of the next month, is the one-off activation fee; monthly usage billing starts with your first full month.",
+      "Chat assistant: answers loyalty points questions. It tells the customer their points and rewards, or explains why their number has none (no M-Pesa purchase from it, points already used, or bought before the programme started), in English or Swahili."
     ]
   }
 ]
