@@ -264,7 +264,7 @@ export default function Licence() {
             { key: 'act', label: 'Active PPPoE', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{s.pppoe_active}</span> },
             { key: 'pf', label: 'PPPoE fee', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{cur} {kes(s.pppoe_fee)} <span style={{ color: color.muted }}>(@{Number(s.pppoe_rate)})</span></span> },
             ...(data.statements.some((s) => Number(s.flat_fee) > 0)
-              ? [{ key: 'flat', label: 'Flat fee', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }}>{Number(s.flat_fee) > 0 ? `${cur} ${kes(s.flat_fee)}` : '—'}</span> }]
+              ? [{ key: 'flat', label: 'Flat or activation fee', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13 }} title={s.note ?? undefined}>{Number(s.flat_fee) > 0 ? `${cur} ${kes(s.flat_fee)}` : '—'}{s.note ? <span style={{ display: 'block', fontFamily: font.sans, fontSize: 11.5, color: color.muted }}>{s.note}</span> : null}</span> }]
               : []),
             { key: 'total', label: 'Total', align: 'right', render: (s) => <span style={{ fontFamily: font.mono, fontSize: 13, fontWeight: 700 }}>{cur} {kes(s.total)}</span> },
             {

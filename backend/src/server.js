@@ -740,7 +740,7 @@ function sendSignupWelcome({ tenant, staff, sub, user, email, phone }) {
   const portal = `https://${sub}.${root}`;
   const first = String(staff.name ?? '').trim().split(/\s+/)[0] || 'there';
   const signIn = user || email;
-  const trialLine = 'You can use everything free until the 5th of next month; after that you pay each month by the 5th.';
+  const trialLine = 'You can use everything free until the 5th of next month. Then the one-off activation fee is due, and from then on you pay each month by the 5th.';
 
   import('./email.js').then((mail) => mail.sendSystem(
     tenant.id, email, 'Welcome to Vibelink — your portal is ready',

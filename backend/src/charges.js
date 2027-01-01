@@ -108,8 +108,8 @@ export function activationUntil(now = Date.now()) {
 }
 
 // Tenants that pay: activated ones (converted_at), not the platform owner's own
-// tenant and not the public demo. The month a tenant signs up in is billed like any other (for the days they used it),
-// but not payable until the 5th of the next month: that wait is the free period (see signupLicenceEnds).
+// tenant and not the public demo. The month a tenant signs up in costs them no usage at all: its statement is the
+// one-off activation fee instead, payable on the 5th of the next month (see signupLicenceEnds and FIGURES).
 // A tenant suspended because its licence expired is billed for the month the licence ended in, and not after it:
 // a lapsed tenant stops collecting statements (and debt) every month it stays away.
 const BILLABLE = `
@@ -129,21 +129,26 @@ const BILLABLE = `
  *     under KES 10,000 pays 1,000, 10,001-20,000 pays 2,000, over 20,000 pays 3,000.
  * flat_monthly_fee, when set, overrides either mode with a fixed amount — nothing to do
  * with which mode is chosen, same escape hatch either way.
+ *
+ * The month a tenant signed up in is not billed for usage: its statement is the country's one-off activation fee
+ * (j.joined), noted as such. Usage billing starts with the first full month.
  */
 const FIGURES = `
   select t.id as tenant_id, t.name, t.subdomain, t.billing_ref, t.billing_mode,
+         case when j.joined then 'Activation fee: the month you joined is free' end as note,
          case when t.billing_mode = 'revenue' then hs.total else rev.total end as hotspot_revenue,
          case when t.billing_mode = 'revenue' then t.hotspot_commission_pct else 0 end as hotspot_pct,
-         case when t.flat_monthly_fee is not null then 0
+         case when j.joined then 0 when t.flat_monthly_fee is not null then 0
               when t.billing_mode = 'revenue' then round(hs.total * t.hotspot_commission_pct / 100, 2)
               else 0 end as hotspot_fee,
          p.active as pppoe_active,
          case when t.billing_mode = 'revenue' then t.pppoe_client_rate else 0 end as pppoe_rate,
-         case when t.flat_monthly_fee is not null then 0
+         case when j.joined then 0 when t.flat_monthly_fee is not null then 0
               when t.billing_mode = 'revenue' then p.active * t.pppoe_client_rate
               else 0 end as pppoe_fee,
-         case when t.billing_mode = 'revenue' then coalesce(t.flat_monthly_fee, 0) else coalesce(t.flat_monthly_fee, tier.fee) end as flat_fee,
+         case when j.joined then j.act when t.billing_mode = 'revenue' then coalesce(t.flat_monthly_fee, 0) else coalesce(t.flat_monthly_fee, tier.fee) end as flat_fee,
          case
+           when j.joined then j.act
            when t.flat_monthly_fee is not null then t.flat_monthly_fee
            when t.billing_mode = 'revenue' then round(hs.total * t.hotspot_commission_pct / 100, 2) + p.active * t.pppoe_client_rate
            else tier.fee
@@ -169,6 +174,9 @@ const FIGURES = `
      select case when rev.total < (cpx.cp->>'t1')::numeric then (cpx.cp->>'f1')::numeric
                  when rev.total <= (cpx.cp->>'t2')::numeric then (cpx.cp->>'f2')::numeric
                  else (cpx.cp->>'f3')::numeric end as fee) tier
+   cross join lateral (
+     -- Signed up during this month: billed the activation fee, not usage.
+     select t.created_at >= $1::timestamptz as joined, coalesce((cpx.cp->>'act')::numeric, 1000) as act) j
    where ${BILLABLE}`;
 
 /** Every billable tenant's figures for a month, worked out now. */
@@ -207,9 +215,9 @@ export async function snapshotCharges(key) {
   const w = monthWindow(key);
   const { rows } = await pool.query(
     `insert into tenant_charges (tenant_id, month, hotspot_revenue, hotspot_pct, hotspot_fee,
-                                 pppoe_active, pppoe_rate, pppoe_fee, flat_fee, total)
+                                 pppoe_active, pppoe_rate, pppoe_fee, flat_fee, total, note)
      select f.tenant_id, $4::date, f.hotspot_revenue, f.hotspot_pct, f.hotspot_fee,
-            f.pppoe_active, f.pppoe_rate, f.pppoe_fee, f.flat_fee, f.total
+            f.pppoe_active, f.pppoe_rate, f.pppoe_fee, f.flat_fee, f.total, f.note
        from (${FIGURES}) f
      on conflict (tenant_id, month) do nothing
      returning id`,
@@ -437,7 +445,7 @@ export async function billingSummary(tenantId) {
        from tenants where id = $1`, [tenantId]);
   const { rows: statements } = await pool.query(
     `select id, to_char(month, 'YYYY-MM') as month, hotspot_revenue, hotspot_pct, hotspot_fee,
-            pppoe_active, pppoe_rate, pppoe_fee, flat_fee, total, status, paid_at
+            pppoe_active, pppoe_rate, pppoe_fee, flat_fee, total, status, paid_at, note
        from tenant_charges where tenant_id = $1 order by month desc`, [tenantId]);
   const owed = statements
     .filter((s) => s.status === 'open' || s.status === 'invoiced')

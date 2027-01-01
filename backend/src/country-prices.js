@@ -82,7 +82,8 @@ export async function activationFeeFor(tenantId, db = pool) {
 export async function tierParam() {
   const all = await allPrices();
   const m = {};
-  for (const [k, p] of Object.entries(all)) m[k] = { t1: p.tier1UpTo, f1: p.tier1Fee, t2: p.tier2UpTo, f2: p.tier2Fee, f3: p.tier3Fee };
+  // act: the country's activation fee, which is what a tenant's sign-up month is billed as (see FIGURES in charges.js).
+  for (const [k, p] of Object.entries(all)) m[k] = { t1: p.tier1UpTo, f1: p.tier1Fee, t2: p.tier2UpTo, f2: p.tier2Fee, f3: p.tier3Fee, act: p.activation };
   return JSON.stringify(m);
 }
 

@@ -624,5 +624,12 @@
       "The Vibelink website now has the round chat button too: visitors can chat with us, WhatsApp us, and get answers from the assistant about pricing, getting started, the demo, routers, payments and countries when we are offline.",
       "Faster dashboard: figures appear as soon as their own data is in, and the app asks the server for less every 30 seconds, so it stays quick on a busy or small server."
     ]
+  },
+  {
+    "date": "2027-01-01",
+    "title": "First month free",
+    "items": [
+      "Licence: the month you join is free. Your first statement, due on the 5th of the next month, is the one-off activation fee; monthly usage billing starts with your first full month."
+    ]
   }
 ]
