@@ -4291,5 +4291,23 @@ alter table tickets add column if not exists csat_rating smallint check (csat_ra
 alter table tickets add column if not exists csat_comment text;
 alter table tickets add column if not exists csat_at timestamptz;
 create index if not exists tickets_csat_idx on tickets (tenant_id, csat_at) where csat_at is not null;
+
+-- Router health (router-health.js): latest CPU / memory / uptime on the router, 14 days of samples for the chart.
+alter table routers add column if not exists cpu_load numeric(5,1);
+alter table routers add column if not exists mem_used_pct numeric(5,1);
+alter table routers add column if not exists uptime_sec bigint;
+alter table routers add column if not exists health_at timestamptz;
+alter table routers add column if not exists health_cpu_alerted boolean not null default false;
+alter table routers add column if not exists health_mem_alerted boolean not null default false;
+create table if not exists router_health_samples (
+  id           bigserial primary key,
+  tenant_id    uuid not null references tenants on delete cascade,
+  router_id    uuid not null references routers on delete cascade,
+  at           timestamptz not null default now(),
+  cpu_load     numeric(5,1),
+  mem_used_pct numeric(5,1),
+  uptime_sec   bigint
+);
+create index if not exists router_health_samples_router_at on router_health_samples (router_id, at desc);
 create index if not exists vouchers_tenant_created on vouchers (tenant_id, created_at desc);
 create index if not exists payments_voucher_id_idx on payments (voucher_id);

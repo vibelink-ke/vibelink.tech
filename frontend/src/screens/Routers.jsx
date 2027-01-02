@@ -1543,6 +1543,17 @@ Revoke anyway?`
             { key: 'onboarding', label: 'Onboarded' },
             { key: 'status', label: 'Status', render: (r) => <Badge tone={r.status}>{r.status}</Badge> },
             {
+              key: 'health',
+              label: 'CPU / memory',
+              render: (r) => (r.health_at && r.status === 'up' ? (
+                <span title={`Read ${new Date(r.health_at).toLocaleString('en-KE')}`} style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>
+                  <span style={{ color: Number(r.cpu_load) >= 80 ? color.rust : undefined, fontWeight: Number(r.cpu_load) >= 80 ? 700 : 400 }}>{r.cpu_load ?? '—'}%</span>
+                  {' / '}
+                  <span style={{ color: Number(r.mem_used_pct) >= 85 ? color.rust : undefined, fontWeight: Number(r.mem_used_pct) >= 85 ? 700 : 400 }}>{r.mem_used_pct ?? '—'}%</span>
+                </span>
+              ) : <span style={{ color: color.muted }}>—</span>),
+            },
+            {
               key: 'last_seen',
               label: 'Last seen',
               render: (r) => (r.last_seen ? new Date(r.last_seen).toLocaleString('en-KE') : '—'),

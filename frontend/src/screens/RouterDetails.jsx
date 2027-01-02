@@ -3,6 +3,34 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { color, font } from '../theme/tokens';
 import { api } from '../api/client';
 import { Button, Screen } from '../ui/primitives';
+import { useStore } from '../state/store';
+
+/** CPU and memory over time, as two lines on one 0–100% chart, with the alert limits dashed. Plain SVG. */
+function HealthChart({ samples, limits }) {
+  const W = 720, H = 180, P = 28;
+  if (!samples?.length) return <div style={{ color: color.muted, fontSize: 13, padding: '10px 0' }}>No readings yet. The first one is taken within five minutes of the router being online.</div>;
+  const t0 = new Date(samples[0].at).getTime();
+  const t1 = Math.max(t0 + 60000, new Date(samples[samples.length - 1].at).getTime());
+  const x = (at) => P + ((new Date(at).getTime() - t0) / (t1 - t0)) * (W - P * 2);
+  const y = (v) => H - P - (Math.max(0, Math.min(100, Number(v))) / 100) * (H - P * 2);
+  const line = (k) => samples.filter((s) => s[k] != null).map((s, n) => `${n ? 'L' : 'M'}${x(s.at).toFixed(1)},${y(s[k]).toFixed(1)}`).join(' ');
+  const hhmm = (ms) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }} role="img" aria-label="CPU and memory over time">
+      {[0, 50, 100].map((v) => (
+        <g key={v}>
+          <line x1={P} x2={W - P} y1={y(v)} y2={y(v)} stroke={color.line} />
+          <text x={P - 6} y={y(v) + 4} fontSize="10" textAnchor="end" fill={color.muted}>{v}%</text>
+        </g>
+      ))}
+      {limits && <line x1={P} x2={W - P} y1={y(limits.cpuPct)} y2={y(limits.cpuPct)} stroke={color.rust} strokeDasharray="4 4" opacity=".6" />}
+      <path d={line('mem_used_pct')} fill="none" stroke="#0ea5b7" strokeWidth="2" />
+      <path d={line('cpu_load')} fill="none" stroke="#3b82f6" strokeWidth="2" />
+      <text x={P} y={H - 8} fontSize="10" fill={color.muted}>{hhmm(t0)}</text>
+      <text x={W - P} y={H - 8} fontSize="10" textAnchor="end" fill={color.muted}>{hhmm(t1)}</text>
+    </svg>
+  );
+}
 
 /**
  * Router details: one router on one page, read live off it. Load, uptime, memory, storage, users online, RouterOS, CPU cores and board on top;
@@ -56,6 +84,19 @@ export default function RouterDetails() {
   const [tab, setTab] = useState('info');
   const [raw, setRaw] = useState(false);
   const [failed, setFailed] = useState(null);
+  const store = useStore();
+  const [health, setHealth] = useState(null);
+  const [hours, setHours] = useState(24);
+  const [lim, setLim] = useState(null);   // the limits being edited
+  useEffect(() => { api.routerHealth(id, hours).then(setHealth).catch(() => setHealth(null)); }, [id, hours]);
+  const saveLimits = async () => {
+    try {
+      const limits = await api.setRouterHealthLimits(lim);
+      setHealth((h) => (h ? { ...h, limits } : h));
+      setLim(null);
+      store.toast('Alert limits saved');
+    } catch (e) { store.toast(`Could not save: ${e.message}`); }
+  };
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -163,6 +204,36 @@ export default function RouterDetails() {
               ))}
             </Panel>
           )}
+
+          <Panel
+            title="CPU and memory"
+            accent="#3b82f6"
+            right={(
+              <span style={{ display: 'flex', gap: 6 }}>
+                {[[24, '24 h'], [168, '7 days'], [336, '14 days']].map(([h, l]) => (
+                  <Button key={h} size="sm" variant={hours === h ? 'primary' : 'default'} onClick={() => setHours(h)}>{l}</Button>
+                ))}
+              </span>
+            )}
+          >
+            <div style={{ display: 'flex', gap: 14, fontSize: 12.5, padding: '6px 0' }}>
+              <span><span style={{ color: '#3b82f6' }}>●</span> CPU</span>
+              <span><span style={{ color: '#0ea5b7' }}>●</span> Memory used</span>
+              {health?.limits && <span style={{ color: color.muted }}>Alert when CPU is at {health.limits.cpuPct}% or memory at {health.limits.memPct}% for 15 minutes</span>}
+            </div>
+            <HealthChart samples={health?.samples} limits={health?.limits} />
+            {store.session?.perms?.['routers.edit'] && (lim ? (
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingTop: 8, fontSize: 13 }}>
+                <label>CPU limit <input type="number" min={50} max={100} value={lim.cpuPct} onChange={(e) => setLim((l) => ({ ...l, cpuPct: e.target.value }))} style={{ width: 60 }} />%</label>
+                <label>Memory limit <input type="number" min={50} max={100} value={lim.memPct} onChange={(e) => setLim((l) => ({ ...l, memPct: e.target.value }))} style={{ width: 60 }} />%</label>
+                <Button size="sm" variant="primary" onClick={saveLimits}>Save</Button>
+                <Button size="sm" onClick={() => setLim(null)}>Cancel</Button>
+                <span style={{ color: color.muted, fontSize: 12 }}>Applies to all your routers.</span>
+              </div>
+            ) : (
+              <Button size="sm" style={{ marginTop: 8 }} onClick={() => setLim({ cpuPct: health?.limits?.cpuPct ?? 90, memPct: health?.limits?.memPct ?? 90 })}>Change alert limits</Button>
+            ))}
+          </Panel>
 
           <Panel title="Recent alerts" accent={color.rust}>
             {!data.alerts?.length && <div style={{ textAlign: 'center', color: color.muted, padding: '18px 0' }}>✓ No recent alerts for this router</div>}

@@ -10928,8 +10928,16 @@ app.put('/api/subscribers/:id/tr069-serial', requirePermission('clients.edit'), 
 
 app.get('/api/routers', async (req, res) => {
   const { rows } = await pool.query('select * from routers where tenant_id=$1 order by name', [req.tenant.id]);
-  res.json(rows);
+  // Router credentials never leave the server: the billing login's encrypted password is of no use to a browser at
+  // all, and the RADIUS secret is only shown to whoever may edit routers (the edit form shows it).
+  const mayEdit = req.session?.is_super_admin || await hasPermission(req.tenant.id, req.session?.role, 'routers.edit');
+  res.json(rows.map(({ service_password_enc, secret, ...r }) => (mayEdit ? { ...r, secret } : r)));
 });
+/** CPU / memory history for one router's page, and the alert limits (router-health.js). */
+app.get('/api/routers/:id/health', requirePermission('routers.view'), wrap(async (req, res) => res.json(await (await import('./router-health.js')).history(req))));
+app.put('/api/router-health/limits', requirePermission('routers.edit'), wrap(async (req, res) => {
+  res.json(await (await import('./router-health.js')).setLimits(req.tenant.id, req.body ?? {}));
+}));
 
 /** Confirm the router after the OVPN tunnel is up: nickname, NAS secret, API port (default 8728). */
 app.post('/api/routers', requireRole('owner'), wrap(async (req, res) => {
@@ -18036,6 +18044,7 @@ const AUTOMATION_JOBS = [
   { job: 'purgeExpiredVouchers', name: 'Purge expired vouchers', cron: '30 3 * * *', detail: 'Deletes a voucher a day after it expired, if Hotspot → Settings has the auto-purge toggle on' },
   { job: 'expireUnusedVouchers', name: 'Expire unused codes', cron: '*/30 * * * *', detail: 'Stops a bought code that nobody has used after the number of days set on Hotspot → Vouchers (one figure for plans under a day, one for the rest)' },
   { job: 'dataRetention', name: 'Old data clean-up', cron: '45 3 * * *', detail: 'Clears login attempts older than 30 days and finished accounting/session records older than 180 days' },
+  { job: 'routerHealth', name: 'Router CPU and memory', cron: '*/5 * * * *', detail: 'Reads CPU, memory and uptime from every online router, keeps 14 days of history and tells the owner when CPU or memory stays above the limit for 15 minutes, or a router restarts' },
   { job: 'checkSlaBreaches', name: 'SLA breach alerts', cron: '*/5 * * * *', detail: 'Texts whoever an SLA policy names to escalate to (or the owner) the moment a ticket passes its resolve-by time' },
   { job: 'enforceHotspotDataCaps', name: 'Hotspot data caps', cron: '*/15 * * * *', detail: 'Tracks usage against a plan’s data cap and cuts a voucher off the moment it’s hit' },
   { job: 'expireStuckStkRequests', name: 'Time out stuck M-Pesa prompts', cron: '*/3 * * * *', detail: 'Marks an STK push as timed out if the gateway never calls back, so a guest is not left staring at "check your phone" forever' },

@@ -634,6 +634,8 @@ export const api = {
   routerPing: (id) => post(`/api/routers/${id}/ping`, {}),
   routerSystemInfo: (id) => post(`/api/routers/${id}/system-info`, {}),
   routerDetails: (id) => post(`/api/routers/${id}/details`, {}),
+  routerHealth: (id, hours = 24) => get(`/api/routers/${id}/health?hours=${hours}`),
+  setRouterHealthLimits: (limits) => request('PUT', '/api/router-health/limits', limits),
   routerWanLinks: (id) => post(`/api/routers/${id}/wan-links`, {}),
   routerWanBalance: (id, body) => post(`/api/routers/${id}/wan-balance`, body),
   removeRouterWanBalance: (id) => del(`/api/routers/${id}/wan-balance`),
