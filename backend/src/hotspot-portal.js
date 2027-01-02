@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 export const MARKER = 'vibelink-hotspot-login';
 // Bump when the page changes in a way a guest would miss on an old copy: Routers → Login pages shows which routers are behind.
-export const PAGE_VERSION = 17;
+export const PAGE_VERSION = 18;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -111,7 +111,22 @@ const TEMPLATES = {
   royal:     { bg: 'linear-gradient(160deg,#f3eefe 0%,#e6dcfb 100%)', card: '#ffffff', ink: '#21143d', accent: '#6d28d9', radius: '18px', grid: true, hero: true, featured: true },
   lagoon:    { bg: 'linear-gradient(160deg,#0e7490 0%,#155e75 50%,#164e63 100%)', card: '#0f4c5c', ink: '#ecfeff', accent: '#5eead4', radius: '18px', glass: true, pills: true, bigCta: true },
   ember:     { bg: '#1a0f0a', card: '#241510', ink: '#fff3ea', accent: '#ff7a45', radius: '14px', grid: true, hero: true, featured: true, bigPrice: true },
+  /*
+   * modern: the 2027 layout. A full-width gradient header (heroBg) with the company, headline and three quick facts; bundles first, as
+   * two-column cards with a big price and a Buy button; paying opens as a sheet that slides up from the bottom; the voucher-code sign-in
+   * (and every other way back in) sits in its own "Have a voucher code?" card under the bundles, with a jump link in the header.
+   * Same form, same ids, same script as every other template: only the markup around them and the CSS differ.
+   */
+  wimbi:     { bg: '#eef3f1', card: '#ffffff', ink: '#10201b', accent: '#0f7a5f', radius: '18px', modern: true, featured: true,
+               heroBg: 'linear-gradient(135deg,#0b5c47 0%,#0f7a5f 45%,#1fae84 100%)' },
+  nyota:     { bg: '#0b1220', card: '#131c31', ink: '#e8eefc', accent: '#7c9cff', radius: '18px', modern: true, featured: true,
+               heroBg: 'linear-gradient(135deg,#1e3a8a 0%,#4338ca 55%,#7c3aed 100%)' },
+  jua:       { bg: '#fff6ee', card: '#ffffff', ink: '#2a160a', accent: '#d9480f', radius: '18px', modern: true, featured: true,
+               heroBg: 'linear-gradient(135deg,#e8590c 0%,#f76707 50%,#f59f00 100%)' },
 };
+
+/** Template ids the page knows, for the design preview (server.js /hotspot/login?design=). */
+export const templateIds = () => Object.keys(TEMPLATES);
 
 /**
  * White button text on kadogo's mint and sponsored/bingwa's gold measured
@@ -145,6 +160,16 @@ function bestInkOn(hex) {
  */
 export function loginPage(opts = {}) {
   const html = loginPageRaw(opts);
+  // modern templates: bundles first, then the whole sign-in block (code, reconnect, M-Pesa code, phone, username) as one card.
+  if (TEMPLATES[opts?.template]?.modern && !opts?.tvMode) {
+    const s = html.indexOf('<!--LOGIN-START-->');
+    const e = html.indexOf('<!--LOGIN-END-->');
+    const d = html.indexOf('<!--LOGIN-AFTER-->');
+    if (s < 0 || e < 0 || d < e) return html;
+    const block = html.slice(s, e + '<!--LOGIN-END-->'.length);
+    const card = `<section class="m-code" id="codeCard"><h2>Have a voucher code?</h2><p class="m-lead">Type it here, or sign in with the phone number you paid with.</p>${block}</section>`;
+    return html.slice(0, s) + html.slice(e + '<!--LOGIN-END-->'.length, d) + card + html.slice(d);
+  }
   if (opts?.loginPosition !== 'bottom') return html;
   const START = '<!--LOGIN-START-->';
   const END = '<!--LOGIN-END-->';
@@ -198,6 +223,7 @@ function loginPageRaw({
   const waNumber = !supportDigits ? '' : supportDigits.startsWith('0') ? (CC[pageCurrency] ?? '254') + supportDigits.slice(1) : supportDigits;
   const t = TEMPLATES[template] ?? TEMPLATES.sleek;
   const btnInk = bestInkOn(t.accent);
+  const M = !!t.modern && !tvMode;
   // bingwa fronts its longest-duration (monthly) plans; every other template
   // keeps whatever order the caller already sorted by (price ascending).
   const orderedPlans = t.monthlyFirst
@@ -303,6 +329,15 @@ function loginPageRaw({
         // reads off whatever element was actually clicked) — no separate
         // button squeezed onto the row, which is the entire point of "one
         // tap" and "oversized tap targets" in these templates' descriptions.
+        if (M) {
+          return `
+      <li class="plan m-plan buy${feat}" data-plan="${planId}" data-title="${title}">${badge}
+        <span class="m-dur">${title}</span>
+        <span class="price m-price">${price}</span>
+        <span class="m-meta">${meta}</span>
+        <span class="m-cta">Buy</span>
+      </li>`;
+        }
         if (t.bigCta) {
           return `
       <li class="plan bigcta buy${feat}" data-plan="${planId}" data-title="${title}">
@@ -331,7 +366,7 @@ function loginPageRaw({
   // vertical list of rows — soko and kijani's "6+ plans"/"brand-led" look.
   const plansClass = ['plans', t.grid && 'grid', t.cols3 && 'cols3', t.pills && 'pills'].filter(Boolean).join(' ');
   // Whole-page layout flags, as classes on <body>. The header band is left off on a TV, whose card is padded differently.
-  const bodyClass = [t.hero && !tvMode && 't-hero', t.glass && 't-glass', t.centered && 't-centered', t.bigPrice && 't-bigprice'].filter(Boolean).join(' ');
+  const bodyClass = [M && 't-modern', t.hero && !tvMode && 't-hero', t.glass && 't-glass', t.centered && 't-centered', t.bigPrice && 't-bigprice'].filter(Boolean).join(' ');
 
   // codeBox: the voucher sign-in form gets a highlighted box instead of
   // sitting as a bare form — duka's "voucher-code box above the fold". The
@@ -407,7 +442,7 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
 <style>
   :root { --ink:${t.ink}; --muted:#8a9186; --line:rgba(128,128,128,.25);
           --green:${t.accent}; --greenDark:${t.accent}; --bg:${t.bg};
-          --card:${t.card}; --rad:${t.radius}; --btnInk:${btnInk}; }
+          --card:${t.card}; --rad:${t.radius}; --btnInk:${btnInk}; --hero:${t.heroBg ?? t.accent}; }
   * { box-sizing: border-box; }
   /* align-items:center vertically centers the card in the viewport — on a
      phone's tall aspect ratio that leaves a huge, dead-looking blank gap
@@ -661,17 +696,78 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
     button, .buy, .plan, input { transition:none !important; }
     button:hover, button:active, .buy:hover, .buy:active, .plans .plan:hover { transform:none !important; }
   }
+  /* ── modern layout (templates with modern: true) ── */
+  body.t-modern { padding:0 0 84px; font-size:14.5px; }
+  .t-modern .card { margin-top:0; max-width:480px; border:0; border-radius:0; background:transparent; padding:0 14px 18px; }
+  @media (min-width:520px) {
+    body.t-modern { padding:28px 12px; }
+    .t-modern .card { background:var(--card); border-radius:28px; padding:0 20px 20px; overflow:hidden; box-shadow:0 30px 70px rgba(0,0,0,.14); }
+    .t-modern .m-hero { margin:0 -20px 18px; border-radius:0 0 28px 28px; }
+  }
+  .m-hero { position:relative; overflow:hidden; margin:0 -14px 16px; padding:20px 20px 24px; background:var(--hero); color:#fff; border-radius:0 0 28px 28px; }
+  .m-hero::before, .m-hero::after { content:''; position:absolute; border-radius:50%; background:rgba(255,255,255,.1); pointer-events:none; }
+  .m-hero::before { width:220px; height:220px; right:-70px; top:-90px; }
+  .m-hero::after { width:140px; height:140px; right:40px; bottom:-90px; background:rgba(255,255,255,.07); }
+  .m-brand { position:relative; display:flex; align-items:center; gap:10px; font-size:15px; font-weight:700; }
+  .m-logo { width:38px; height:38px; border-radius:12px; display:grid; place-items:center; background:rgba(255,255,255,.18); }
+  .t-modern .m-hero h1 { position:relative; margin:20px 0 6px; font-size:27px; line-height:1.12; letter-spacing:-.02em; color:#fff; }
+  .t-modern .m-hero .sub { position:relative; margin:0 0 14px; color:rgba(255,255,255,.9); font-size:14.5px; }
+  .m-chips { position:relative; display:flex; flex-wrap:wrap; gap:6px; }
+  .m-chips span { padding:5px 11px; border-radius:999px; background:rgba(255,255,255,.17); font-size:12px; font-weight:600; }
+  .m-have { position:relative; display:inline-block; margin-top:16px; padding:10px 14px; border-radius:12px; background:#fff; color:#10201b !important;
+            font-size:13.5px; font-weight:700; text-decoration:none; box-shadow:0 6px 18px rgba(0,0,0,.15); }
+  .m-section { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:4px 2px 10px; }
+  .m-section h2 { margin:0; font-size:18px; letter-spacing:-.01em; }
+  .m-section span { font-size:12px; color:var(--muted); }
+  .t-modern .plans { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:0; padding:0; border:0; }
+  .t-modern li.m-plan, .t-modern li.m-plan:last-child { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:3px;
+            min-width:0; width:auto; margin:0; padding:14px 13px 13px; white-space:normal; cursor:pointer; text-align:left;
+            color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:18px; box-shadow:0 4px 14px rgba(0,0,0,.05); }
+  .t-modern li.m-plan.featured { border:2px solid var(--green); padding:13px 12px 12px; background:var(--card); }
+  .t-modern .m-plan .badge { position:absolute; top:-9px; right:12px; margin:0; }
+  .m-dur { font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+  .t-modern .m-price { font-size:23px; font-weight:800; letter-spacing:-.02em; color:var(--ink); }
+  .m-meta { font-size:12px; color:var(--muted); }
+  .m-cta { align-self:stretch; margin-top:9px; padding:9px; border-radius:12px; text-align:center; font-size:13.5px; font-weight:700;
+           background:var(--green); color:var(--btnInk); }
+  @media (hover:hover) { .t-modern li.m-plan:hover { transform:translateY(-2px); box-shadow:0 12px 26px rgba(0,0,0,.1); filter:none; } }
+  .t-modern .card input { padding:12px 14px; border-radius:12px; }
+  .t-modern .card button { padding:13px; border-radius:12px; font-size:15px; }
+  .t-modern .card button.m-x { position:absolute; top:12px; right:12px; width:34px; height:34px; margin:0; padding:0; border-radius:50%;
+           font-size:21px; line-height:1; color:var(--ink); background:rgba(127,127,127,.16); }
+  .m-code { margin-top:18px; padding:16px; border-radius:20px; background:var(--card); border:1px solid var(--line); scroll-margin-top:12px; }
+  .m-code h2 { margin:0 0 2px; font-size:17px; }
+  .m-lead { margin:0 0 6px; font-size:13px; color:var(--muted); }
+  /* Paying: a sheet that slides up over the page, the rest dimmed behind it. */
+  /* Above the support button (60/61), under the payment popup. */
+  .t-modern .popup-overlay { z-index:70; }
+  .t-modern .pay { position:fixed; left:0; right:0; bottom:0; z-index:65; max-width:480px; margin:0 auto; border:0;
+           border-radius:24px 24px 0 0; padding:24px 18px calc(20px + env(safe-area-inset-bottom)); background:var(--card);
+           box-shadow:0 0 0 100vmax rgba(8,12,10,.5), 0 -10px 30px rgba(0,0,0,.2); max-height:88vh; overflow-y:auto; }
+  .t-modern .pay::before { content:''; display:block; width:42px; height:4px; margin:-12px auto 14px; border-radius:2px; background:var(--line); }
+  .t-modern .pay h2 { font-size:18px; padding-right:40px; }
+  .t-modern .card .pay.on { animation:m-sheet .32s cubic-bezier(.2,.8,.2,1); }
+  @keyframes m-sheet { from { transform:translateY(100%); } }
+  .t-modern .foot { border-top:0; justify-content:center; }
+  @media (prefers-reduced-motion: reduce) { .t-modern .card .pay.on { animation:none; } }
 </style>
 </head>
 <body class="${bodyClass}">
   <div class="card">
+    ${M ? `<header class="m-hero">
+      <div class="m-brand"><span class="m-logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12a10 10 0 0 1 14 0"/><path d="M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.3" fill="currentColor" stroke="none"/></svg></span><span>${esc(company)}</span></div>
+      <h1>${esc(headline || 'Fast WiFi, right here')}</h1>
+      <p class="sub">${esc(subtext || 'Pick a bundle, pay with ' + (pageCurrency === 'KES' ? 'M-Pesa' : 'mobile money') + ' and you are online in seconds.')}</p>
+      <div class="m-chips"><span>&#9889; Instant access</span><span>${pageCurrency === 'KES' ? 'M-Pesa' : 'Mobile money'}</span><span>&#128274; Secure</span></div>
+      <a class="m-have" href="#codeCard">Have a voucher code? Sign in &darr;</a>
+    </header>` : ''}
     ${wallet ? `<a class="wticker" href="${esc(apiBase)}/hotspot/wallet?${routerId ? `router=${encodeURIComponent(routerId)}&` : ''}mac=${macToken || esc(deviceMac ?? '')}" aria-label="My wallet"><span>Pay now, use it later: keep money in your wallet and buy bundles from it with no M-Pesa prompt.</span></a>` : ''}
     <!-- Both come from Hotspot -> Settings, so the operator can change what a
          guest reads without anyone touching this file. Falling back to the
          company name and a plain instruction means an operator who sets neither
          still gets a sensible page. -->
-    <h1>${esc(headline || company)}</h1>
-    <p class="sub">${esc(subtext || 'Enter your voucher code to get online')}</p>
+    ${M ? '' : `<h1>${esc(headline || company)}</h1>
+    <p class="sub">${esc(subtext || 'Enter your voucher code to get online')}</p>`}
     ${bannerBlock}
     ${previewNote}
     ${errorBlock}
@@ -788,13 +884,14 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
     </div>
     ${codeBoxClose}<!--LOGIN-END-->
 
-    <p class="plans-title">Buy a bundle</p>
+    ${M ? `<div class="m-section"><h2>Choose a bundle</h2><span>${orderedPlans.length} on offer</span></div>` : '<p class="plans-title">Buy a bundle</p>'}
     <ul class="${plansClass}">${planCards}</ul>
 
     <!-- Buying happens here rather than on another page. A guest on the walled
          garden can reach this router and their own bank's USSD, and not much
          else; sending them elsewhere to pay is where they give up. -->
     <div class="pay" id="pay">
+      ${M ? '<button type="button" class="m-x" aria-label="Close" onclick="document.getElementById(\'pay\').classList.remove(\'on\')">&times;</button>' : ''}
       <h2 id="payTitle">Buy a bundle</h2>
       <p class="hint" style="text-align:left;margin:0 0 8px">
         Enter the M-Pesa number to pay from. The code arrives by SMS.

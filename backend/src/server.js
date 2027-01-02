@@ -1118,6 +1118,7 @@ app.get(['/hotspot/login', '/hotspot/login.html'], wrap(async (req, res) => {
     return res.type('html').send(loginPage({
       company: 'Vibelink',
       preview: true,
+      template: String(req.query.design ?? '') || undefined,
       plans: [
         { title: '1 Hour', price: 20, duration_min: 60, rate_down: 3000 },
         { title: '1 Day', price: 100, duration_min: 1440, rate_down: 5000 },
@@ -1170,16 +1171,21 @@ app.get(['/hotspot/login', '/hotspot/login.html'], wrap(async (req, res) => {
   // Read on its own so a database without the column yet still serves the page (the box simply stays on top).
   const { rows: [pos] } = await pool.query('select login_position from hotspot_settings where tenant_id=$1', [tenant.id]).catch(() => ({ rows: [] }));
 
+  // Design preview (Hotspot → Portal design): ?design=<template>&h=<headline>&s=<subtext> shows this ISP's page in another template,
+  // with the headline being typed, and bundles that cannot be bought (no id). Never on a router's copy.
+  const { templateIds } = await import('./hotspot-portal.js');
+  const design = !req.query.router && templateIds().includes(String(req.query.design ?? '')) ? String(req.query.design) : null;
   const html = loginPage({
+    ...(design ? { preview: true } : {}),
     loginPosition: pos?.login_position ?? 'top',
     currency: String(tenant.currency ?? 'KES').trim(),
     company: tenant.name ?? 'WiFi',
-    plans,
+    plans: design ? plans.map(({ id, ...p }) => p) : plans,
     supportPhone: tenant.support_phone ?? null,
     portalUrl: tenant.subdomain ? `https://${tenant.subdomain}.${root}` : null,
-    headline: hs?.banner_headline ?? null,
-    subtext: hs?.banner_subtext ?? null,
-    template: hs?.template ?? 'sleek',
+    headline: design && req.query.h != null ? String(req.query.h).slice(0, 80) : (hs?.banner_headline ?? null),
+    subtext: design && req.query.s != null ? String(req.query.s).slice(0, 160) : (hs?.banner_subtext ?? null),
+    template: design ?? hs?.template ?? 'sleek',
     redirectUrl: hs?.redirect_url ?? null,
     // ?tv=1 for a set-top box or smart TV: same page, sized to be read from a
     // sofa and typed with a remote.

@@ -133,4 +133,21 @@ export const BASE_TEMPLATES = [
     text: '#fff3ea', muted: '#c4a593', isGrid: true, hasHero: true, isFeatured: true, bigPrice: true,
     desc: 'Dark with a flame header, big prices', bestFor: 'Best for bars, grills and late-night spots',
   },
+  // The modern layout (hotspot-portal.js modern: true): gradient header, bundle cards first, pay in a slide-up sheet, voucher code in its
+  // own card below. Previewed as the real page (PortalDesign shows it in a frame), since its layout is its own.
+  {
+    id: 'wimbi', name: 'Wimbi (new)', bg: '#eef3f1', accent: '#0f7a5f', tile: '#ffffff', line: '#dde5e1', text: '#10201b', muted: '#6b7a73',
+    modern: true, isGrid: true, isFeatured: true,
+    desc: 'New look: green gradient header, bundle cards, pay in a slide-up sheet', bestFor: 'Best all-round, works for any hotspot',
+  },
+  {
+    id: 'nyota', name: 'Nyota (new)', bg: '#0b1220', accent: '#7c9cff', tile: '#131c31', line: '#24304a', text: '#e8eefc', muted: '#8d9bbd',
+    modern: true, isGrid: true, isFeatured: true,
+    desc: 'New look, dark: blue-violet header, bundle cards', bestFor: 'Best for lounges, gaming and night spots',
+  },
+  {
+    id: 'jua', name: 'Jua (new)', bg: '#fff6ee', accent: '#d9480f', tile: '#ffffff', line: '#f1dccb', text: '#2a160a', muted: '#8a6a52',
+    modern: true, isGrid: true, isFeatured: true,
+    desc: 'New look, warm: orange header, bundle cards', bestFor: 'Best for cafés, shops and busy walk-in spots',
+  },
 ];

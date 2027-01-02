@@ -7,6 +7,20 @@ import { BASE_TEMPLATES } from './templates';
 
 /** A phone-sized render of the captive portal in the selected template's palette. */
 function PortalPreview({ t, plans, banner }) {
+  // The new templates have a layout of their own, so they are previewed as the real page: this ISP's bundles (not buyable in the preview),
+  // the headline being typed, at phone size and scaled down to fit.
+  if (t.modern) {
+    const q = new URLSearchParams({ design: t.id, ...(banner.headline ? { h: banner.headline } : {}), ...(banner.subtext ? { s: banner.subtext } : {}) });
+    return (
+      <div style={{ width: 262, height: 540, flex: '0 0 262px', overflow: 'hidden', borderRadius: 22, border: `1px solid ${t.line}`, background: t.bg }}>
+        <iframe
+          title={`${t.name} preview`}
+          src={`/hotspot/login.html?${q}`}
+          style={{ width: 375, height: 772, border: 0, transform: 'scale(.7)', transformOrigin: '0 0' }}
+        />
+      </div>
+    );
+  }
   const demo = plans.length
     ? plans
     : [
