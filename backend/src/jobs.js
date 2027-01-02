@@ -749,7 +749,8 @@ async function checkSlaBreaches() {
     // same fallback notifyOwner already is for the router watchdog: the
     // rota number if one is set, otherwise the account owner.
     if (!sent) await notifyOwner(t.tenant_id, body);
-    await pool.query('update tickets set sla_breach_notified=true where id=$1', [t.id]);
+    // Past its resolve-by time is an automatic escalation (ticket-extras.js): the flag shows on the Tickets screen.
+    await pool.query('update tickets set sla_breach_notified=true, escalated_at=coalesce(escalated_at, now()) where id=$1', [t.id]);
   }
 }
 
@@ -1392,6 +1393,15 @@ export async function notifyOwner(tenantId, body, { url = '/routers', title = 'V
  * owner, so an unconfigured sales_phone still reaches somebody rather than
  * going nowhere.
  */
+/** Escalating a ticket by hand: the person its SLA policy names, or the owner (same as an SLA breach). */
+export async function escalateNotify(t, body) {
+  const { rows: [p] } = await pool.query(
+    `select s.phone from sla_policies sp join staff s on s.id = sp.escalate_to and s.tenant_id = sp.tenant_id
+      where sp.id=$1 and sp.tenant_id=$2`, [t.sla_policy_id ?? null, t.tenant_id]);
+  if (p?.phone) return send(t.tenant_id, p.phone, 'custom', { body }).catch(() => notifyOwner(t.tenant_id, body, { url: '/tickets' }));
+  return notifyOwner(t.tenant_id, body, { url: '/tickets' });
+}
+
 export async function notifySales(tenantId, body, { url = '/leads', title = 'Vibelink alert' } = {}) {
   try {
     const { rows: [pick] } = await pool.query(

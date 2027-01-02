@@ -60,7 +60,7 @@ export function registerToday(app, { pool, wrap }) {
     if (tickets) {
       jobs.push(safe(pool.query(
         `select count(*) filter (where created_at < now() - interval '24 hours')::int as old, count(*)::int as open
-           from tickets where tenant_id=$1 and status in ('open','in_progress')`, [t])).then(({ rows: [r] }) => {
+           from tickets where tenant_id=$1 and status <> 'resolved'`, [t])).then(({ rows: [r] }) => {
         out.tickets = { open: r?.open ?? 0, old: r?.old ?? 0 };
         if (r?.old) out.attention.push({ level: 'medium', text: `${r.old} ticket${r.old === 1 ? '' : 's'} waiting over 24 hours`, to: '/tickets' });
       }));

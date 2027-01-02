@@ -31,6 +31,7 @@ const api = {
   login: (account, password) => api.call('POST', '/portal/login', { account, password }),
   logout: () => api.call('POST', '/portal/logout', {}),
   support: (subject, body) => api.call('POST', '/portal/support', { subject, body }),
+  rateTicket: (number, rating, comment) => api.call('POST', '/portal/tickets/rate', { number, rating, comment }),
   pppoePlans: () => api.call('GET', '/portal/plans-pppoe'),
   requestPlanChange: (planId) => api.call('POST', '/portal/request-plan-change', { planId }),
   recover: (phone) => api.call('POST', '/portal/recover', { phone }),
@@ -137,7 +138,8 @@ function formatUsage(mb) {
 const IDLE_LOGOUT_MS = 15 * 60 * 1000;
 
 const INVOICE_TONE = { paid: pc.teal, open: pc.amber, partial: pc.amber, void: pc.muted };
-const TICKET_TONE = { resolved: pc.teal, in_progress: pc.amber, open: pc.rust };
+const TICKET_TONE = { resolved: pc.teal, in_progress: pc.amber, waiting: pc.amber, open: pc.rust };
+const TICKET_LABEL = { open: 'open', in_progress: 'in progress', waiting: 'waiting for you', resolved: 'resolved' };
 
 function Badge({ text, tone }) {
   return (
@@ -179,6 +181,9 @@ export default function CustomerPortal() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  // Rating a resolved ticket: { number, rating, comment } while the customer picks stars.
+  const [rating, setRating] = useState(null);
+  const [rateBusy, setRateBusy] = useState(false);
 
   // "Get my login details": a customer who forgot both the account number
   // and the password has nothing else to sign in with, so this asks for the
@@ -868,7 +873,50 @@ export default function CustomerPortal() {
                     {t.number} · {new Date(t.created_at).toLocaleDateString('en-KE')}
                   </span>
                 </div>
-                <Badge text={t.status.replace('_', ' ')} tone={TICKET_TONE[t.status]} />
+                <Badge text={TICKET_LABEL[t.status] ?? t.status.replace('_', ' ')} tone={TICKET_TONE[t.status]} />
+              </div>
+            ))}
+            {me.tickets.filter((t) => t.status === 'resolved' && !t.csat_rating).slice(0, 1).map((t) => (
+              <div key={`rate-${t.number}`} style={{ borderTop: `1px solid ${pc.line ?? '#e5e5e5'}`, paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <span style={{ fontSize: 13 }}>How did we do on <b>{t.subject}</b>?</span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      aria-label={`${n} star${n === 1 ? '' : 's'}`}
+                      onClick={() => setRating({ number: t.number, rating: n, comment: rating?.number === t.number ? rating.comment : '' })}
+                      style={{ fontSize: 26, lineHeight: 1, background: 'none', border: 0, cursor: 'pointer', padding: 2, color: (rating?.number === t.number && n <= rating.rating) ? '#e0a418' : '#c8c8c8' }}
+                    >★</button>
+                  ))}
+                </div>
+                {rating?.number === t.number && (
+                  <>
+                    <textarea
+                      rows={2}
+                      value={rating.comment}
+                      onChange={(e) => setRating((r) => ({ ...r, comment: e.target.value }))}
+                      placeholder="Anything to add? (optional)"
+                      style={{ padding: 8, borderRadius: 8, border: '1px solid #ccc', fontSize: 13, fontFamily: 'inherit' }}
+                    />
+                    <button
+                      style={button(true)}
+                      disabled={rateBusy}
+                      onClick={async () => {
+                        setRateBusy(true);
+                        try {
+                          await api.rateTicket(rating.number, rating.rating, rating.comment);
+                          setNote('Thank you for rating us.');
+                          setRating(null);
+                          await load();
+                        } catch (err) {
+                          setNote(err.message);
+                        } finally {
+                          setRateBusy(false);
+                        }
+                      }}
+                    >{rateBusy ? 'Sending…' : 'Send rating'}</button>
+                  </>
+                )}
               </div>
             ))}
           </div>

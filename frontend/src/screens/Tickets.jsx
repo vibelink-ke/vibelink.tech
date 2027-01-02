@@ -8,7 +8,16 @@ import BookVisit from './BookVisit';
 import { ContactLog, FollowUps } from './ContactLog';
 
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
-const STATUSES = ['open', 'in_progress', 'resolved'];
+const STATUSES = ['open', 'in_progress', 'waiting', 'resolved'];
+const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', waiting: 'Waiting for customer', resolved: 'Resolved' };
+const statusOptions = STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }));
+// Same list as backend ticket-extras.js CATEGORIES.
+const CATEGORIES = {
+  no_internet: 'No internet', slow: 'Slow internet', router: 'Router problem', wifi: 'Wi-Fi problem',
+  payment: 'Payment problem', installation: 'Installation request', package_change: 'Package change', other: 'Other',
+};
+const categoryOptions = Object.entries(CATEGORIES).map(([value, label]) => ({ value, label }));
+const stars = (n) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 
 const prioTone = (p) =>
   p === 'high' || p === 'critical'
@@ -17,8 +26,8 @@ const prioTone = (p) =>
     ? { bg: color.amberBg, fg: color.amberInk }
     : { bg: color.tileBg, fg: color.neutralInk };
 
-const barTone = (s) => (s === 'resolved' ? color.mint : s === 'in_progress' ? color.amber : color.green);
-const pctFor = (s) => (s === 'resolved' ? 100 : s === 'in_progress' ? 55 : 10);
+const barTone = (s) => (s === 'resolved' ? color.mint : s === 'in_progress' || s === 'waiting' ? color.amber : color.green);
+const pctFor = (s) => (s === 'resolved' ? 100 : s === 'waiting' ? 75 : s === 'in_progress' ? 55 : 10);
 const when = (d) => (d ? new Date(d).toLocaleString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 
 /** How long a ticket has been waiting, short. */
@@ -33,7 +42,9 @@ const overdue = (t) => t.due_at && t.status !== 'resolved' && new Date(t.due_at)
 export default function Tickets() {
   const store = useStore();
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ subject: '', subscriberId: '', assignTo: '', priority: 'medium', kind: 'repair', description: '' });
+  const [f, setF] = useState({ subject: '', subscriberId: '', assignTo: '', priority: 'medium', kind: 'repair', description: '', category: '' });
+  const [tstats, setTstats] = useState(null);   // ratings and open-by-category (GET /api/tickets/stats)
+  useEffect(() => { api.ticketStats().then(setTstats).catch(() => {}); }, []);
   const [booking, setBooking] = useState(null);   // the ticket whose visit is being booked
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('open');
@@ -51,6 +62,8 @@ export default function Tickets() {
     unassigned: tickets.filter((t) => !t.assigned_to && t.status !== 'resolved').length,
     breaching: tickets.filter((t) => (t.priority === 'high' || t.priority === 'critical') && t.status !== 'resolved').length,
     overdue: tickets.filter(overdue).length,
+    waiting: tickets.filter((t) => t.status === 'waiting').length,
+    escalated: tickets.filter((t) => t.escalated_at && t.status !== 'resolved').length,
   };
 
   // First come, first served: work still to do is listed oldest raised first, and each open ticket shows its place in the queue.
@@ -58,7 +71,8 @@ export default function Tickets() {
   const queue = tickets.filter((t) => t.status !== 'resolved').sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   const place = new Map(queue.map((t, i) => [t.id, i + 1]));
   const visible = tickets.filter((t) =>
-    filter === 'all' ? true : filter === 'open' ? t.status !== 'resolved' : filter === 'overdue' ? overdue(t) : t.status === filter
+    filter === 'all' ? true : filter === 'open' ? t.status !== 'resolved' : filter === 'overdue' ? overdue(t)
+      : filter === 'escalated' ? (t.escalated_at && t.status !== 'resolved') : t.status === filter
   ).sort((a, b) => (filter === 'resolved' || filter === 'all'
     ? new Date(b.created_at) - new Date(a.created_at)
     : new Date(a.created_at) - new Date(b.created_at)));
@@ -67,14 +81,14 @@ export default function Tickets() {
     if (!f.subject.trim()) return store.toast('Give the ticket a subject');
     setBusy(true);
     try {
-      const created = await api.createTicket({ subject: f.subject, subscriberId: f.subscriberId || null, priority: f.priority, kind: f.kind });
+      const created = await api.createTicket({ subject: f.subject, subscriberId: f.subscriberId || null, priority: f.priority, kind: f.kind, category: f.category || null, description: f.description });
       if (f.description.trim()) await api.updateTicket(created.id, { description: f.description });
       // From a won lead the installer it was assigned to is the one to send.
       if (f.assignTo) await api.updateTicket(created.id, { assigned_to: f.assignTo });
       store.setCollection('tickets', (ts) => [{ ...created, description: f.description || null, assigned_to: f.assignTo || created.assigned_to }, ...ts]);
       store.toast(`${created.number} raised`);
       setOpen(false);
-      setF({ subject: '', subscriberId: '', assignTo: '', priority: 'medium', kind: 'repair', description: '' });
+      setF({ subject: '', subscriberId: '', assignTo: '', priority: 'medium', kind: 'repair', description: '', category: '' });
     } catch (e) {
       store.toast(`Could not raise the ticket: ${e.message}`);
     } finally {
@@ -169,6 +183,7 @@ export default function Tickets() {
         assigned_to: editing.assigned_to || null,
         description: editing.description || null,
         due_at: editing.due_at || null,
+        category: editing.category || null,
       });
       store.setCollection('tickets', (ts) => ts.map((x) => (x.id === updated.id ? updated : x)));
       if (detail?.id === updated.id) setDetail((d) => ({ ...d, ...updated }));
@@ -191,6 +206,17 @@ export default function Tickets() {
 
   const staffName = (id) => staff.find((s) => s.id === id)?.name;
 
+  const escalate = async (t, on) => {
+    try {
+      const updated = await api.escalateTicket(t.id, on);
+      store.setCollection('tickets', (ts) => ts.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
+      setDetail((d) => (d && d.id === updated.id ? { ...d, ...updated } : d));
+      store.toast(on ? `${t.number} escalated` : 'Escalation cleared');
+    } catch (e) {
+      store.toast(`Could not escalate: ${e.message}`);
+    }
+  };
+
   return (
     <Screen
       title="Tickets"
@@ -206,7 +232,21 @@ export default function Tickets() {
         <Stat label="Unassigned" value={stats.unassigned} tone={stats.unassigned ? color.amberInk : undefined} hint="need an owner" />
         <Stat label="High priority" value={stats.breaching} tone={stats.breaching ? color.rust : undefined} hint="at risk of breaching SLA" />
         <Stat label="Overdue" value={stats.overdue} tone={stats.overdue ? color.rust : undefined} hint="past their due date" />
+        <Stat
+          label="Customer rating"
+          value={tstats?.csat?.avg != null ? `${tstats.csat.avg} / 5` : '—'}
+          tone={tstats?.csat?.avg != null && tstats.csat.avg < 3.5 ? color.rust : undefined}
+          hint={tstats?.csat?.count ? `${tstats.csat.count} rating${tstats.csat.count === 1 ? '' : 's'} in 30 days${tstats.csat.unhappy ? ` · ${tstats.csat.unhappy} unhappy` : ''}` : 'customers rate resolved tickets in the portal'}
+        />
+        <Stat label="Avg time to resolve" value={tstats?.avgResolveHours != null ? `${tstats.avgResolveHours} h` : '—'} hint="last 30 days" />
       </Grid>
+      {tstats?.byCategory?.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {tstats.byCategory.map((c) => (
+            <Badge key={c.category} tone={{ bg: color.tileBg, fg: color.neutralInk }}>{CATEGORIES[c.category] ?? c.category}: {c.n} open</Badge>
+          ))}
+        </div>
+      )}
 
       <FollowUps kind="ticket" onOpen={(r) => openDetail({ id: r.id })} />
 
@@ -216,6 +256,8 @@ export default function Tickets() {
         tabs={[
           { id: 'open', label: `Open (${stats.open})` },
           { id: 'in_progress', label: 'In progress' },
+          { id: 'waiting', label: `Waiting for customer (${stats.waiting})` },
+          { id: 'escalated', label: `Escalated (${stats.escalated})` },
           { id: 'overdue', label: `Overdue (${stats.overdue})` },
           { id: 'resolved', label: 'Resolved' },
           { id: 'all', label: 'All' },
@@ -249,6 +291,8 @@ export default function Tickets() {
                 <span onClick={() => openDetail(t)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
                   <span style={{ fontWeight: 600, color: color.green }}>{t.subject}</span>
                   {t.kind === 'install' && <Badge tone={{ bg: '#e3ecfb', fg: '#2f5fb3' }}>Install</Badge>}
+                  {t.escalated_at && t.status !== 'resolved' && <Badge tone={{ bg: color.rustBg, fg: color.rust }}>Escalated</Badge>}
+                  {t.csat_rating && <span title={t.csat_comment ?? 'Customer rating'} style={{ color: '#d9a21b', fontSize: 12 }}>{stars(t.csat_rating)}</span>}
                   {t.source === 'portal' && (
                     <span
                       title="Raised by the customer themselves, not staff"
@@ -277,6 +321,7 @@ export default function Tickets() {
                 </div>
               ) : <span style={{ color: color.muted }}>—</span>),
             },
+            { key: 'category', label: 'Category', render: (t) => <span style={{ fontSize: 12.5 }}>{CATEGORIES[t.category] ?? '—'}</span> },
             { key: 'priority', label: 'Priority', render: (t) => <Badge tone={prioTone(t.priority)}>{t.priority}</Badge> },
             {
               key: 'assigned_to',
@@ -302,11 +347,11 @@ export default function Tickets() {
               render: (t) => (
                 <select
                   value={t.status}
-                  onChange={(e) => quickPatch(t, { status: e.target.value }, `${t.number} → ${e.target.value.replace('_', ' ')}`)()}
+                  onChange={(e) => quickPatch(t, { status: e.target.value }, `${t.number} → ${STATUS_LABEL[e.target.value]}`)()}
                   style={{ padding: '4px 8px', border: `1px solid ${color.line}`, borderRadius: radius.sm, background: '#fff', fontSize: 12.5 }}
                 >
                   {STATUSES.map((s) => (
-                    <option key={s} value={s}>{s.replace('_', ' ')}</option>
+                    <option key={s} value={s}>{STATUS_LABEL[s]}</option>
                   ))}
                 </select>
               ),
@@ -357,7 +402,17 @@ export default function Tickets() {
                 {detail.description}
               </p>
             )}
-            <KV k="Status" v={detail.status?.replace('_', ' ')} />
+            <KV k="Status" v={STATUS_LABEL[detail.status] ?? detail.status} />
+            <KV k="Category" v={CATEGORIES[detail.category] ?? 'Not set'} />
+            {detail.escalated_at && <KV k="Escalated" v={when(detail.escalated_at)} />}
+            {detail.csat_rating && (
+              <KV k="Customer rating" v={`${stars(detail.csat_rating)}${detail.csat_comment ? ` · "${detail.csat_comment}"` : ''}`} />
+            )}
+            {store.session?.perms?.['tickets.escalate'] && detail.status !== 'resolved' && (
+              <Button size="sm" variant={detail.escalated_at ? undefined : 'danger'} style={{ alignSelf: 'flex-start' }} onClick={() => escalate(detail, !detail.escalated_at)}>
+                {detail.escalated_at ? 'Clear escalation' : 'Escalate'}
+              </Button>
+            )}
             {detail.started_at && <KV k="Work started" v={when(detail.started_at)} />}
             {store.session?.perms?.['tickets.edit'] && detail.status === 'open' && (
               <Button
@@ -488,7 +543,10 @@ export default function Tickets() {
               <Select value={editing.priority} onChange={(e) => setEditing((s) => ({ ...s, priority: e.target.value }))} options={PRIORITIES} />
             </Field>
             <Field label="Status">
-              <Select value={editing.status} onChange={(e) => setEditing((s) => ({ ...s, status: e.target.value }))} options={STATUSES} />
+              <Select value={editing.status} onChange={(e) => setEditing((s) => ({ ...s, status: e.target.value }))} options={statusOptions} />
+            </Field>
+            <Field label="Category">
+              <Select value={editing.category ?? ''} onChange={(e) => setEditing((s) => ({ ...s, category: e.target.value }))} options={[{ value: '', label: 'Not set' }, ...categoryOptions]} />
             </Field>
             <Field label="Assignee">
               <Select
@@ -537,6 +595,9 @@ export default function Tickets() {
           </Field>
           <Field label="Priority">
             <Select value={f.priority} onChange={set('priority')} options={PRIORITIES} />
+          </Field>
+          <Field label="Category" hint="Left on automatic, it is worked out from the subject and description">
+            <Select value={f.category} onChange={set('category')} options={[{ value: '', label: 'Automatic' }, ...categoryOptions]} />
           </Field>
           <Field label="Job type" hint="An install is a new customer to connect; the technician also saves their location and takes photos">
             <Select value={f.kind} onChange={set('kind')} options={[{ value: 'repair', label: 'Repair — a fault to fix' }, { value: 'install', label: 'Install — a new customer' }]} />

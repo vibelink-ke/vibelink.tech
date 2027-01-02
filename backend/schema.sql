@@ -4282,5 +4282,14 @@ create table if not exists wa_seen (
 -- Speed: a payment looks up its M-Pesa prompt by checkout id (the payments list, every STK confirmation), and the
 -- vouchers list reads the newest first. Neither had an index that fits.
 create index if not exists stk_requests_checkout_id on stk_requests (checkout_id);
+
+-- Tickets: category, escalation flag and the customer's rating (ticket-extras.js).
+alter table tickets add column if not exists category text;
+alter table tickets add column if not exists escalated_at timestamptz;
+alter table tickets add column if not exists escalated_by uuid references staff on delete set null;
+alter table tickets add column if not exists csat_rating smallint check (csat_rating between 1 and 5);
+alter table tickets add column if not exists csat_comment text;
+alter table tickets add column if not exists csat_at timestamptz;
+create index if not exists tickets_csat_idx on tickets (tenant_id, csat_at) where csat_at is not null;
 create index if not exists vouchers_tenant_created on vouchers (tenant_id, created_at desc);
 create index if not exists payments_voucher_id_idx on payments (voucher_id);

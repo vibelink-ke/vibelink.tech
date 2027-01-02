@@ -3570,7 +3570,7 @@ app.get('/portal/me', wrap(async (req, res) => {
       where tenant_id=$1 and subscriber_id=$2
       order by due_date desc limit 10`, [s.tenant_id, s.subscriber_id]);
   const { rows: tickets } = await pool.query(
-    `select number, subject, priority, status, created_at from tickets
+    `select number, subject, priority, status, created_at, resolved_at, category, csat_rating from tickets
       where tenant_id=$1 and subscriber_id=$2
       order by created_at desc limit 10`, [s.tenant_id, s.subscriber_id]);
   const { rows: outages } = await pool.query(
@@ -3958,6 +3958,13 @@ app.post('/portal/support', wrap(async (req, res) => {
   // The assistant's first look: urgent wording raises the priority, and a note with the account, payment and line state saves the technician asking.
   (await import('./chatbot.js')).triageTicket(s.tenant_id, t.id, s.subscriber_id, `${subject} ${body ?? ''}`).catch((e) => console.error('ticket triage:', e.message));
   res.json({ ok: true, ticket: t.number });
+}));
+
+/** The customer rates a resolved ticket, 1 to 5 stars, once (ticket-extras.js). */
+app.post('/portal/tickets/rate', wrap(async (req, res) => {
+  const s = await portalSession(req);
+  if (!s) return res.status(401).json({ error: 'not signed in' });
+  res.json(await (await import('./ticket-extras.js')).rateFromPortal(s, req.body?.number, req.body?.rating, req.body?.comment));
 }));
 
 /** PPPoE plans this subscriber could switch to — active plans on their own service, tenant-scoped. */
@@ -4983,7 +4990,20 @@ app.delete('/api/tickets/:id/schedule', requirePermission('schedule.manage'), wr
   res.json({ ok: true });
 }));
 
+app.get('/api/tickets/meta', requirePermission('tickets.view'), wrap(async (req, res) => res.json((await import('./ticket-extras.js')).meta())));
+app.get('/api/tickets/stats', requirePermission('tickets.view'), wrap(async (req, res) => res.json(await (await import('./ticket-extras.js')).stats(req))));
+app.post('/api/tickets/:id/escalate', requirePermission('tickets.escalate'), wrap(async (req, res) => {
+  const t = await (await import('./ticket-extras.js')).setEscalated(req, req.body?.on !== false);
+  if (!t) return res.status(404).json({ error: 'not found' });
+  res.json(t);
+}));
 app.get('/api/tickets', requirePermission('tickets.view'), async (req, res) => {
+  const { rows: pending } = await pool.query(
+    'select id from tickets where tenant_id=$1 and category is null order by created_at desc limit 100', [req.tenant.id]).catch(() => ({ rows: [] }));
+  if (pending.length) {
+    const { autoCategorize } = await import('./ticket-extras.js');
+    for (const p of pending) await autoCategorize(req.tenant.id, p.id).catch(() => {});
+  }
   const { rows } = await pool.query(
     `select t.*, sp.name as sla_policy_name,
             sub.name as subscriber_name, sub.account_code as subscriber_account, sub.line_label as subscriber_line,
@@ -4999,6 +5019,8 @@ app.get('/api/tickets', requirePermission('tickets.view'), async (req, res) => {
 app.post('/api/tickets', async (req, res) => {
   const { subject, subscriberId, priority = 'medium' } = req.body;
   const kind = req.body?.kind === 'install' ? 'install' : 'repair';
+  const { validCategory, categorize } = await import('./ticket-extras.js');
+  const category = validCategory(req.body?.category) ?? (kind === 'install' ? 'installation' : categorize(`${subject ?? ''} ${req.body?.description ?? ''}`));
 
   /**
    * sla_policies has always been fully configurable from Settings — name,
@@ -5016,10 +5038,10 @@ app.post('/api/tickets', async (req, res) => {
     [req.tenant.id, priority]);
 
   const { rows: [t] } = await pool.query(
-    `insert into tickets (tenant_id, number, subject, subscriber_id, priority, sla_policy_id, due_at, kind)
-     values ($1, 'TK-' || substr(gen_random_uuid()::text,1,6), $2, $3, $4, $5, $6, $7) returning *`,
+    `insert into tickets (tenant_id, number, subject, subscriber_id, priority, sla_policy_id, due_at, kind, category)
+     values ($1, 'TK-' || substr(gen_random_uuid()::text,1,6), $2, $3, $4, $5, $6, $7, $8) returning *`,
     [req.tenant.id, subject, subscriberId ?? null, priority,
-     policy?.id ?? null, policy ? new Date(Date.now() + policy.resolve_mins * 60000) : null, kind]);
+     policy?.id ?? null, policy ? new Date(Date.now() + policy.resolve_mins * 60000) : null, kind, category]);
   res.json(t);
 });
 
@@ -15460,9 +15482,14 @@ app.delete('/api/staff/:id', requirePermission('staff.delete'), wrap(async (req,
 
 // ── tickets and leads: status changes ─────────────
 app.patch('/api/tickets/:id', requirePermission('tickets.edit'), wrap(async (req, res) => {
-  const allowed = ['status', 'priority', 'assigned_to', 'subject', 'description', 'due_at', 'kind'];
+  const allowed = ['status', 'priority', 'assigned_to', 'subject', 'description', 'due_at', 'kind', 'category'];
   const sets = Object.keys(req.body).filter((k) => allowed.includes(k));
   if (!sets.length) return res.status(400).json({ error: 'nothing to update' });
+  {
+    const tx = await import('./ticket-extras.js');
+    if (sets.includes('status') && !tx.STATUSES.includes(req.body.status)) return res.status(400).json({ error: `Status must be one of: ${tx.STATUSES.join(', ')}` });
+    if (sets.includes('category') && req.body.category !== null && !tx.validCategory(req.body.category)) return res.status(400).json({ error: 'Unknown category' });
+  }
   // Closing a job needs a photo of the finished work, taken in the field app, unless this role works from the office.
   if (sets.includes('status') && req.body.status === 'resolved') {
     const skip = req.session?.is_super_admin || await hasPermission(req.tenant.id, req.session?.role, 'tickets.close_without_photo');

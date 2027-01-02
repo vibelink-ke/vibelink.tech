@@ -647,7 +647,8 @@
     "title": "Outage time in hours",
     "items": [
       "Router and device back-online alerts now say how long they were down in hours and minutes, e.g. \"back online after 2 hours and 20 minutes\" (or days and hours for long outages).",
-      "The support chat on the customer portal now has its own assistant for signed-in customers: see your account and balance, pay, report a problem, follow your tickets and add messages to them, change your package, change your Wi-Fi name and password, change your portal password, and see recent payments. Passwords typed in the chat are hidden."
+      "The support chat on the customer portal now has its own assistant for signed-in customers: see your account and balance, pay, report a problem, follow your tickets and add messages to them, change your package, change your Wi-Fi name and password, change your portal password, and see recent payments. Passwords typed in the chat are hidden.",
+      "Tickets now have a category (sorted automatically from what the customer wrote), a Waiting for customer status, and an Escalate button; a ticket past its SLA is escalated by itself. Customers can rate a resolved ticket 1 to 5 stars in the portal, and the Tickets screen shows the average rating and time to resolve."
     ]
   }
 ]

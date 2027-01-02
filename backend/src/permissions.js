@@ -100,6 +100,8 @@ export const DEFAULT_PERMISSIONS = {
   // One job at a time, oldest first (ticket-queue.js): roles with this may start any ticket regardless. Office support juggles calls.
   'tickets.skip_queue': { owner: true, cashier: false, technician: false, support: true, sales: false },
   'tickets.delete':  all(),
+  // Flag a ticket as escalated (texts whoever its SLA policy names, or the owner).
+  'tickets.escalate': { owner: true, cashier: false, technician: true, support: true, sales: false },
   // The whole team's job board — every ticket, who it is assigned to, how far along it is. Owner-level: a
   // technician's or support agent's own queue (tickets.view) is theirs to see; watching everyone's workload
   // at once is a management view, same trust level as routers.delete or staff.manage_permissions.
@@ -324,6 +326,7 @@ export const PERMISSION_META = [
   { key: 'tickets.close_without_photo', page: 'Tickets', action: 'Close a job without a photo' },
   { key: 'tickets.skip_queue', page: 'Tickets', action: 'Start a ticket while another is in progress or an older one is waiting (otherwise one job at a time, oldest first)' },
   { key: 'tickets.delete', page: 'Tickets', action: 'Delete' },
+  { key: 'tickets.escalate', page: 'Tickets', action: 'Escalate a ticket' },
   { key: 'tickets.view_team', page: 'Tickets', action: 'See every job across the team (Team jobs)' },
   { key: 'analytics.view', page: 'Analytics', action: 'View' },
   { key: 'dashboard.finance', page: 'Dashboard', action: 'View revenue figures' },

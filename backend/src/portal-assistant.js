@@ -166,7 +166,7 @@ async function pay(chat, s) {
 }
 
 // ── tickets ───────────────────────────────────────────
-const STATUS = { open: 'open, waiting for our team', in_progress: 'being worked on', resolved: 'resolved', closed: 'closed' };
+const STATUS = { open: 'open, waiting for our team', in_progress: 'being worked on', waiting: 'waiting for your reply', resolved: 'resolved', closed: 'closed' };
 
 async function tickets(chat, state) {
   const { rows } = await pool.query(

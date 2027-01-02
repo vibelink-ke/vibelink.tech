@@ -48,7 +48,9 @@ export default function TeamJobs() {
       const g = t.assigned_to
         ? bump(t.assigned_to, staffById[t.assigned_to]?.name ?? 'Former staff member')
         : bump('__unassigned', 'Unassigned');
-      g[t.status] = (g[t.status] ?? 0) + 1;
+      // Waiting on the customer is still this person's open job, counted with in progress.
+      const st = t.status === 'waiting' ? 'in_progress' : t.status;
+      g[st] = (g[st] ?? 0) + 1;
       g.total += 1;
       // "Employee of the month"/"of the year": the total of work actually finished — a job resolved once and
       // left resolved (resolved_at is set once, the first time, and cleared only if it is reopened — see
