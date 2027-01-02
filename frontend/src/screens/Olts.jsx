@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
+import OltTabs from './OltTabs';
 import { Badge, Button, Card, Drawer, Field, Grid, Input, Modal, RowAction, RowActions, Screen, Select, Stat, Table, Textarea } from '../ui/primitives';
 
 /**
@@ -72,6 +73,7 @@ export default function Olts() {
       subtitle="Your OLTs, whatever the make: V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM and more. Watched every 5 minutes from the router in front of each."
       actions={canManage ? <Button variant="primary" onClick={() => setForm({ ...BLANK })}>+ Add OLT</Button> : null}
     >
+      <OltTabs />
       <Grid min={180} gap={12}>
         <Stat label="OLTs" value={olts.length} hint="of any make" />
         <Stat label="Answering" value={up} hint="at the last check" />

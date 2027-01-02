@@ -25,9 +25,13 @@ const heading = {
  */
 function Group({ item, store }) {
   const location = useLocation();
-  const kids = item.children.filter((c) => !c.perm || store.session?.perms?.[c.perm]);
-  const startsOpen = kids.some((c) => location.pathname === c.to);
+  // The same checks as a top-level row: permission, and a feature the tenant has switched on (or may set up).
+  const kids = item.children
+    .filter((c) => !c.perm || store.session?.perms?.[c.perm])
+    .filter((c) => !c.feature || store.session?.features?.[c.feature] || (c.setupPerm && store.session?.perms?.[c.setupPerm]));
+  const startsOpen = kids.some((c) => location.pathname === c.to || location.pathname.startsWith(`${c.to}/`));
   const [open, setOpen] = useState(startsOpen);
+  if (!kids.length) return null;
   return (
     <div>
       <div

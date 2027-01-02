@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
+import OltTabs from './OltTabs';
 import { Badge, Button, Card, Empty, Field, Grid, Input, Modal, Screen, Stat, Table, Toggle } from '../ui/primitives';
 
 /**
@@ -202,6 +203,7 @@ export default function Tr069() {
       subtitle="Customer routers and ONUs that call our own ACS directly — set their WiFi and PPPoE, reboot or factory-reset them, without anyone touching the device."
       actions={canManage ? <Button onClick={matchNow} disabled={matching}>{matching ? 'Matching…' : 'Match by serial'}</Button> : null}
     >
+      <OltTabs />
       {err && <div style={{ fontSize: 13, color: color.rust }}>{err}</div>}
 
       <Grid min={170} gap={12}>

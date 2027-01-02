@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
+import OltTabs from './OltTabs';
 import { Badge, Button, Card, Empty, Field, Grid, Input, Modal, Screen, Select, Stat, Table, Tabs, Toggle } from '../ui/primitives';
 
 /**
@@ -77,6 +78,7 @@ export default function SmartOlt() {
   if (st && !st.configured) {
     return (
       <Screen title="SmartOLT" subtitle="Connect your SmartOLT account to see and manage your fibre customers' ONUs here.">
+        <OltTabs />
         {canManage ? <Connection st={st} reload={loadStatus} /> : <Empty>SmartOLT is not connected yet. Ask the account owner to set it up.</Empty>}
       </Screen>
     );
@@ -87,6 +89,7 @@ export default function SmartOlt() {
       title="SmartOLT"
       subtitle={st ? `${st.subdomain}.smartolt.com · ${st.onus ?? 0} ONUs · updated ${ago(st.last_statuses_at)}` : 'Loading…'}
     >
+      <OltTabs />
       {st?.last_error && (
         <div style={{ fontSize: 13, color: color.rust, background: color.rustBg, border: `1px solid ${color.rust}`, borderRadius: 8, padding: '10px 13px' }}>
           Last problem talking to SmartOLT ({ago(st.last_error_at)}): {st.last_error}
