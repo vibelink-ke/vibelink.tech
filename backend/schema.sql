@@ -1512,8 +1512,6 @@ update hotspot_settings set idle_timeout_sec = 1200 where idle_timeout_sec = 30;
 -- This column, jobs.js's new purgeExpiredVouchers, and the toggle's real
 -- wiring together make it true rather than decorative.
 alter table hotspot_settings add column if not exists auto_purge_vouchers boolean not null default true;
--- Block hotspot sharing: the TTL rule on each hotspot router that stops a paid device passing its connection on. On unless switched off.
-alter table hotspot_settings add column if not exists block_sharing boolean not null default true;
 
 -- ─────────────── platform billing and dunning ───────────────
 -- Every tenant is billed on the 1st. A tenant that signs up mid-month gets the

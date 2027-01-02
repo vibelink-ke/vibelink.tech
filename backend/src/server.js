@@ -4580,25 +4580,6 @@ app.patch('/api/hotspot/settings/login-position', requirePermission('hotspot.edi
   res.json(s);
 }));
 
-/**
- * Block hotspot sharing: the TTL rule that stops a paid phone or laptop passing its connection on (a phone hotspot, Connectify, a second
- * router). Its own route like auto-purge, since the big PUT overwrites what it lists. Saved, then pushed to every configured hotspot router.
- */
-app.patch('/api/hotspot/settings/block-sharing', requirePermission('hotspot.edit'), wrap(async (req, res) => {
-  const { rows: [s] } = await pool.query(
-    `insert into hotspot_settings (tenant_id, block_sharing) values ($1,$2)
-     on conflict (tenant_id) do update set block_sharing=excluded.block_sharing
-     returning block_sharing`,
-    [req.tenant.id, req.body?.enabled !== false]).catch((e) => {
-    if (e.code === '42703') throw Object.assign(new Error('The database needs updating first: the block_sharing column is missing.'), { httpStatus: 409 });
-    throw e;
-  });
-  await logActivity(req, null, null, s.block_sharing ? 'Hotspot sharing blocked' : 'Hotspot sharing allowed',
-    s.block_sharing ? 'Block hotspot sharing switched on' : 'Block hotspot sharing switched off').catch(() => {});
-  repushHotspotConfigToAllRouters(req.tenant.id);
-  res.json(s);
-}));
-
 app.patch('/api/hotspot/settings/auto-purge', requirePermission('hotspot.edit'), wrap(async (req, res) => {
   const { rows: [s] } = await pool.query(
     `insert into hotspot_settings (tenant_id, auto_purge_vouchers) values ($1,$2)
@@ -7847,17 +7828,10 @@ async function runHotspotPush(tenantId, routerId, opts = {}) {
       }
     }
 
-    // "Block hotspot sharing" (Hotspot settings, on unless switched off): a database without the column yet keeps blocking, as before.
-    const { rows: [bs] } = await pool.query('select block_sharing from hotspot_settings where tenant_id=$1', [tenantId]).catch(() => ({ rows: [] }));
-    if (bs?.block_sharing === false) {
-      const off = await tryStep('anti-sharing rule', () => ros.removeAntiSharing(conn));
-      done.push(off.removed ? 'hotspot sharing allowed: anti-sharing TTL rule removed' : 'hotspot sharing allowed (no anti-sharing rule)');
-    } else {
-      const ttl = await tryStep('anti-sharing rule', () => ros.applyAntiSharing(conn, { bridge: bridge.bridge }));
-      done.push(ttl.created
-        ? 'anti-sharing TTL rule added'
-        : 'anti-sharing TTL rule already in place');
-    }
+    const ttl = await tryStep('anti-sharing rule', () => ros.applyAntiSharing(conn, { bridge: bridge.bridge }));
+    done.push(ttl.created
+      ? 'anti-sharing TTL rule added'
+      : 'anti-sharing TTL rule already in place');
 
     // Protection against getting out without paying (DNS and ICMP tunnels, IPv6, SNI tricks on the walled garden, VPN ports): the choices are
     // under Settings → Security. Not fatal: the hotspot works without it.

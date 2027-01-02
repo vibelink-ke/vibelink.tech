@@ -68,20 +68,6 @@ export default function HotspotSettings() {
   const [f, setF] = useState({ ...DEFAULTS, ...(store.hotspotSettings ?? {}) });
   const [busy, setBusy] = useState(false);
 
-  // Saved on its own the moment it is flipped, and pushed to the routers: the big Save does not carry it.
-  const setBlockSharing = async (enabled) => {
-    setF((x) => ({ ...x, block_sharing: enabled }));
-    store.setHotspotSettings((s) => ({ ...s, block_sharing: enabled }));
-    try {
-      await api.setBlockSharing(enabled);
-      store.toast(enabled ? 'Hotspot sharing blocked. Applying to your hotspot routers now.' : 'Hotspot sharing allowed. Removing the rule from your hotspot routers now.');
-    } catch (e) {
-      setF((x) => ({ ...x, block_sharing: !enabled }));
-      store.setHotspotSettings((s) => ({ ...s, block_sharing: !enabled }));
-      store.toast(`Could not save: ${e.message}`);
-    }
-  };
-
   useEffect(() => {
     setF((cur) => {
       const next = { ...DEFAULTS, ...store.hotspotSettings, ...cur };
@@ -231,10 +217,6 @@ export default function HotspotSettings() {
           <Toggle checked={!!f.sms_voucher} onChange={setBool('sms_voucher')} label="SMS the code after payment" detail="Uses the tenant's primary SMS gateway" />
           <Toggle checked={!!f.auto_login} onChange={setBool('auto_login')} label="Log the device in automatically" detail="Skips re-entering the code on the same device" />
           <Toggle checked={!!f.multi_device} onChange={setBool('multi_device')} label="Allow multiple devices per code" detail="Overrides the bundle's device limit" />
-          <Toggle
-            checked={f.block_sharing !== false} onChange={setBlockSharing} label="Block hotspot sharing"
-            detail="Stops a paid phone or laptop passing its connection on to others (phone hotspot, Connectify, a second router). Turn off if you put your own routers (not bridged access points) behind the hotspot. Applies to every hotspot router straight away."
-          />
         </Card>
       </div>
 
