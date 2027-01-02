@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { color, font, radius, kes, cur } from '../../theme/tokens';
+import { color, radius } from '../../theme/tokens';
 import { useStore } from '../../state/store';
 import { api } from '../../api/client';
 import { Button, Card, Field, Input, Screen } from '../../ui/primitives';
@@ -7,150 +7,16 @@ import { BASE_TEMPLATES } from './templates';
 
 /** A phone-sized render of the captive portal in the selected template's palette. */
 function PortalPreview({ t, plans, banner }) {
-  // The new templates have a layout of their own, so they are previewed as the real page: this ISP's bundles (not buyable in the preview),
-  // the headline being typed, at phone size and scaled down to fit.
-  if (t.modern) {
-    const q = new URLSearchParams({ design: t.id, ...(banner.headline ? { h: banner.headline } : {}), ...(banner.subtext ? { s: banner.subtext } : {}) });
-    return (
-      <div style={{ width: 262, height: 540, flex: '0 0 262px', overflow: 'hidden', borderRadius: 22, border: `1px solid ${t.line}`, background: t.bg }}>
-        <iframe
-          title={`${t.name} preview`}
-          src={`/hotspot/login.html?${q}`}
-          style={{ width: 375, height: 772, border: 0, transform: 'scale(.7)', transformOrigin: '0 0' }}
-        />
-      </div>
-    );
-  }
-  const demo = plans.length
-    ? plans
-    : [
-        { id: 'a', title: '1 hour', price: 20, sub: 'unlimited' },
-        { id: 'b', title: '3 hours', price: 50, sub: 'unlimited' },
-        { id: 'c', title: '24 hours', price: 100, sub: '1 device' },
-      ];
-
-  const shown = demo.slice(0, t.isGrid ? 6 : 4);
-  const popular = t.isFeatured && shown.length >= 3 ? Math.floor((shown.length - 1) / 2) : -1;
-  const Bundle = ({ p, i }) => (
-    <div
-      style={{
-        background: t.tile,
-        border: `1px solid ${i === popular ? t.accent : t.line}`,
-        boxShadow: i === popular ? `inset 0 0 0 1px ${t.accent}` : undefined,
-        borderRadius: t.isPills ? 999 : 10,
-        padding: t.isPills ? '8px 14px' : '10px 12px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-      }}
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-        {i === popular && <span style={{ fontSize: 8.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', padding: '1px 6px', borderRadius: 999, background: t.accent, color: t.bg.startsWith('#') ? t.bg : '#fff', marginBottom: 2 }}>Popular</span>}
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: t.text }}>{p.title}</span>
-        <span style={{ fontSize: 10.5, color: t.muted }}>{p.sub ?? 'unlimited'}</span>
-      </div>
-      <span style={{ fontFamily: font.mono, fontSize: t.bigPrice ? 15 : 12.5, color: t.accent, fontWeight: t.bigPrice ? 800 : 600 }}>
-        {cur()} {kes(p.price)}
-      </span>
-    </div>
-  );
-
+  // Every template has a look of its own (backend/src/hotspot-skins.js), so each is previewed as the real page: this ISP's bundles
+  // (not buyable in the preview), the headline being typed, at phone size and scaled down to fit.
+  const q = new URLSearchParams({ design: t.id, ...(banner.headline ? { h: banner.headline } : {}), ...(banner.subtext ? { s: banner.subtext } : {}) });
   return (
-    <div
-      style={{
-        width: 260,
-        flex: '0 0 260px',
-        background: t.bg,
-        border: `1px solid ${t.line}`,
-        borderRadius: 18,
-        padding: 14,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        minHeight: 420,
-      }}
-    >
-      <div style={t.hasHero ? { margin: '-14px -14px 0', padding: '16px 14px 12px', background: t.accent, borderRadius: '17px 17px 0 0' }
-        : t.glass ? { background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.18)', borderRadius: 12, padding: 10 } : undefined}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: t.centered ? 'center' : undefined }}>
-          {!t.hasHero && <div style={{ width: 22, height: 22, borderRadius: 6, background: t.accent }} />}
-          <span style={{ fontSize: t.hasHero ? 15 : 13, fontWeight: 700, color: t.hasHero ? '#fff' : t.text }}>
-            {banner.headline || 'Your WiFi'}
-          </span>
-        </div>
-        <div style={{ fontSize: 11, color: t.hasHero ? 'rgba(255,255,255,.9)' : t.muted, textAlign: t.centered ? 'center' : undefined, marginTop: 4 }}>
-          {banner.subtext || 'Pick a bundle and pay with M-Pesa'}
-        </div>
-      </div>
-
-      {(t.hasBanner || banner.adText) && (
-        <div
-          style={{
-            minHeight: 56,
-            borderRadius: 8,
-            background: t.tile,
-            border: `1px dashed ${t.line}`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            textAlign: 'center',
-            padding: '6px 10px',
-            fontSize: 10.5,
-            color: t.muted,
-          }}
-        >
-          {banner.adText || 'Banner / advert slot'}
-        </div>
-      )}
-
-      {t.hasCodeBox && (
-        <div style={{ display: 'flex', gap: 6 }}>
-          <div
-            style={{
-              flex: 1,
-              border: `1px solid ${t.line}`,
-              borderRadius: 8,
-              padding: '7px 9px',
-              fontSize: 11,
-              color: t.muted,
-              background: t.tile,
-            }}
-          >
-            Enter voucher code
-          </div>
-          <div style={{ background: t.accent, borderRadius: 8, padding: '7px 11px', fontSize: 11, fontWeight: 600, color: t.bg }}>Go</div>
-        </div>
-      )}
-
-      <div
-        style={
-          t.isGrid
-            ? { display: 'grid', gridTemplateColumns: t.cols3 ? '1fr 1fr 1fr' : '1fr 1fr', gap: 7 }
-            : { display: 'flex', flexDirection: 'column', gap: 7 }
-        }
-      >
-        {shown.map((p, i) => (
-          <Bundle key={p.id} p={p} i={i} />
-        ))}
-      </div>
-
-      {t.hasBigCta && (
-        <div
-          style={{
-            marginTop: 'auto',
-            background: t.accent,
-            borderRadius: 10,
-            padding: '11px 12px',
-            textAlign: 'center',
-            fontSize: 13,
-            fontWeight: 700,
-            color: t.bg,
-          }}
-        >
-          Buy with M-Pesa
-        </div>
-      )}
+    <div style={{ width: 262, height: 540, flex: '0 0 262px', overflow: 'hidden', borderRadius: 22, border: `1px solid ${t.line}`, background: t.bg }}>
+      <iframe
+        title={`${t.name} preview`}
+        src={`/hotspot/login.html?${q}`}
+        style={{ width: 375, height: 772, border: 0, transform: 'scale(.7)', transformOrigin: '0 0' }}
+      />
     </div>
   );
 }

@@ -25,9 +25,10 @@
  * cannot tell those apart; a marker can.
  */
 import { createHash } from 'node:crypto';
+import { hasSkin, skinCss } from './hotspot-skins.js';
 export const MARKER = 'vibelink-hotspot-login';
 // Bump when the page changes in a way a guest would miss on an old copy: Routers → Login pages shows which routers are behind.
-export const PAGE_VERSION = 19;
+export const PAGE_VERSION = 20;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -366,7 +367,10 @@ function loginPageRaw({
   // vertical list of rows — soko and kijani's "6+ plans"/"brand-led" look.
   const plansClass = ['plans', t.grid && 'grid', t.cols3 && 'cols3', t.pills && 'pills'].filter(Boolean).join(' ');
   // Whole-page layout flags, as classes on <body>. The header band is left off on a TV, whose card is padded differently.
-  const bodyClass = [M && 't-modern', t.hero && !tvMode && 't-hero', t.glass && 't-glass', t.centered && 't-centered', t.bigPrice && 't-bigprice'].filter(Boolean).join(' ');
+  // Each template's own look (hotspot-skins.js): type, shapes and header on top of its colours. Not on a TV, which has its own sizing.
+  const skinned = !tvMode && hasSkin(template);
+  const bodyClass = [M && 't-modern', t.hero && !tvMode && 't-hero', t.glass && 't-glass', t.centered && 't-centered', t.bigPrice && 't-bigprice',
+    skinned && 'skin', skinned && `s-${template}`].filter(Boolean).join(' ');
 
   // codeBox: the voucher sign-in form gets a highlighted box instead of
   // sitting as a bare form — duka's "voucher-code box above the fold". The
@@ -777,6 +781,8 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
   .ads .ad-dots i { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.45); }
   .ads .ad-dots i.on { background:#fff; }
   .t-modern .ads { margin:0 0 16px; border-radius:18px; box-shadow:0 6px 20px rgba(0,0,0,.08); }
+  /* This template's own look. */
+  ${skinned ? skinCss(template) : ''}
 </style>
 </head>
 <body class="${bodyClass}">
