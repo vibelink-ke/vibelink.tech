@@ -647,7 +647,8 @@
     "title": "Outage time in hours",
     "items": [
       "Router and device back-online alerts now say how long they were down in hours and minutes, e.g. \"back online after 2 hours and 20 minutes\" (or days and hours for long outages).",
-      "The support chat on the customer portal now has its own assistant for signed-in customers: see your account and balance, pay, report a problem, follow your tickets and add messages to them, change your package, change your Wi-Fi name and password, change your portal password, and see recent payments. Passwords typed in the chat are hidden."
+      "The support chat on the customer portal now has its own assistant for signed-in customers: see your account and balance, pay, report a problem, follow your tickets and add messages to them, change your package, change your Wi-Fi name and password, change your portal password, and see recent payments. Passwords typed in the chat are hidden.",
+      "Hotspot settings has a new \"Block hotspot sharing\" switch. On (the default), a paid phone or laptop can't pass its connection on to others through a phone hotspot, Connectify or a second router. Turning it off removes the rule from every hotspot router at once."
     ]
   }
 ]

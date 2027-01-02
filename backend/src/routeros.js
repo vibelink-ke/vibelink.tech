@@ -1671,6 +1671,14 @@ export async function pushFailoverScript(conn, { staleAfter = '240s' } = {}) {
  * Note this is not absolute. A determined user can rewrite TTL on their own
  * router, so treat it as a deterrent rather than enforcement.
  */
+/** The tenant allows hotspot sharing (Hotspot settings): take our anti-sharing TTL rule off, wherever it sits. Leaves anyone else's rules alone. */
+export async function removeAntiSharing(conn) {
+  const rules = await conn.write('/ip/firewall/mangle/print', []);
+  const mine = rules.filter((r) => isManaged(r) && String(r.comment).includes('ispHotspot anti-sharing'));
+  for (const r of mine) await conn.write('/ip/firewall/mangle/remove', [`=.id=${idOf(r)}`]);
+  return { removed: mine.length };
+}
+
 export async function applyAntiSharing(conn, { bridge = 'bridge-lan' } = {}) {
   const rules = await conn.write('/ip/firewall/mangle/print', []);
   const mine = rules.filter((r) => isManaged(r)

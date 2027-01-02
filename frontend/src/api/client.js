@@ -253,6 +253,7 @@ export const api = {
   purgeExpiredVouchers: () => post('/api/vouchers/purge-expired', {}),
   setLoginPosition: (position) => patch('/api/hotspot/settings/login-position', { position }),
   setAutoPurgeVouchers: (enabled) => patch('/api/hotspot/settings/auto-purge', { enabled }),
+  setBlockSharing: (enabled) => patch('/api/hotspot/settings/block-sharing', { enabled }),
   setUnusedExpiry: (days, shortDays) => patch('/api/hotspot/settings/unused-expiry', { days, shortDays }),
 
   // ── permanent hotspot access codes ("Lounge WiFi" etc.) ──
