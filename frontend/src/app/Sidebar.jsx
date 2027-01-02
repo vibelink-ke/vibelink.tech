@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { color, font, radius, SIDEBAR_W } from '../theme/tokens';
 import { useStore } from '../state/store';
@@ -31,6 +31,9 @@ function Group({ item, store }) {
     .filter((c) => !c.feature || store.session?.features?.[c.feature] || (c.setupPerm && store.session?.perms?.[c.setupPerm]));
   const startsOpen = kids.some((c) => location.pathname === c.to || location.pathname.startsWith(`${c.to}/`));
   const [open, setOpen] = useState(startsOpen);
+  // Follows the page: open on one of its pages, closed again once you go to a page outside it. A click on the heading still opens or
+  // closes it by hand in between.
+  useEffect(() => { setOpen(startsOpen); }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!kids.length) return null;
   return (
     <div>
