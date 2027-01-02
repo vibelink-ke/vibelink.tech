@@ -115,6 +115,8 @@ export function startJobs() {
   cron.schedule('*/15 * * * *', safely('autoCloseShifts', () => import('./attendance.js').then((m) => m.autoCloseShifts())));
   cron.schedule('*/1 * * * *', safely('watchRadios', watchRadios));
   cron.schedule('*/10 * * * *', safely('countDeviceTraffic', countDeviceTraffic));
+  // Late payment fees, for ISPs that switched them on (billing-extras.js).
+  cron.schedule('30 7 * * *', safely('lateFees', () => import('./billing-extras.js').then((m) => m.chargeLateFees())));
   // CPU, memory and uptime of every online router, with alerts (router-health.js).
   cron.schedule('2-59/5 * * * *', safely('routerHealth', () => import('./router-health.js').then((m) => m.sampleRouterHealth())));
   // SmartOLT: who is online (light, every 5 minutes), the full ONU list (hourly — SmartOLT limits it), and

@@ -37,6 +37,8 @@ export const DEFAULT_PERMISSIONS = {
   'clients.reset_portal_password': { owner: true, cashier: false, technician: false, support: false, sales: false },
   // Financial documents — same trust level as applying a payment.
   'clients.invoices': { owner: true, cashier: true,  technician: false, support: false, sales: false },
+  // Credit an invoice down (a credit note with a reason). Owner only by default: it reduces revenue.
+  'invoices.credit_note': { owner: true, cashier: false, technician: false, support: false, sales: false },
 
   'routers.view':      { owner: true, cashier: false, technician: true,  support: false, sales: false },
   'routers.edit':      { owner: true, cashier: false, technician: true,  support: false, sales: false },
@@ -284,6 +286,7 @@ export const PERMISSION_META = [
   { key: 'clients.refresh_network', page: 'Clients', action: "Refresh a customer's network (reconnect their line)" },
   { key: 'clients.reset_portal_password', page: 'Clients', action: "Reset a customer's portal password" },
   { key: 'clients.invoices', page: 'Clients',         action: 'Create / edit / delete invoices' },
+  { key: 'invoices.credit_note', page: 'Clients',     action: 'Issue a credit note against an invoice' },
   { key: 'routers.view',      page: 'Routers',         action: 'View' },
   { key: 'routers.edit',      page: 'Routers',         action: 'Edit' },
   { key: 'routers.configure', page: 'Routers',         action: 'Push config to a router' },

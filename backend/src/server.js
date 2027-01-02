@@ -1420,7 +1420,8 @@ app.get('/api/public/staff-verify/:token', wrap(async (req, res) => {
  */
 app.get('/api/public/invoices/:id', wrap(async (req, res) => {
   const { rows: [inv] } = await pool.query(
-    `select i.number, i.amount, i.paid, i.due_date, i.status,
+    `select i.number, i.amount, i.paid, i.due_date, i.status, i.tax_rate, i.tax_amount, i.credited, i.reason,
+            (select a.prefs->>'kraPin' from app_settings a where a.tenant_id = i.tenant_id) as kra_pin,
             s.name as subscriber_name, s.account_code,
             p.title as plan_title,
             t.name as company, t.support_phone
@@ -1436,6 +1437,8 @@ app.get('/api/public/invoices/:id', wrap(async (req, res) => {
     planTitle: inv.plan_title, company: inv.company, supportPhone: inv.support_phone,
     subscriberName: (inv.subscriber_name ?? '').trim().split(/\s+/)[0] ?? '',
     accountCode: inv.account_code,
+    taxRate: Number(inv.tax_rate ?? 0), taxAmount: Number(inv.tax_amount ?? 0), credited: Number(inv.credited ?? 0),
+    kraPin: inv.kra_pin || null, reason: inv.reason ?? null,
   });
 }));
 
@@ -13794,6 +13797,12 @@ app.get('/api/payments/by-site', requirePermission('payments.view'), wrap(async 
   res.json(rows);
 }));
 
+/** VAT, KRA PIN and the late fee (billing-extras.js). */
+app.get('/api/billing-settings', requirePermission('settings.view'), wrap(async (req, res) => res.json(await (await import('./billing-extras.js')).settings(req.tenant.id))));
+app.put('/api/billing-settings', requirePermission('settings.edit'), wrap(async (req, res) => res.json(await (await import('./billing-extras.js')).saveSettings(req.tenant.id, req.body ?? {}))));
+app.post('/api/invoices/:id/credit-note', requirePermission('invoices.credit_note'), wrap(async (req, res) => res.status(201).json(await (await import('./billing-extras.js')).creditNote(req))));
+app.get('/api/credit-notes', requirePermission('clients.invoices'), wrap(async (req, res) => res.json(await (await import('./billing-extras.js')).listCreditNotes(req))));
+
 app.get('/api/invoices', wrap(async (req, res) => {
   const { rows } = await pool.query(
     'select * from invoices where tenant_id=$1 order by due_date desc limit 500', [req.tenant.id]);
@@ -18045,6 +18054,7 @@ const AUTOMATION_JOBS = [
   { job: 'expireUnusedVouchers', name: 'Expire unused codes', cron: '*/30 * * * *', detail: 'Stops a bought code that nobody has used after the number of days set on Hotspot → Vouchers (one figure for plans under a day, one for the rest)' },
   { job: 'dataRetention', name: 'Old data clean-up', cron: '45 3 * * *', detail: 'Clears login attempts older than 30 days and finished accounting/session records older than 180 days' },
   { job: 'routerHealth', name: 'Router CPU and memory', cron: '*/5 * * * *', detail: 'Reads CPU, memory and uptime from every online router, keeps 14 days of history and tells the owner when CPU or memory stays above the limit for 15 minutes, or a router restarts' },
+  { job: 'lateFees', name: 'Late payment fees', cron: '30 7 * * *', detail: 'Only if switched on under Settings → Billing: adds one late fee to each invoice still unpaid the set number of days after its due date' },
   { job: 'checkSlaBreaches', name: 'SLA breach alerts', cron: '*/5 * * * *', detail: 'Texts whoever an SLA policy names to escalate to (or the owner) the moment a ticket passes its resolve-by time' },
   { job: 'enforceHotspotDataCaps', name: 'Hotspot data caps', cron: '*/15 * * * *', detail: 'Tracks usage against a plan’s data cap and cuts a voucher off the moment it’s hit' },
   { job: 'expireStuckStkRequests', name: 'Time out stuck M-Pesa prompts', cron: '*/3 * * * *', detail: 'Marks an STK push as timed out if the gateway never calls back, so a guest is not left staring at "check your phone" forever' },

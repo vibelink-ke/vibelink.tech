@@ -22,7 +22,25 @@ export function useInvoiceActions() {
     }
   };
   const view = (inv) => window.open(`${window.location.origin}/invoice/${inv.id}`, '_blank', 'noopener');
-  return { remove, view };
+  // A credit note: reduces what the invoice is for, with a reason (backend billing-extras.js).
+  const credit = async (inv) => {
+    const owing = Number(inv.amount) - Number(inv.paid ?? 0);
+    const raw = window.prompt(`Credit how much off ${inv.number}? (up to ${owing})`, String(owing));
+    if (raw == null) return;
+    const amount = Number(raw);
+    if (!(amount > 0)) return store.toast('Enter an amount');
+    const reason = window.prompt('Why? (shown on the credit note)', '');
+    if (!reason || !reason.trim()) return store.toast('A reason is needed');
+    try {
+      const { creditNote, invoice } = await api.creditNote(inv.id, amount, reason.trim());
+      store.setCollection('invoices', (xs) => xs.map((x) => (x.id === invoice.id ? invoice : x)));
+      store.reload?.({ quiet: true });
+      store.toast(`${creditNote.number}: ${amount} credited on ${inv.number}`);
+    } catch (e) {
+      store.toast(`Could not credit: ${e.message}`);
+    }
+  };
+  return { remove, view, credit };
 }
 
 /**
@@ -34,7 +52,8 @@ export default function ClientInvoices({ open, name, lines, onClose }) {
   const store = useStore();
   const canEdit = !!store.session?.perms?.['clients.invoices'];
   const [openEditor, editor] = useInvoiceEditor();
-  const { remove, view } = useInvoiceActions();
+  const { remove, view, credit } = useInvoiceActions();
+  const canCredit = !!store.session?.perms?.['invoices.credit_note'];
 
   const lineIds = useMemo(() => new Set(lines.map((l) => l.id)), [lines]);
   const unpaid = useMemo(
@@ -82,6 +101,7 @@ export default function ClientInvoices({ open, name, lines, onClose }) {
                   <div style={{ display: 'flex', gap: 12 }}>
                     <span style={{ ...link, color: color.green }} onClick={() => view(i)}>View</span>
                     {canEdit && <span style={{ ...link, color: color.green }} onClick={() => openEditor(lines, i)}>Edit</span>}
+                    {canCredit && <span style={{ ...link, color: color.amberInk }} onClick={() => credit(i)}>Credit</span>}
                     {canEdit && <span style={{ ...link, color: color.rust }} onClick={() => remove(i)}>Delete</span>}
                   </div>
                 </div>

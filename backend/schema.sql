@@ -4309,5 +4309,37 @@ create table if not exists router_health_samples (
   uptime_sec   bigint
 );
 create index if not exists router_health_samples_router_at on router_health_samples (router_id, at desc);
+
+-- VAT, late fees and credit notes (billing-extras.js). Prices are VAT-inclusive: tax_amount is the VAT inside amount.
+alter table invoices add column if not exists tax_rate numeric(5,2);
+alter table invoices add column if not exists tax_amount numeric(12,2);
+alter table invoices add column if not exists credited numeric(12,2) not null default 0;
+alter table invoices add column if not exists late_fee_for uuid references invoices on delete set null;
+create unique index if not exists invoices_late_fee_for_uniq on invoices (late_fee_for) where late_fee_for is not null;
+create or replace function invoices_tax() returns trigger language plpgsql as $tax$
+begin
+  if tg_op = 'INSERT' and new.tax_rate is null then
+    select case when (a.prefs->>'vatPct') ~ '^[0-9]+(\.[0-9]+)?$' then (a.prefs->>'vatPct')::numeric else 0 end
+      into new.tax_rate from app_settings a where a.tenant_id = new.tenant_id;
+    new.tax_rate := coalesce(new.tax_rate, 0);
+  end if;
+  new.tax_amount := case when coalesce(new.tax_rate, 0) > 0 then round(new.amount * new.tax_rate / (100 + new.tax_rate), 2) else 0 end;
+  return new;
+end $tax$;
+drop trigger if exists invoices_tax on invoices;
+create trigger invoices_tax before insert or update of amount, tax_rate on invoices for each row execute function invoices_tax();
+create table if not exists credit_notes (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants on delete cascade,
+  invoice_id    uuid references invoices on delete set null,
+  subscriber_id uuid references subscribers on delete set null,
+  number        text not null,
+  amount        numeric(12,2) not null check (amount > 0),
+  reason        text not null,
+  created_by    uuid references staff on delete set null,
+  created_at    timestamptz not null default now(),
+  unique (tenant_id, number)
+);
+create index if not exists credit_notes_tenant_created on credit_notes (tenant_id, created_at desc);
 create index if not exists vouchers_tenant_created on vouchers (tenant_id, created_at desc);
 create index if not exists payments_voucher_id_idx on payments (voucher_id);

@@ -105,6 +105,7 @@ export default function InvoiceView() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5, color: '#3a423a', marginBottom: 18 }}>
               {data.subscriberName && <span>Billed to {data.subscriberName} · Account {data.accountCode}</span>}
               {data.planTitle && <span>{data.planTitle}</span>}
+              {data.kraPin && <span>KRA PIN {data.kraPin}</span>}
               <span>Due {data.dueDate ? new Date(data.dueDate).toLocaleDateString('en-KE') : '—'}</span>
             </div>
 
@@ -112,6 +113,16 @@ export default function InvoiceView() {
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
                 <span>Amount</span><span>{cur()} {kes(data.amount)}</span>
               </div>
+              {data.taxAmount > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: '#6b756a' }}>
+                  <span>Includes VAT {data.taxRate}%</span><span>{cur()} {kes(data.taxAmount)}</span>
+                </div>
+              )}
+              {data.credited > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: '#6b756a' }}>
+                  <span>Credited</span><span>{cur()} {kes(data.credited)}</span>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
                 <span>Paid</span><span>{cur()} {kes(data.paid)}</span>
               </div>
@@ -126,6 +137,7 @@ export default function InvoiceView() {
                 company: data.company, number: data.number, subscriberName: data.subscriberName,
                 accountCode: data.accountCode, planTitle: data.planTitle, amount: data.amount,
                 paid: data.paid, dueDate: data.dueDate ? new Date(data.dueDate).toLocaleDateString('en-KE') : '—',
+                taxRate: data.taxRate, taxAmount: data.taxAmount, credited: data.credited, kraPin: data.kraPin, reason: data.reason,
                 status: data.status, link: window.location.href,
               })}
               style={{ width: '100%', height: 40, borderRadius: 8, border: '1px solid #d8ddd7', background: '#fff', fontSize: 13.5, fontWeight: 600, cursor: 'pointer', marginBottom: payable ? 18 : 0 }}

@@ -17,6 +17,7 @@ import WhatsAppCloud from './settings/WhatsAppCloud';
 import { Badge, Button, Card, Field, Input, Modal, Screen, Select, Tabs } from '../ui/primitives';
 import ApiKeys from './settings/ApiKeys';
 import Security from './settings/Security';
+import BillingRules from './settings/BillingRules';
 
 const CURRENCIES = [
   'KES — Kenyan shilling', 'UGX — Ugandan shilling', 'TZS — Tanzanian shilling', 'RWF — Rwandan franc', 'GHS — Ghanaian cedi',
@@ -680,6 +681,7 @@ export default function Settings() {
           { id: 'smtp', label: 'Email' },
           { id: 'templates', label: 'Message templates' },
           { id: 'prefs', label: 'Preferences' },
+          { id: 'billing', label: 'Billing' },
           ...(store.session?.perms?.['apikeys.manage'] ? [{ id: 'apikeys', label: 'API keys' }] : []),
           ...(store.session?.perms?.['security.manage'] ? [{ id: 'security', label: 'Security' }] : []),
           { id: 'account', label: 'My account' },
@@ -687,6 +689,7 @@ export default function Settings() {
       />
 
       {tab === 'gateways' && <Gateways />}
+      {tab === 'billing' && <BillingRules />}
       {tab === 'validation' && <MpesaValidation />}
       {tab === 'templates' && <Templates />}
       {tab === 'apikeys' && store.session?.perms?.['apikeys.manage'] && <ApiKeys />}
