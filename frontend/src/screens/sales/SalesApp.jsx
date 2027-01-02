@@ -457,7 +457,7 @@ function LeadDetail({ leads, plans, reload, link, currency }) {
 }
 
 // ── New lead ────────────────────────────────────────────────────────────────
-function NewLead({ reload }) {
+function NewLead({ reload, plans = [] }) {
   const store = useStore();
   const navigate = useNavigate();
   const [f, setF] = useState({ name: '', phone: '', address: '', note: '', planId: '', follow: '' });
@@ -511,16 +511,22 @@ function NewLead({ reload }) {
                 : 'No sites are on the map yet, so coverage cannot be checked.'}
           </div>
         )}
-        {cov?.plans?.length > 0 && (
+      </div>
+
+      {/* The package, whether or not coverage was checked: the ones sold where they stand once it has been, every home and
+          business package before that. */}
+      {(cov?.plans?.length > 0 || plans.some(isLine)) && (
+        <div style={panel}>
           <label style={label}>
             Package they want
             <select value={f.planId} onChange={set('planId')} style={inputStyle}>
-              <option value="">Not decided</option>
-              {cov.plans.map((p) => <option key={p.id} value={p.id}>{planOption(p)}</option>)}
+              <option value="">Not decided yet</option>
+              {(cov?.plans?.length ? cov.plans : plans.filter(isLine)).map((p) => <option key={p.id} value={p.id}>{planOption(p)}</option>)}
             </select>
           </label>
-        )}
-      </div>
+          {cov?.plans?.length > 0 && <div style={{ fontSize: 12.5, color: color.muted }}>Only the packages sold where you are standing.</div>}
+        </div>
+      )}
 
       <div style={panel}>
         <label style={label}>Follow up on<input type="datetime-local" value={f.follow} onChange={set('follow')} style={inputStyle} /></label>
@@ -778,7 +784,7 @@ export default function SalesApp() {
         <Route path="/sales/commission" element={<Commission />} />
         <Route path="/sales/leads" element={<Leads leads={leads} here={here} />} />
         <Route path="/sales/leads/:id" element={<LeadDetail leads={leads} plans={plans} reload={reload} link={link} currency={me?.currency} />} />
-        <Route path="/sales/new" element={<NewLead reload={reload} />} />
+        <Route path="/sales/new" element={<NewLead reload={reload} plans={plans} />} />
         <Route path="/sales/doors" element={<Doors reloadMe={loadMe} />} />
         <Route path="/sales/installs" element={<Installs />} />
         <Route path="/sales/team" element={<Team me={me} />} />

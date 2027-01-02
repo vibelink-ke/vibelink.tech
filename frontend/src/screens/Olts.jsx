@@ -1,0 +1,163 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { color, font } from '../theme/tokens';
+import { useStore } from '../state/store';
+import { api } from '../api/client';
+import { Badge, Button, Card, Drawer, Field, Grid, Input, Modal, RowAction, RowActions, Screen, Select, Stat, Table, Textarea } from '../ui/primitives';
+
+/**
+ * OLTs of any make (backend/src/olts.js), beside SmartOLT: V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM and others. Each is watched
+ * by a ping from the MikroTik it sits behind, every 5 minutes, and the clients it feeds are listed with their PON port.
+ */
+const BLANK = { name: '', brand: 'vsol', model: '', ip: '', webPort: '', ponType: 'gpon', ponPorts: '', routerId: '', location: '', notes: '' };
+const PON = [{ value: 'gpon', label: 'GPON' }, { value: 'epon', label: 'EPON' }, { value: 'xgspon', label: 'XGS-PON' }, { value: 'xpon', label: 'XPON (GPON + EPON)' }];
+
+const ago = (iso) => {
+  if (!iso) return 'never';
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
+};
+
+export default function Olts() {
+  const store = useStore();
+  const navigate = useNavigate();
+  const canManage = !!store.session?.perms?.['olts.manage'];
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState(null);   // { ...BLANK, id? } while adding or editing
+  const [busy, setBusy] = useState('');
+  const [viewing, setViewing] = useState(null);
+
+  const load = () => api.olts().then(setData).catch((e) => { setData({ olts: [], brands: {} }); store.toast(e.message); });
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const olts = data?.olts ?? [];
+  const brands = Object.entries(data?.brands ?? {}).map(([value, label]) => ({ value, label }));
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const save = async () => {
+    setBusy('save');
+    try {
+      if (form.id) await api.updateOlt(form.id, form); else await api.createOlt(form);
+      store.toast(form.id ? 'OLT saved' : 'OLT added. It is checked every 5 minutes.');
+      setForm(null); load();
+    } catch (e) { store.toast(e.message); } finally { setBusy(''); }
+  };
+  const check = async (o) => {
+    setBusy(o.id);
+    try {
+      const r = await api.checkOlt(o.id);
+      store.toast(r.status === 'up' ? `${o.name} answered` : r.error ?? `${o.name} did not answer`);
+      load();
+    } catch (e) { store.toast(e.message); } finally { setBusy(''); }
+  };
+  const remove = async (o) => {
+    if (!window.confirm(`Delete ${o.name}?${o.clients ? ` Its ${o.clients} client(s) stay, but are no longer marked as on it.` : ''}`)) return;
+    try { await api.deleteOlt(o.id); store.toast('OLT deleted'); load(); } catch (e) { store.toast(e.message); }
+  };
+  const view = async (o) => {
+    setViewing({ olt: o, clients: null });
+    try { setViewing({ olt: o, clients: await api.oltClients(o.id) }); } catch (e) { store.toast(e.message); setViewing(null); }
+  };
+  const edit = (o) => setForm({
+    id: o.id, name: o.name, brand: o.brand, model: o.model ?? '', ip: o.ip ?? '', webPort: o.web_port ?? '', ponType: o.pon_type ?? '',
+    ponPorts: o.pon_ports ?? '', routerId: o.router_id ?? '', location: o.location ?? '', notes: o.notes ?? '',
+  });
+
+  const up = olts.filter((o) => o.status === 'up').length;
+  const down = olts.filter((o) => o.status === 'down').length;
+
+  return (
+    <Screen
+      title="OLTs"
+      subtitle="Your OLTs, whatever the make: V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM and more. Watched every 5 minutes from the router in front of each."
+      actions={canManage ? <Button variant="primary" onClick={() => setForm({ ...BLANK })}>+ Add OLT</Button> : null}
+    >
+      <Grid min={180} gap={12}>
+        <Stat label="OLTs" value={olts.length} hint="of any make" />
+        <Stat label="Answering" value={up} hint="at the last check" />
+        <Stat label="Not answering" value={down} tone={down ? color.rust : undefined} hint={down ? 'the owner has been told' : 'all well'} />
+        <Stat label="Clients on them" value={olts.reduce((n, o) => n + Number(o.clients ?? 0), 0)} hint="set on each client's page" />
+      </Grid>
+
+      <Card title="OLTs">
+        <Table
+          rowKey={(o) => o.id}
+          empty={data === null ? 'Loading…' : 'No OLTs yet. Add one to watch it and put clients on it.'}
+          rows={olts}
+          columns={[
+            { key: 'name', label: 'OLT', render: (o) => <><b>{o.name}</b>{o.location && <div style={{ fontSize: 11.5, color: color.muted }}>{o.location}</div>}</> },
+            { key: 'brand', label: 'Make', render: (o) => `${o.brand_name}${o.model ? ` ${o.model}` : ''}` },
+            { key: 'ip', label: 'Address', render: (o) => (o.ip ? <span style={{ fontFamily: font.mono, fontSize: 12.5 }}>{o.ip}</span> : <span style={{ color: color.muted }}>not set</span>) },
+            { key: 'router', label: 'Behind', render: (o) => o.router_name ?? <span style={{ color: color.muted }}>this server</span> },
+            { key: 'pon', label: 'PON', render: (o) => [o.pon_type?.toUpperCase().replace('XGSPON', 'XGS-PON'), o.pon_ports ? `${o.pon_ports} ports` : null].filter(Boolean).join(' · ') || '—' },
+            { key: 'clients', label: 'Clients', align: 'right', render: (o) => o.clients },
+            { key: 'status', label: 'Status', render: (o) => (
+              <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                <Badge tone={o.status === 'up' ? 'active' : o.status === 'down' ? 'down' : 'default'}>{o.status === 'up' ? 'Up' : o.status === 'down' ? 'Down' : 'Not checked'}</Badge>
+                <span style={{ fontSize: 11.5, color: color.muted }}>
+                  {o.status === 'up' && o.latency_ms != null ? `${Math.round(o.latency_ms)} ms · ` : ''}
+                  {o.status === 'down' && o.down_since ? `since ${ago(o.down_since).replace(' ago', '')} · ` : ''}
+                  {o.checked_at ? ago(o.checked_at) : ''}
+                </span>
+              </span>
+            ) },
+            { key: 'a', label: '', align: 'right', render: (o) => (
+              <RowActions>
+                <RowAction onClick={() => view(o)}>Clients</RowAction>
+                {o.ip && <RowAction onClick={() => check(o)}>{busy === o.id ? 'Checking…' : 'Check now'}</RowAction>}
+                {o.ip && <RowAction onClick={() => window.open(`http://${o.ip}${o.web_port && o.web_port !== 80 ? `:${o.web_port}` : ''}`, '_blank', 'noopener')}>Open</RowAction>}
+                {canManage && <RowAction tone={color.green} onClick={() => edit(o)}>Edit</RowAction>}
+                {canManage && <RowAction tone={color.rust} onClick={() => remove(o)}>Delete</RowAction>}
+              </RowActions>
+            ) },
+          ]}
+        />
+      </Card>
+      <p style={{ fontSize: 12.5, color: color.muted, margin: 0 }}>
+        Put a client on an OLT from their own page (Services → OLT). "Open" works from a computer on the same network as the OLT.
+        Light levels per ONU come from SmartOLT or TR-069; reading them straight from each make of OLT is not built yet.
+      </p>
+
+      <Drawer open={!!viewing} title={viewing?.olt?.name ?? ''} subtitle="Clients on this OLT" onClose={() => setViewing(null)}>
+        {viewing && (viewing.clients === null ? <span style={{ fontSize: 13 }}>Loading…</span> : !viewing.clients.length
+          ? <p style={{ fontSize: 13, color: color.muted }}>No clients are on this OLT yet. Set it on a client's page.</p>
+          : (
+            <div style={{ display: 'flex', flexDirection: 'column', border: `1px solid ${color.line}`, borderRadius: 8 }}>
+              {viewing.clients.map((c) => (
+                <div key={c.id} onClick={() => navigate(`/clients/${c.id}`)} style={{ display: 'flex', gap: 10, padding: '8px 10px', borderTop: `1px solid ${color.line}`, fontSize: 13, cursor: 'pointer' }}>
+                  <span style={{ flex: 1 }}><b>{c.name}</b> <span style={{ color: color.muted }}>· {c.account_code}</span></span>
+                  <span style={{ fontFamily: font.mono, color: color.muted }}>{c.olt_port ? `PON ${c.olt_port}` : ''}</span>
+                  <span style={{ color: color.muted }}>{c.status}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+      </Drawer>
+
+      <Modal
+        open={!!form}
+        title={form?.id ? `Edit ${form.name}` : 'Add an OLT'}
+        onClose={() => !busy && setForm(null)}
+        width={620}
+        footer={<><Button onClick={() => setForm(null)}>Cancel</Button><Button variant="primary" onClick={save} disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : 'Save'}</Button></>}
+      >
+        {form && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Field label="Name" span={2}><Input value={form.name} onChange={set('name')} placeholder="Kimumu OLT" autoFocus /></Field>
+            <Field label="Make"><Select value={form.brand} onChange={set('brand')} options={brands} /></Field>
+            <Field label="Model" hint="Optional"><Input value={form.model} onChange={set('model')} placeholder="V1600G1" /></Field>
+            <Field label="Management address" hint="The OLT's own IP, as the router sees it"><Input value={form.ip} onChange={set('ip')} placeholder="192.168.100.1" /></Field>
+            <Field label="Web port" hint="Optional: 80 if blank"><Input value={form.webPort} onChange={set('webPort')} inputMode="numeric" placeholder="80" /></Field>
+            <Field label="Router in front of it" span={2} hint="This router pings the OLT. Leave as 'none' only if this server can reach the OLT directly.">
+              <Select value={form.routerId} onChange={set('routerId')} options={[{ value: '', label: 'None' }, ...(store.routers ?? []).map((r) => ({ value: r.id, label: r.name }))]} />
+            </Field>
+            <Field label="PON type"><Select value={form.ponType} onChange={set('ponType')} options={[{ value: '', label: 'Not set' }, ...PON]} /></Field>
+            <Field label="PON ports" hint="Optional"><Input value={form.ponPorts} onChange={set('ponPorts')} inputMode="numeric" placeholder="8" /></Field>
+            <Field label="Where it is" span={2} hint="Optional"><Input value={form.location} onChange={set('location')} placeholder="Main POP, Kimumu" /></Field>
+            <Field label="Notes" span={2} hint="Optional: uplink, VLANs, anything the next technician needs"><Textarea rows={3} value={form.notes} onChange={set('notes')} /></Field>
+          </div>
+        )}
+      </Modal>
+    </Screen>
+  );
+}

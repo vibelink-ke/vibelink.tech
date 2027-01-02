@@ -6,6 +6,7 @@ import 'leaflet/dist/leaflet.css';
 import { color, font, radius, kes, cur } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
+import LineEquipment from './clients/LineEquipment';
 import ExtendClient from './clients/ExtendClient';
 import { Badge, Button, Empty, Field, Input, KV, Modal, RowAction, RowActions, Screen, Select, Tabs } from '../ui/primitives';
 import ClientOnu from './clients/ClientOnu';
@@ -898,6 +899,7 @@ export default function ClientDetail() {
                           }
                         />
                       )}
+                      <LineEquipment line={line} />
                       {connectionStatus(line) && (
                         <KV k="Connection" v={<span style={{ color: connectionStatus(line).dot }}>{connectionStatus(line).text}</span>} />
                       )}

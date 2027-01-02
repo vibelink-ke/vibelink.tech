@@ -143,6 +143,13 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
     res.json({ ...cov, plans: plans.map(planOut) });
   }));
 
+  /** A package id only if it is one of this ISP's own packages. */
+  const ownPlan = async (tenantId, id) => {
+    if (!id || !/^[0-9a-f-]{36}$/i.test(String(id))) return null;
+    const { rows: [p] } = await pool.query('select id from plans where id=$1 and tenant_id=$2', [id, tenantId]);
+    return p?.id ?? null;
+  };
+
   app.post('/api/sales/leads', use, requirePermission('leads.create'), wrap(async (req, res) => {
     const b = req.body ?? {};
     const name = String(b.name ?? '').trim().slice(0, 120);
@@ -161,13 +168,14 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
     if (placed) cov = await coverageAt(pool, req.tenant.id, { lat, lng }, await signupSettings(pool, req.tenant.id)).catch(() => null);
     const referrerId = await ensureStaffReferrer(req.tenant.id, me(req), req.session.name, null);
     const next = b.nextFollowUp ? new Date(b.nextFollowUp) : null;
+    const planId = await ownPlan(req.tenant.id, b.planId);
     const { rows: [l] } = await pool.query(
       `insert into leads (tenant_id, name, phone, source, referrer_id, created_by, last_activity_at, lat, lng, address, interested_plan_id,
                           coverage, coverage_detail, coverage_at, next_follow_up)
        values ($1,$2,$3,'sales app',$4,$5, now(),$6,$7,$8,$9,$10,$11, case when $10::text is null then null else now() end, $12)
        returning id, name, phone, status`,
       [req.tenant.id, name, phone, referrerId, me(req), placed ? lat : null, placed ? lng : null, String(b.address ?? '').trim().slice(0, 200) || null,
-       b.planId || null, cov ? (cov.covered ? 'serviceable' : 'none') : null,
+       planId, cov ? (cov.covered ? 'serviceable' : 'none') : null,
        cov ? { kind: cov.kind, distance_m: cov.distance, nearest_m: cov.nearest, from: 'sales app' } : null,
        next && !Number.isNaN(next.getTime()) ? next : null]);
     const note = String(b.note ?? '').trim();
@@ -197,7 +205,7 @@ export function registerSales(app, { pool, requirePermission, hasPermission, wra
       const d = b.nextFollowUp ? new Date(b.nextFollowUp) : null;
       add('next_follow_up = ?', d && !Number.isNaN(d.getTime()) ? d : null);
     }
-    if (b.planId !== undefined) add('interested_plan_id = ?', b.planId || null);
+    if (b.planId !== undefined) add('interested_plan_id = ?', await ownPlan(req.tenant.id, b.planId));
     await pool.query(`update leads set ${sets.join(', ')} where tenant_id=$1 and id=$2`, vals);
     const note = String(b.note ?? '').trim();
     if (note) await pool.query('insert into lead_notes (tenant_id, lead_id, author, body) values ($1,$2,$3,$4)', [req.tenant.id, l.id, req.session.name, note.slice(0, 2000)]);

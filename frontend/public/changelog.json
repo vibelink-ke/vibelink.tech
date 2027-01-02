@@ -651,7 +651,13 @@
       "Tickets now have a category (sorted automatically from what the customer wrote), a Waiting for customer status, and an Escalate button; a ticket past its SLA is escalated by itself. Customers can rate a resolved ticket 1 to 5 stars in the portal, and the Tickets screen shows the average rating and time to resolve.",
       "Routers now report CPU, memory and uptime every five minutes: the Routers list shows CPU / memory, each router's page has a 24-hour to 14-day chart, and you get an alert when CPU or memory stays above your limit for 15 minutes, or when a router restarts.",
       "New Settings → Billing tab: set VAT (invoices show the VAT inside the price, which does not change what anyone pays) and your KRA PIN, and switch on an optional late payment fee. Invoices can now be credited down with a credit note and a reason.",
-      "A new look for the hotspot login page: three new designs (Wimbi, Nyota and Jua) in Hotspot → Portal design, with a gradient header, bundles as cards, M-Pesa payment in a panel that slides up, and the voucher code in its own card. The preview shows your real page."
+      "A new look for the hotspot login page: three new designs (Wimbi, Nyota and Jua) in Hotspot → Portal design, with a gradient header, bundles as cards, M-Pesa payment in a panel that slides up, and the voucher code in its own card. The preview shows your real page.",
+      "Hotspot → Adverts: put photos and short videos on the hotspot login page, above the bundles. Guests see them before they pay; each shows how many times it was seen and tapped.",
+      "OLTs of any make (V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM and more) under OLTs in the menu: watched every 5 minutes from the router in front of each, with an alert when one stops answering. Put clients on an OLT and PON port from their page.",
+      "Each PPPoE client's own router make and model, on their page and as a column in Clients. Filled in from TR-069 or the MAC address it connects from, or typed in by hand.",
+      "TR-069: light level on ONUs, online status, uptime and firmware, a search, a one-tap 'use the client's own login', and setup steps with the ACS address.",
+      "Networks: 'In use' and utilisation now count the addresses actually taken in each pool (static IPs plus people connected now), warn when a pool is nearly full, and show addresses given to two clients. Editing a pool's range now checks it does not overlap another.",
+      "Sales app: the package a lead wants can be picked when adding them, before checking coverage."
     ]
   }
 ]

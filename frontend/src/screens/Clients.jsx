@@ -706,6 +706,7 @@ export default function Clients() {
                 <th style={th}>EMAIL</th>
                 <th style={th}>SERVICE</th>
                 {soOn && <th style={th}>SIGNAL</th>}
+                <th style={th} title="The make of the client's own router">ROUTER</th>
                 <th style={th}>PHONE</th>
                 <th style={th}>REGISTERED</th>
                 <th style={th}>STATUS</th>
@@ -824,6 +825,10 @@ export default function Clients() {
                         </td>
                       );
                     })()}
+                    <td style={{ ...td, fontSize: 12.5 }} title={lines.map((l) => [l.cpe_brand, l.cpe_model].filter(Boolean).join(' ')).filter(Boolean).join('\n') || undefined}>
+                      {/* The make of each line's own router (cpe-brand.js): typed in, or worked out from TR-069 or the MAC it dials from. */}
+                      {[...new Set(lines.map((l) => l.cpe_brand).filter(Boolean))].join(', ') || <span style={{ color: color.muted }}>—</span>}
+                    </td>
                     <td style={{ ...td, fontFamily: font.mono, fontSize: 12.5, color: '#4a524c' }}>
                       {c.phone}
                     </td>

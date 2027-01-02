@@ -132,6 +132,8 @@ app.use('/api/expenses/:id/receipt', express.json({ limit: '8mb' }));
 app.use('/api/field/jobs/:id/photos', express.json({ limit: '8mb' }));
 // The company logo is a picture too (up to 500KB, base64'd in JSON).
 app.use('/api/settings/logo', express.json({ limit: '1mb' }));
+// A hotspot advert's photo or video, as base64 (12 MB of video is about 16 MB of text).
+app.use('/api/hotspot/ads', express.json({ limit: '18mb' }));
 // A whole network design saved from SkyPlan.
 app.use('/api/open', express.json({ limit: '25mb' }));
 app.use('/api/skyplan/items', express.json({ limit: '8mb' }));
@@ -1106,6 +1108,23 @@ app.get('/internal/tls-check', wrap(async (req, res) => {
  * Both /hotspot/login and /hotspot/login.html work. RouterOS fetches the second;
  * people type the first.
  */
+/**
+ * A hotspot advert's photo or video (hotspot-ads.js), and a tap on one. Public: an unpaid guest on the login page fetches these.
+ * The ISP is the one whose address was asked for, so one ISP's advert cannot be read through another's.
+ */
+app.get('/hotspot/ad/:id', wrap(async (req, res) => {
+  const tenant = await tenantByHost(req.hostname)
+    ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  if (!tenant) return res.status(404).end();
+  return (await import('./hotspot-ads.js')).serve(tenant.id, req.params.id, req, res);
+}));
+app.get('/hotspot/ad/:id/go', wrap(async (req, res) => {
+  const tenant = await tenantByHost(req.hostname)
+    ?? (process.env.DEV_TENANT ? await tenantByHost(process.env.DEV_TENANT) : null);
+  if (!tenant) return res.status(404).end();
+  return (await import('./hotspot-ads.js')).click(tenant.id, req.params.id, res);
+}));
+
 app.get(['/hotspot/login', '/hotspot/login.html'], wrap(async (req, res) => {
   const { loginPage, stampPage } = await import('./hotspot-portal.js');
   const root = (process.env.ROOT_DOMAIN ?? 'vibelink.tech').toLowerCase();
@@ -1224,6 +1243,8 @@ app.get(['/hotspot/login', '/hotspot/login.html'], wrap(async (req, res) => {
     hotspotGateway,
     adText: hs?.ad_text ?? null,
     adUrl: hs?.banner_url ?? null,
+    // Photo and video adverts (Hotspot → Adverts). A database without the table yet still serves the page.
+    ads: await (await import('./hotspot-ads.js')).forPage(tenant.id).catch(() => []),
   });
   // On a holiday in the ISP's country: a garland and greeting across the top. Part of the page, so the router's own
   // copy picks it up (and drops it the day after) through the 10-minute login page sync.
@@ -10926,6 +10947,68 @@ app.post('/api/tr069/devices/:id/refresh', requirePermission('tr069.manage'), wr
   try { await m.refresh(req.tenant.id, req.params.id); res.json({ ok: true }); } catch (e) { tr069Fail(res, e, 400); }
 }));
 
+
+// ── Hotspot adverts (hotspot-ads.js): photos and videos on the login page ──
+app.get('/api/hotspot/ads', requirePermission('hotspot.view'), wrap(async (req, res) => {
+  res.json(await (await import('./hotspot-ads.js')).list(req.tenant.id));
+}));
+app.post('/api/hotspot/ads', requirePermission('hotspot.ads'), wrap(async (req, res) => {
+  res.json(await (await import('./hotspot-ads.js')).create(req.tenant.id, req.body));
+}));
+app.patch('/api/hotspot/ads/:id', requirePermission('hotspot.ads'), wrap(async (req, res) => {
+  res.json(await (await import('./hotspot-ads.js')).update(req.tenant.id, req.params.id, req.body));
+}));
+app.delete('/api/hotspot/ads/:id', requirePermission('hotspot.ads'), wrap(async (req, res) => {
+  await (await import('./hotspot-ads.js')).remove(req.tenant.id, req.params.id);
+  res.json({ ok: true });
+}));
+
+// ── OLTs of any make (olts.js) ──
+app.get('/api/olts', requirePermission('olts.view'), wrap(async (req, res) => {
+  const m = await import('./olts.js');
+  res.json({ olts: await m.list(req.tenant.id), brands: m.BRANDS });
+}));
+app.post('/api/olts', requirePermission('olts.manage'), wrap(async (req, res) => {
+  res.json(await (await import('./olts.js')).create(req.tenant.id, req.body));
+}));
+app.put('/api/olts/:id', requirePermission('olts.manage'), wrap(async (req, res) => {
+  res.json(await (await import('./olts.js')).update(req.tenant.id, req.params.id, req.body));
+}));
+app.delete('/api/olts/:id', requirePermission('olts.manage'), wrap(async (req, res) => {
+  await (await import('./olts.js')).remove(req.tenant.id, req.params.id);
+  res.json({ ok: true });
+}));
+app.post('/api/olts/:id/check', requirePermission('olts.view'), wrap(async (req, res) => {
+  res.json(await (await import('./olts.js')).checkOne(req.tenant.id, req.params.id));
+}));
+app.get('/api/olts/:id/clients', requirePermission('olts.view'), wrap(async (req, res) => {
+  res.json(await (await import('./olts.js')).clients(req.tenant.id, req.params.id));
+}));
+app.put('/api/subscribers/:id/olt', requirePermission('clients.edit'), wrap(async (req, res) => {
+  await (await import('./olts.js')).setClientOlt(req.tenant.id, req.params.id, req.body ?? {});
+  res.json({ ok: true });
+}));
+
+// ── The client's own router: make and model (cpe-brand.js) ──
+app.put('/api/subscribers/:id/cpe', requirePermission('clients.edit'), wrap(async (req, res) => {
+  res.json(await (await import('./cpe-brand.js')).setManual(req.tenant.id, req.params.id, req.body ?? {}));
+}));
+app.get('/api/cpe-brands', requirePermission('clients.view'), wrap(async (req, res) => {
+  res.json(await (await import('./cpe-brand.js')).summary(req.tenant.id));
+}));
+app.post('/api/cpe-brands/detect', requirePermission('clients.edit'), wrap(async (req, res) => {
+  res.json(await (await import('./cpe-brand.js')).detectAll());
+}));
+
+// ── TR-069 extras ──
+app.get('/api/tr069/acs', requirePermission('tr069.view'), wrap(async (req, res) => {
+  res.json({ url: (await tr069()).acsUrl() });
+}));
+app.post('/api/tr069/devices/:id/push-login', requirePermission('tr069.manage'), wrap(async (req, res) => {
+  const m = await tr069();
+  try { res.json(await m.pushClientLogin(req.tenant.id, req.params.id)); } catch (e) { tr069Fail(res, e, 400); }
+}));
+
 /** The serial a client's TR-069 device will match on, the next time the ACS's device list is synced. */
 app.put('/api/subscribers/:id/tr069-serial', requirePermission('clients.edit'), wrap(async (req, res) => {
   const serial = String(req.body?.serial ?? '').trim() || null;
@@ -11146,15 +11229,36 @@ app.post('/api/routers/:id/test-coa', requirePermission('routers.configure'), wr
  *
  * Network and broadcast are skipped, and anything already assigned is left out.
  */
-app.put('/api/ip-pools/:id', wrap(async (req, res) => {
+app.put('/api/ip-pools/:id', requirePermission('routers.edit'), wrap(async (req, res) => {
   const { name, cidr, routerId, service, purpose } = req.body ?? {};
   if (purpose !== undefined && !['normal', 'mgmt'].includes(purpose)) {
-    return res.status(400).json({ error: 'purpose must be normal or radio' });
+    return res.status(400).json({ error: 'Type must be an internet pool or a device management pool.' });
   }
 
   const { rows: [existing] } = await pool.query(
     'select locked, router_id, service from ip_pools where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
   if (!existing) return res.status(404).json({ error: 'No such pool' });
+  // A changed range gets the same checks as a new one: a real range, and no overlap with another pool, the tunnel or the
+  // hotspot LAN. Before, an edit could put two pools on top of each other.
+  if (cidr !== undefined && String(cidr).trim()) {
+    const c = String(cidr).trim();
+    if (!/^(\d{1,3}\.){3}\d{1,3}\/([0-9]|[12]\d|3[0-2])$/.test(c) || c.split('/')[0].split('.').some((n) => Number(n) > 255)) {
+      return res.status(400).json({ error: 'That range should look like 10.10.0.0/22.' });
+    }
+    const { rows: others } = await pool.query(
+      'select name, cidr, service from ip_pools where tenant_id=$1 and id<>$2', [req.tenant.id, req.params.id]);
+    const clash = others.find((e) => poolsOverlap(e.cidr, c));
+    if (clash) return res.status(409).json({ error: `${c} overlaps "${clash.name}" (${clash.cidr}). Two pools on one range can give the same address to two customers.` });
+    const { SERVER_IP } = await import('./tunnel.js');
+    const { rows: [t] } = await pool.query('select tunnel_subnet from tenants where id=$1', [req.tenant.id]);
+    const tc = tunnelConflict(c, t?.tunnel_subnet, SERVER_IP);
+    if (tc) return res.status(409).json({ error: tc });
+    const { rows: [hs] } = await pool.query('select hotspot_network from hotspot_settings where tenant_id=$1', [req.tenant.id]);
+    if (hs?.hotspot_network && poolsOverlap(hs.hotspot_network, c)) {
+      return res.status(409).json({ error: `${c} overlaps the hotspot LAN (${hs.hotspot_network}). Change one of them.` });
+    }
+  }
+
   // Unassigning a locked pool's router is how the "can't be deleted" guard
   // gets sidestepped — set it, unset it, then delete an unlocked orphan. The
   // router_id itself simply cannot move for a locked pool; everything else
@@ -11203,7 +11307,7 @@ app.put('/api/ip-pools/:id', wrap(async (req, res) => {
  * and deleting the range they came from leaves nothing to reconcile against when
  * working out which addresses are free.
  */
-app.delete('/api/ip-pools/:id', wrap(async (req, res) => {
+app.delete('/api/ip-pools/:id', requirePermission('routers.delete'), wrap(async (req, res) => {
   const { rows: [p] } = await pool.query(
     'select * from ip_pools where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
   if (!p) return res.status(404).json({ error: 'No such pool' });
@@ -11237,21 +11341,47 @@ app.get('/api/ip-pools/:id/usage', wrap(async (req, res) => {
     'select * from ip_pools where id=$1 and tenant_id=$2', [req.params.id, req.tenant.id]);
   if (!p) return res.status(404).json({ error: 'No such pool' });
 
-  const useCol = p.purpose === 'mgmt' ? 'mgmt_ip' : 'static_ip';
-  const { rows: taken } = await pool.query(
-    `select host(${useCol}) as ip, name, account_code, status
-       from subscribers
-      where tenant_id=$1 and ${useCol} is not null and ${useCol} << $2::cidr
-      order by ${useCol}`, [req.tenant.id, p.cidr]);
+  // A management range: the addresses given to radios and ONUs. An internet range: addresses fixed to a client (static IP) and
+  // the ones the router has handed out to sessions connected now. Before, only static IPs were listed here while the list beside
+  // it counted every client on the router, so the two never agreed.
+  const { rows: taken } = p.purpose === 'mgmt'
+    ? await pool.query(
+      `select host(mgmt_ip) as ip, name, account_code, status, true as fixed, false as online
+         from subscribers
+        where tenant_id=$1 and mgmt_ip is not null and mgmt_ip <<= $2::cidr
+        order by mgmt_ip`, [req.tenant.id, p.cidr])
+    : await pool.query(
+      `select ip, name, account_code, status, bool_or(kind = 'static') as fixed, bool_or(kind = 'online') as online
+         from (
+           select host(s.static_ip) as ip, s.name, s.account_code, s.status, 'static' as kind
+             from subscribers s where s.tenant_id=$1 and s.static_ip is not null and s.static_ip <<= $2::cidr
+           union all
+           select host(a.framedipaddress), s.name, s.account_code, s.status, 'online'
+             from radacct a join subscribers s on s.pppoe_user = a.username and s.tenant_id = $1
+            where a.acctstoptime is null and a.framedipaddress <<= $2::cidr
+              and coalesce(a.acctupdatetime, a.acctstarttime) > now() - interval '30 minutes'
+         ) x
+        group by ip, name, account_code, status
+        order by ip::inet`, [req.tenant.id, p.cidr]);
 
   const { rows: [size] } = await pool.query(
-    'select (broadcast($1::cidr) - network($1::cidr) - 1)::bigint as hosts', [p.cidr]);
+    'select greatest((broadcast($1::cidr) - network($1::cidr) - 1)::bigint, 1) as hosts', [p.cidr]);
+  const hosts = Number(size.hosts);
+  // The same address held twice (two clients given one static IP, or a static IP also handed to someone else's session).
+  const seen = new Map();
+  for (const t of taken) seen.set(t.ip, (seen.get(t.ip) ?? 0) + 1);
+  const clashes = [...seen].filter(([, n]) => n > 1).map(([ip]) => ip);
+  const used = seen.size;
 
   res.json({
     pool: p,
-    hosts: Number(size.hosts),
-    used: taken.length,
-    free: Math.max(0, Number(size.hosts) - taken.length),
+    hosts,
+    used,
+    free: Math.max(0, hosts - used),
+    pct: Math.round((used / hosts) * 1000) / 10,
+    online: taken.filter((t) => t.online).length,
+    fixed: taken.filter((t) => t.fixed).length,
+    clashes,
     taken,
   });
 }));
@@ -11301,11 +11431,22 @@ app.get('/api/routers/:id/free-ips', wrap(async (req, res) => {
  * narrow, or delete the one thing quietly doing the firewall block.
  */
 app.get('/api/ip-pools', async (req, res) => {
+  // "used" is addresses actually taken inside the range: fixed to a client, or handed to a session connected now (see the
+  // usage view below). It used to be every client on the pool's router, whatever their address, so two pools on one router
+  // showed the same number, a pool for "any router" always showed 0, and utilisation could pass 100%.
   const { rows } = await pool.query(
     `select p.*, r.name as router_name,
+       greatest((broadcast(p.cidr) - network(p.cidr) - 1)::bigint, 1) as hosts,
        case when p.purpose = 'mgmt'
             then (select count(*) from subscribers s where s.tenant_id=p.tenant_id and s.mgmt_ip is not null and s.mgmt_ip <<= p.cidr)
-            else (select count(*) from subscribers s where s.router_id=p.router_id) end used
+            else (select count(distinct ip) from (
+                    select host(s.static_ip) as ip from subscribers s
+                     where s.tenant_id=p.tenant_id and s.static_ip is not null and s.static_ip <<= p.cidr
+                    union all
+                    select host(a.framedipaddress) from radacct a join subscribers s on s.pppoe_user = a.username and s.tenant_id = p.tenant_id
+                     where a.acctstoptime is null and a.framedipaddress <<= p.cidr
+                       and coalesce(a.acctupdatetime, a.acctstarttime) > now() - interval '30 minutes') u)
+       end::int as used
      from ip_pools p left join routers r on r.id=p.router_id
      where p.tenant_id=$1 and p.purpose != 'expired'`, [req.tenant.id]);
   res.json(rows);
@@ -11515,10 +11656,10 @@ async function repushPppoePoolToFallbackRouters(tenantId) {
   for (const r of routers) await repushPppoePool(tenantId, r.id);
 }
 
-app.post('/api/ip-pools', wrap(async (req, res) => {
+app.post('/api/ip-pools', requirePermission('routers.edit'), wrap(async (req, res) => {
   const { name, cidr, routerId, service = 'pppoe', purpose = 'normal' } = req.body;
   if (!name || !cidr) return res.status(400).json({ error: 'A pool needs a name and a range' });
-  if (!['normal', 'mgmt'].includes(purpose)) return res.status(400).json({ error: 'purpose must be normal or radio' });
+  if (!['normal', 'mgmt'].includes(purpose)) return res.status(400).json({ error: 'Type must be an internet pool or a device management pool.' });
   if (purpose === 'mgmt' && !routerId) return res.status(400).json({ error: 'A device-management pool belongs to one router: pick it.' });
   const connectionType = purpose === 'normal' && ['fibre', 'wireless'].includes(req.body.connectionType) ? req.body.connectionType : null;
   const iface = purpose === 'mgmt' ? (String(req.body.iface ?? '').trim().slice(0, 40) || null) : null;
@@ -18060,6 +18201,8 @@ const AUTOMATION_JOBS = [
   { job: 'expireUnusedVouchers', name: 'Expire unused codes', cron: '*/30 * * * *', detail: 'Stops a bought code that nobody has used after the number of days set on Hotspot → Vouchers (one figure for plans under a day, one for the rest)' },
   { job: 'dataRetention', name: 'Old data clean-up', cron: '45 3 * * *', detail: 'Clears login attempts older than 30 days and finished accounting/session records older than 180 days' },
   { job: 'routerHealth', name: 'Router CPU and memory', cron: '*/5 * * * *', detail: 'Reads CPU, memory and uptime from every online router, keeps 14 days of history and tells the owner when CPU or memory stays above the limit for 15 minutes, or a router restarts' },
+  { job: 'oltCheck', name: 'OLT watch', cron: '*/5 * * * *', detail: 'Pings every OLT under Networks → OLTs from the router in front of it, and tells the owner when one stops answering for 10 minutes, and when it is back' },
+  { job: 'cpeBrands', name: 'Client router make', cron: '17 * * * *', detail: 'Fills in the make and model of each PPPoE client\'s own router from its TR-069 device or the MAC address it dials from, unless someone typed it in by hand' },
   { job: 'lateFees', name: 'Late payment fees', cron: '30 7 * * *', detail: 'Only if switched on under Settings → Billing: adds one late fee to each invoice still unpaid the set number of days after its due date' },
   { job: 'checkSlaBreaches', name: 'SLA breach alerts', cron: '*/5 * * * *', detail: 'Texts whoever an SLA policy names to escalate to (or the owner) the moment a ticket passes its resolve-by time' },
   { job: 'enforceHotspotDataCaps', name: 'Hotspot data caps', cron: '*/15 * * * *', detail: 'Tracks usage against a plan’s data cap and cuts a voucher off the moment it’s hit' },

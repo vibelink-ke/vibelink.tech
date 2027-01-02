@@ -11,6 +11,7 @@ import HotspotSettings from './hotspot/HotspotSettings';
 import Loyalty from './hotspot/Loyalty';
 import Wallets from './hotspot/Wallets';
 import RouterChaining from './hotspot/RouterChaining';
+import Adverts from './hotspot/Adverts';
 import { useStore } from '../state/store';
 
 /**
@@ -29,6 +30,7 @@ const TABS = [
   { to: '/hotspot/vouchers', label: 'Vouchers' },
   { to: '/hotspot/access-codes', label: 'Access codes' },
   { to: '/hotspot/design', label: 'Portal design' },
+  { to: '/hotspot/adverts', label: 'Adverts' },
   { to: '/hotspot/revenue', label: 'Revenue' },
   { to: '/hotspot/loyalty', label: 'Loyalty', perm: 'loyalty.view' },
   { to: '/hotspot/wallets', label: 'Wallets', perm: 'visitor_wallets.view' },
@@ -87,6 +89,7 @@ export default function Hotspot() {
         <Route path="vouchers" element={<Vouchers />} />
         <Route path="access-codes" element={<AccessCodes />} />
         <Route path="design" element={<PortalDesign />} />
+        <Route path="adverts" element={<Adverts />} />
         <Route path="revenue" element={<HotspotRevenue />} />
         <Route path="settings" element={<HotspotSettings />} />
         <Route path="loyalty" element={<Loyalty />} />

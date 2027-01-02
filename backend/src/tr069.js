@@ -40,6 +40,32 @@ const first = (obj, ...paths) => {
   return null;
 };
 
+/**
+ * The light level an ONU receives, in dBm, from whichever path its maker puts it on (standard TR-181 first, then the TR-098
+ * extensions Huawei, ZTE and the China Telecom-style firmware on V-SOL, C-Data and similar ONUs use). Makers scale it
+ * differently (dBm, tenths, hundredths, thousandths), so the first reading that lands in the range a real ONU sees wins. A
+ * plain router has none of these, and some ONUs report it only after "Refresh status" has read their whole tree.
+ */
+const RX_PATHS = [
+  'Device.Optical.Interface.1.OpticalSignalLevel',
+  'InternetGatewayDevice.WANDevice.1.X_GponInterafceConfig.RXPower',
+  'InternetGatewayDevice.WANDevice.1.X_GponInterfaceConfig.RXPower',
+  'InternetGatewayDevice.WANDevice.1.X_ZTE-COM_WANPONInterfaceConfig.RXPower',
+  'InternetGatewayDevice.WANDevice.1.X_CT-COM_GponInterfaceConfig.RXPower',
+  'InternetGatewayDevice.WANDevice.1.X_CT-COM_EponInterfaceConfig.RXPower',
+  'InternetGatewayDevice.WANDevice.1.X_CU_WANGPONInterfaceConfig.RXPower',
+  'InternetGatewayDevice.WANDevice.1.X_FH_GponInterfaceConfig.RXPower',
+];
+export function rxDbm(v) {
+  const n = Number(String(v ?? '').replace(/[^0-9.+-]/g, ''));
+  if (v == null || v === '' || !Number.isFinite(n) || n >= 0) return null;
+  for (const scale of [1, 10, 100, 1000]) {
+    const d = n / scale;
+    if (d >= -45 && d <= -1) return Math.round(d * 100) / 100;
+  }
+  return null;
+}
+
 /** GenieACS's own device id is "OUI-ProductClass-SerialNumber" with each part percent-escaped. */
 const idOf = (d) => d._id;
 
@@ -81,6 +107,8 @@ function readDevice(d) {
     wanIp,
     connectedClients: connected,
     dataModel,
+    rxPower: rxDbm(first(d, ...RX_PATHS)),
+    uptimeSec: Number(first(d, 'Device.DeviceInfo.UpTime', 'InternetGatewayDevice.DeviceInfo.UpTime')) || null,
   };
 }
 
@@ -120,16 +148,18 @@ export async function syncDevices() {
     }
     await pool.query(
       `insert into tr069_devices (genieacs_id, serial_number, oui, product_class, manufacturer, model_name,
-                                   software_version, last_inform, ssid, wan_ip, connected_clients, data_model, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+                                   software_version, last_inform, ssid, wan_ip, connected_clients, data_model, rx_power_dbm, uptime_sec, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now())
        on conflict (genieacs_id) do update set
          serial_number=excluded.serial_number, oui=excluded.oui, product_class=excluded.product_class,
          manufacturer=excluded.manufacturer, model_name=excluded.model_name, software_version=excluded.software_version,
          last_inform=excluded.last_inform, ssid=excluded.ssid, wan_ip=excluded.wan_ip,
          connected_clients=excluded.connected_clients,
+         rx_power_dbm=coalesce(excluded.rx_power_dbm, tr069_devices.rx_power_dbm),
+         uptime_sec=coalesce(excluded.uptime_sec, tr069_devices.uptime_sec),
          data_model=coalesce(tr069_devices.data_model, excluded.data_model), updated_at=now()`,
       [d.genieacsId, d.serial, d.oui, d.productClass, d.manufacturer, d.modelName, d.softwareVersion,
-        d.lastInform ? new Date(d.lastInform) : null, d.ssid, d.wanIp, d.connectedClients, d.dataModel]);
+        d.lastInform ? new Date(d.lastInform) : null, d.ssid, d.wanIp, d.connectedClients, d.dataModel, d.rxPower, d.uptimeSec]);
   }
   return { seen: devices.length };
 }
@@ -300,8 +330,31 @@ export async function refresh(tenantId, id) {
   const r = readDevice(fresh);
   await pool.query(
     `update tr069_devices set ssid=$2, wan_ip=$3, connected_clients=$4, data_model=coalesce(data_model,$5),
-            software_version=$6, last_inform=$7, updated_at=now() where id=$1`,
-    [id, r.ssid, r.wanIp, r.connectedClients, r.dataModel, r.softwareVersion, r.lastInform ? new Date(r.lastInform) : null]);
+            software_version=$6, last_inform=$7, rx_power_dbm=coalesce($8, rx_power_dbm), uptime_sec=coalesce($9, uptime_sec),
+            updated_at=now() where id=$1`,
+    [id, r.ssid, r.wanIp, r.connectedClients, r.dataModel, r.softwareVersion, r.lastInform ? new Date(r.lastInform) : null,
+      r.rxPower, r.uptimeSec]);
+}
+
+/** Send the linked client's own PPPoE username and password (as saved on their account) to the device. */
+export async function pushClientLogin(tenantId, id) {
+  const { rows: [s] } = await pool.query(
+    `select s.pppoe_user, s.pppoe_pass from tr069_devices d join subscribers s on s.id = d.subscriber_id
+      where d.tenant_id=$1 and d.id=$2`, [tenantId, id]);
+  if (!s) throw new Error('Link this device to a client first.');
+  if (!s.pppoe_user) throw new Error('This client has no PPPoE login saved.');
+  await setPppoe(tenantId, id, { username: s.pppoe_user, password: s.pppoe_pass ?? '' });
+  return { username: s.pppoe_user };
+}
+
+/**
+ * What a technician types into a router or ONU's TR-069 page: the ACS address. TR069_ACS_URL when it is set; otherwise this
+ * server's own public address (the WireGuard endpoint's host, which routers already reach) on the CWMP port.
+ */
+export function acsUrl() {
+  if (process.env.TR069_ACS_URL) return process.env.TR069_ACS_URL;
+  const host = String(process.env.WG_ENDPOINT ?? process.env.OVPN_PUBLIC_HOST ?? '').replace(/^\w+:\/\//, '').replace(/:\d+$/, '').trim();
+  return host ? `http://${host}:7547` : null;
 }
 
 /**

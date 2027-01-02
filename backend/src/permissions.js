@@ -57,6 +57,8 @@ export const DEFAULT_PERMISSIONS = {
   'hotspot.vouchers': { owner: true, cashier: true,  technician: true,  support: false, sales: false },
   'hotspot.delete':   { owner: true, cashier: false, technician: true,  support: false, sales: false },
   'hotspot.compensate': { owner: true, cashier: false, technician: false, support: false, sales: false },
+  // Photo and video adverts on the hotspot login page: what every guest sees, so the same people who edit the page.
+  'hotspot.ads':      { owner: true, cashier: false, technician: true,  support: false, sales: false },
   // The map's drawn network (fibre and wireless): anyone who works the network can see it; drawing is for those who build it.
   'network.view': { owner: true, cashier: true,  technician: true,  support: true,  sales: false },
   'network.edit': { owner: true, cashier: false, technician: true,  support: false, sales: false },
@@ -79,6 +81,9 @@ export const DEFAULT_PERMISSIONS = {
   // TR-069: seeing customer devices (routers/ONUs on our own ACS), and acting on them (WiFi, PPPoE, reboot, reset, link).
   'tr069.view':   { owner: true, cashier: false, technician: true,  support: true,  sales: false },
   'tr069.manage': { owner: true, cashier: false, technician: true,  support: false, sales: false },
+  // OLTs of any make (olts.js): anyone who works the network can see them and check one; adding and changing them is for technicians.
+  'olts.view':    { owner: true, cashier: false, technician: true,  support: true,  sales: false },
+  'olts.manage':  { owner: true, cashier: false, technician: true,  support: false, sales: false },
 
   'tickets.view':    { owner: true, cashier: true,  technician: true,  support: true,  sales: false },
   'tickets.edit':    { owner: true, cashier: false, technician: true,  support: true,  sales: false },
@@ -301,6 +306,7 @@ export const PERMISSION_META = [
   { key: 'hotspot.vouchers', page: 'Hotspot', action: 'Generate vouchers' },
   { key: 'hotspot.delete',   page: 'Hotspot', action: 'Delete / void vouchers' },
   { key: 'hotspot.compensate', page: 'Hotspot', action: 'Compensate vouchers (add time)' },
+  { key: 'hotspot.ads', page: 'Hotspot', action: 'Add, change and remove login page adverts' },
   { key: 'network.view', page: 'Map', action: 'View the network drawn on the map' },
   { key: 'network.edit', page: 'Map', action: 'Draw / edit the network (fibre and wireless)' },
   { key: 'apikeys.manage', page: 'Settings', action: 'Make and revoke API keys (SkyPlan)' },
@@ -315,6 +321,8 @@ export const PERMISSION_META = [
   { key: 'smartolt.manage', page: 'SmartOLT', action: 'Connect, reboot, enable/disable, link and authorise ONUs' },
   { key: 'tr069.view', page: 'TR-069', action: 'View customer devices and their status' },
   { key: 'tr069.manage', page: 'TR-069', action: 'Set WiFi/PPPoE, reboot, factory reset and link devices' },
+  { key: 'olts.view', page: 'OLTs', action: 'View OLTs, their status and clients' },
+  { key: 'olts.manage', page: 'OLTs', action: 'Add, change and remove OLTs' },
   { key: 'tickets.view',   page: 'Tickets', action: 'View' },
   { key: 'tickets.edit',   page: 'Tickets', action: 'Edit / assign' },
   { key: 'schedule.view',  page: 'Schedule', action: 'View the schedule (technicians see their own visits)' },

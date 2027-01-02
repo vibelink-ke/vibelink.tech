@@ -4343,3 +4343,56 @@ create table if not exists credit_notes (
 create index if not exists credit_notes_tenant_created on credit_notes (tenant_id, created_at desc);
 create index if not exists vouchers_tenant_created on vouchers (tenant_id, created_at desc);
 create index if not exists payments_voucher_id_idx on payments (voucher_id);
+
+-- The customer's own router (PPPoE clients): typed in by staff, or worked out from the TR-069 device or the MAC the session comes from (cpe-brand.js).
+alter table subscribers add column if not exists cpe_brand text;
+alter table subscribers add column if not exists cpe_model text;
+alter table subscribers add column if not exists cpe_source text;   -- manual | tr069 | mac
+
+-- Photo and video adverts on the hotspot login page (hotspot-ads.js).
+create table if not exists hotspot_ads (
+  id         uuid primary key default gen_random_uuid(),
+  tenant_id  uuid not null references tenants on delete cascade,
+  kind       text not null check (kind in ('image','video')),
+  mime       text not null,
+  data       bytea not null,
+  bytes      int not null,
+  title      text,
+  link_url   text,
+  active     boolean not null default true,
+  sort       int not null default 0,
+  views      int not null default 0,
+  clicks     int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hotspot_ads_tenant on hotspot_ads (tenant_id, active, sort);
+
+-- OLTs of any make (olts.js), beside SmartOLT: V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM… Checked by a ping from the MikroTik they sit behind.
+create table if not exists olts (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants on delete cascade,
+  name          text not null,
+  brand         text not null,
+  model         text,
+  ip            text,
+  web_port      int,
+  pon_type      text,                  -- gpon | epon | xgspon
+  pon_ports     int,
+  router_id     uuid references routers on delete set null,
+  location      text,
+  notes         text,
+  status        text not null default 'unknown',   -- up | down | unknown
+  latency_ms    numeric(8,1),
+  checked_at    timestamptz,
+  down_since    timestamptz,
+  down_alerted  boolean not null default false,
+  created_at    timestamptz not null default now()
+);
+create index if not exists olts_tenant on olts (tenant_id);
+alter table subscribers add column if not exists olt_id uuid references olts on delete set null;
+alter table subscribers add column if not exists olt_port text;
+
+-- TR-069: light level on ONUs, and how long the device has been up (tr069.js).
+alter table tr069_devices add column if not exists rx_power_dbm numeric(6,2);
+alter table tr069_devices add column if not exists uptime_sec bigint;

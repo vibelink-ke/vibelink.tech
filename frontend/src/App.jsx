@@ -64,6 +64,7 @@ const MapScreen = lazy(() => import('./screens/MapHub'));
 const Installations = lazy(() => import('./screens/Installations'));
 const SmartOlt = lazy(() => import('./screens/SmartOlt'));
 const Tr069 = lazy(() => import('./screens/Tr069'));
+const Olts = lazy(() => import('./screens/Olts'));
 const AuditLog = lazy(() => import('./screens/AuditLog'));
 const Issues = lazy(() => import('./screens/Issues'));
 const PlatformMonitor = lazy(() => import('./screens/PlatformMonitor'));
@@ -371,6 +372,7 @@ export default function App() {
             <Route path="/installations" element={<Installations />} />
             <Route path="/smartolt" element={<SmartOlt />} />
             <Route path="/tr069" element={<Tr069 />} />
+            <Route path="/olts" element={<Olts />} />
             <Route path="/audit" element={<AuditLog />} />
             <Route path="/issues" element={<Issues />} />
             <Route path="/platform" element={<PlatformMonitor />} />

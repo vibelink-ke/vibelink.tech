@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto';
 export const MARKER = 'vibelink-hotspot-login';
 // Bump when the page changes in a way a guest would miss on an old copy: Routers → Login pages shows which routers are behind.
-export const PAGE_VERSION = 18;
+export const PAGE_VERSION = 19;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -213,7 +213,7 @@ function loginPageRaw({
   company = 'WiFi', plans = [], supportPhone = null, portalUrl = null, preview = false, loyalty = false, wallet = false,
   headline = null, subtext = null, forRouter = false, template = 'sleek', tvMode = false,
   redirectUrl = null, prefillCode = null, routerId = null, hotspotDns = 'billing.spot',
-  hotspotGateway = null, adText = null, adUrl = null, deviceMac = null, currency = 'KES',
+  hotspotGateway = null, adText = null, adUrl = null, deviceMac = null, currency = 'KES', ads = [],
 }) {
   pageCurrency = String(currency || 'KES').trim().slice(0, 3).toUpperCase() || 'KES';
   // The support number in international form for a WhatsApp link (a local 0… number takes the country code of the
@@ -393,6 +393,21 @@ function loginPageRaw({
             ? `Need help? <a href="tel:${esc(supportPhone)}">${esc(supportPhone)}</a> · Secure M-Pesa checkout`
             : 'Secure M-Pesa checkout &middot; instant activation')}</div>`
     : '';
+
+  // Photo and video adverts (Hotspot → Adverts, hotspot-ads.js): one after another above the bundles. The files come from this
+  // API's own address (apiBase), which the walled garden already lets an unpaid guest reach. Videos are muted and inline, or a
+  // phone will not start them on its own.
+  const adItems = (Array.isArray(ads) ? ads : []).filter((a) => a && /^[0-9a-f-]{36}$/i.test(String(a.id)));
+  const adsBlock = adItems.length && !tvMode ? `<div class="ads" id="ads" data-n="${adItems.length}">${adItems.map((a, i) => {
+    const src = `${esc(apiBase)}/hotspot/ad/${a.id}?v=${encodeURIComponent(String(a.v ?? ''))}`;
+    const media = a.kind === 'video'
+      ? `<video src="${src}" muted playsinline loop preload="${i === 0 ? 'auto' : 'none'}"${i === 0 ? ' autoplay' : ''}></video>`
+      : `<img src="${src}" alt="${esc(a.title ?? 'Advert')}"${i === 0 ? '' : ' loading="lazy"'}>`;
+    const cap = a.title ? `<span class="ad-t">${esc(a.title)}</span>` : '';
+    const inner = `${media}${cap}`;
+    return `<div class="ad${i === 0 ? ' on' : ''}" data-kind="${a.kind}">${a.link_url
+      ? `<a href="${esc(apiBase)}/hotspot/ad/${a.id}/go" target="_blank" rel="noopener">${inner}</a>` : inner}</div>`;
+  }).join('')}${adItems.length > 1 ? `<div class="ad-dots">${adItems.map((_, i) => `<i${i === 0 ? ' class="on"' : ''}></i>`).join('')}</div>` : ''}</div>` : '';
 
   // No banner on the preview. The page is shown to operators to judge how it
   // looks, and a notice explaining itself is the first thing they asked to have
@@ -750,6 +765,18 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
   @keyframes m-sheet { from { transform:translateY(100%); } }
   .t-modern .foot { border-top:0; justify-content:center; }
   @media (prefers-reduced-motion: reduce) { .t-modern .card .pay.on { animation:none; } }
+  /* Adverts: one at a time, the rest hidden, dots under them when there are several. */
+  .ads { position:relative; margin:0 0 14px; border-radius:var(--radius, 14px); overflow:hidden; background:#000; }
+  .ads .ad { display:none; position:relative; }
+  .ads .ad.on { display:block; }
+  .ads .ad a { display:block; color:inherit; text-decoration:none; }
+  .ads img, .ads video { display:block; width:100%; max-height:240px; object-fit:cover; background:#000; }
+  .ads .ad-t { position:absolute; left:0; right:0; bottom:0; padding:18px 12px 8px; font-size:13px; font-weight:600; color:#fff;
+               background:linear-gradient(transparent, rgba(0,0,0,.65)); }
+  .ads .ad-dots { position:absolute; top:8px; right:10px; display:flex; gap:5px; }
+  .ads .ad-dots i { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.45); }
+  .ads .ad-dots i.on { background:#fff; }
+  .t-modern .ads { margin:0 0 16px; border-radius:18px; box-shadow:0 6px 20px rgba(0,0,0,.08); }
 </style>
 </head>
 <body class="${bodyClass}">
@@ -769,6 +796,7 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
     ${M ? '' : `<h1>${esc(headline || company)}</h1>
     <p class="sub">${esc(subtext || 'Enter your voucher code to get online')}</p>`}
     ${bannerBlock}
+    ${adsBlock}
     ${previewNote}
     ${errorBlock}
 
@@ -986,6 +1014,24 @@ ${apiBase ? `<link rel="icon" href="${esc(apiBase)}/api/public/favicon">` : ''}
     </div>
   </div>
 
+  ${adItems.length > 1 ? `<script>
+  (function () {
+    try {
+      var box = document.getElementById('ads'); if (!box) return;
+      var slides = box.querySelectorAll('.ad'), dots = box.querySelectorAll('.ad-dots i'), i = 0;
+      function show(n) {
+        for (var k = 0; k < slides.length; k++) {
+          var on = k === n; slides[k].className = on ? 'ad on' : 'ad';
+          if (dots[k]) dots[k].className = on ? 'on' : '';
+          var v = slides[k].querySelector('video');
+          if (v) { if (on) { v.preload = 'auto'; var p = v.play(); if (p && p.catch) p.catch(function () {}); } else { v.pause(); } }
+        }
+      }
+      function next() { i = (i + 1) % slides.length; show(i); setTimeout(next, slides[i].getAttribute('data-kind') === 'video' ? 15000 : 7000); }
+      setTimeout(next, slides[0].getAttribute('data-kind') === 'video' ? 15000 : 7000);
+    } catch (e) {}
+  })();
+  </script>` : ''}
   <script>
   /**
    * Rebuilt as independent, self-contained sections rather than one script

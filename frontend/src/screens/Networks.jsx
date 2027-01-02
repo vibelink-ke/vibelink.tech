@@ -25,8 +25,14 @@ export default function Networks() {
   const pools = store.ipPools ?? [];
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
 
-  const totalHosts = pools.reduce((a, p) => a + cidrHosts(p.cidr), 0);
+  // Size from the server (the same sum it counts against), the browser's own sum only as a fallback.
+  const hostsOf = (p) => Number(p.hosts ?? 0) || cidrHosts(p.cidr);
+  const pctOf = (p) => (hostsOf(p) ? (Number(p.used ?? 0) / hostsOf(p)) * 100 : 0);
+  const totalHosts = pools.reduce((a, p) => a + hostsOf(p), 0);
   const totalUsed = pools.reduce((a, p) => a + Number(p.used ?? 0), 0);
+  const totalPct = totalHosts ? (totalUsed / totalHosts) * 100 : 0;
+  const nearlyFull = pools.filter((p) => pctOf(p) >= 85);
+  const pctText = (pct) => (pct > 0 && pct < 1 ? '<1%' : `${Math.round(pct)}%`);
 
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
@@ -111,13 +117,21 @@ export default function Networks() {
       <Grid min={200} gap={14}>
         <Stat label="Pools" value={pools.length} hint="configured" />
         <Stat label="Addresses" value={totalHosts.toLocaleString()} hint="usable across all pools" />
-        <Stat label="In use" value={totalUsed.toLocaleString()} hint="assigned to subscribers" />
+        <Stat label="In use" value={totalUsed.toLocaleString()} hint="fixed to a client, or held by someone connected now" />
         <Stat
           label="Utilisation"
-          value={totalHosts ? `${Math.round((totalUsed / totalHosts) * 100)}%` : '—'}
+          value={totalHosts ? pctText(totalPct) : '—'}
+          tone={totalPct >= 85 ? color.rust : totalPct >= 60 ? color.amberInk : undefined}
           hint="across all pools"
         />
       </Grid>
+
+      {nearlyFull.length > 0 && (
+        <div style={{ padding: '10px 14px', borderRadius: 10, background: color.rustBg, color: color.rust, fontSize: 13 }}>
+          <b>Nearly full:</b> {nearlyFull.map((p) => `${p.name} (${pctText(pctOf(p))})`).join(', ')}. When a pool runs out, new customers connect
+          but get no address. Widen the range (Edit) or add another pool for the same router.
+        </div>
+      )}
 
       <Card title="IP pools">
         <Table
@@ -142,7 +156,7 @@ export default function Networks() {
               align: 'right',
               render: (p) => (
                 <span style={{ fontFamily: font.mono }}>
-                  {p.used ?? 0} / {cidrHosts(p.cidr)}
+                  {Number(p.used ?? 0).toLocaleString()} / {hostsOf(p).toLocaleString()}
                 </span>
               ),
             },
@@ -151,9 +165,13 @@ export default function Networks() {
               label: 'Utilisation',
               width: 140,
               render: (p) => {
-                const hosts = cidrHosts(p.cidr) || 1;
-                const pct = (Number(p.used ?? 0) / hosts) * 100;
-                return <Bar pct={pct} tone={pct > 85 ? color.rust : pct > 60 ? color.amber : color.green} />;
+                const pct = pctOf(p);
+                return (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ flex: 1 }}><Bar pct={Math.min(100, pct)} tone={pct >= 85 ? color.rust : pct >= 60 ? color.amber : color.green} /></span>
+                    <span style={{ fontFamily: font.mono, fontSize: 11.5, width: 34, textAlign: 'right' }}>{pctText(pct)}</span>
+                  </span>
+                );
               },
             },
             {
@@ -192,9 +210,16 @@ export default function Networks() {
           <>
             <KV k="Range" v={viewing.pool.cidr} />
             <KV k="Service" v={viewing.pool.service} />
-            <KV k="Usable addresses" v={viewing.hosts} />
-            <KV k="In use" v={viewing.used} />
-            <KV k="Free" v={viewing.free} />
+            <KV k="Usable addresses" v={Number(viewing.hosts).toLocaleString()} />
+            <KV k="In use" v={`${viewing.used} (${pctText(viewing.pct ?? 0)})`} />
+            {viewing.pool.purpose !== 'mgmt' && <KV k="Connected now" v={viewing.online ?? 0} />}
+            {viewing.pool.purpose !== 'mgmt' && <KV k="Fixed (static IP)" v={viewing.fixed ?? 0} />}
+            <KV k="Free" v={Number(viewing.free).toLocaleString()} />
+            {viewing.clashes?.length > 0 && (
+              <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: color.rustBg, color: color.rust, fontSize: 12.5 }}>
+                <b>Given to two clients:</b> {viewing.clashes.join(', ')}. Only one of them can use it at a time: give one of them another address.
+              </div>
+            )}
             <div style={{ marginTop: 14 }}>
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>Who holds one</span>
               {viewing.taken.length === 0 ? (
@@ -202,8 +227,10 @@ export default function Networks() {
               ) : (
                 <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12.5, display: 'grid', gap: 4 }}>
                   {viewing.taken.map((t) => (
-                    <li key={t.ip}>
+                    <li key={`${t.ip}-${t.account_code}`} style={{ color: viewing.clashes?.includes(t.ip) ? color.rust : undefined }}>
                       <span style={{ fontFamily: font.mono }}>{t.ip}</span> — {t.name} ({t.account_code}, {t.status})
+                      {t.fixed && <span style={{ color: color.muted }}> · fixed</span>}
+                      {t.online && <span style={{ color: color.green }}> · connected</span>}
                     </li>
                   ))}
                 </ul>
