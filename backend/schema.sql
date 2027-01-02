@@ -4396,3 +4396,42 @@ alter table subscribers add column if not exists olt_port text;
 -- TR-069: light level on ONUs, and how long the device has been up (tr069.js).
 alter table tr069_devices add column if not exists rx_power_dbm numeric(6,2);
 alter table tr069_devices add column if not exists uptime_sec bigint;
+
+-- OLTs read over SNMP (olt-snmp.js): the OLT's read-only community (encrypted), how it is reached (straight, or a port forward on the
+-- MikroTik in front of it), and every ONU it lists, with light level and the client it feeds.
+alter table olts add column if not exists snmp_enabled boolean not null default false;
+alter table olts add column if not exists snmp_version text not null default '2c';
+alter table olts add column if not exists snmp_community_enc text;
+alter table olts add column if not exists snmp_via text not null default 'direct';
+alter table olts add column if not exists snmp_port int;
+alter table olts add column if not exists snmp_nat_port int;
+alter table olts add column if not exists snmp_status text;
+alter table olts add column if not exists snmp_error text;
+alter table olts add column if not exists snmp_at timestamptz;
+alter table olts add column if not exists snmp_sys text;
+alter table olts add column if not exists snmp_profile text;
+alter table olts add column if not exists snmp_sample text;
+create table if not exists olt_onus (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants on delete cascade,
+  olt_id        uuid not null references olts on delete cascade,
+  onu_key       text not null,
+  port          text,
+  name          text,
+  mac           text,
+  sn            text,
+  model         text,
+  status        text not null default 'unknown',   -- online | offline | unknown | gone
+  status_code   int,
+  rx_dbm        numeric(6,2),
+  tx_dbm        numeric(6,2),
+  distance_m    int,
+  subscriber_id uuid references subscribers on delete set null,
+  link_source   text,                              -- auto | manual | manual-none
+  seen_at       timestamptz not null default now(),
+  changed_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  unique (olt_id, onu_key)
+);
+create index if not exists olt_onus_tenant on olt_onus (tenant_id, olt_id);
+create index if not exists olt_onus_subscriber on olt_onus (subscriber_id);

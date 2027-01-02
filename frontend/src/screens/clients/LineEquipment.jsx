@@ -3,6 +3,7 @@ import { color } from '../../theme/tokens';
 import { useStore } from '../../state/store';
 import { api } from '../../api/client';
 import { Button, Field, Input, KV, Modal, Select } from '../../ui/primitives';
+import { lightText, lightTone } from '../OltSnmp';
 
 /**
  * Two lines on a client's service: the make and model of their own router (backend/src/cpe-brand.js), and the OLT and PON
@@ -23,10 +24,14 @@ export default function LineEquipment({ line }) {
   const [olt, setOlt] = useState(null);
   const [olts, setOlts] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [onu, setOnu] = useState(null);   // their ONU as the OLT reports it over SNMP
   // The OLT's name, for a client who is on one.
   useEffect(() => {
     if (line.olt_id && perms['olts.view'] && olts === null) api.olts().then((d) => setOlts(d.olts ?? [])).catch(() => setOlts([]));
   }, [line.olt_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (line.olt_id && perms['olts.view'] && line.service === 'pppoe') api.subscriberOnu(line.id).then((d) => setOnu(d.onu)).catch(() => setOnu(null));
+  }, [line.id, line.olt_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (line.service !== 'pppoe') return null;
 
@@ -59,6 +64,19 @@ export default function LineEquipment({ line }) {
             <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span>{line.olt_id ? `${(olts ?? []).find((o) => o.id === line.olt_id)?.name ?? '…'}${line.olt_port ? ` · PON ${line.olt_port}` : ''}` : <span style={{ color: color.muted }}>Not set</span>}</span>
               {canEdit && <span onClick={openOlt} style={link}>{line.olt_id ? 'Change' : 'Set'}</span>}
+            </span>
+          }
+        />
+      )}
+      {onu && (
+        <KV
+          k="ONU"
+          v={
+            <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 600, color: onu.status === 'online' ? color.green : color.rust }}>{onu.status === 'online' ? 'Online' : onu.status === 'offline' ? 'Offline' : onu.status === 'gone' ? 'No longer on the OLT' : 'Unknown'}</span>
+              {onu.rx_dbm != null && <span style={{ fontWeight: 600, color: lightTone(Number(onu.rx_dbm)) }}>light {lightText(Number(onu.rx_dbm))}</span>}
+              {onu.distance_m != null && <span style={{ color: color.muted }}>{onu.distance_m >= 1000 ? `${(onu.distance_m / 1000).toFixed(2)} km` : `${onu.distance_m} m`}</span>}
+              <span style={{ color: color.muted, fontSize: 11.5 }}>{onu.sn ?? onu.mac ?? ''} · read from {onu.olt_name}</span>
             </span>
           }
         />

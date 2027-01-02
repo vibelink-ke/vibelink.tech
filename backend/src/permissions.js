@@ -322,7 +322,7 @@ export const PERMISSION_META = [
   { key: 'tr069.view', page: 'TR-069', action: 'View customer devices and their status' },
   { key: 'tr069.manage', page: 'TR-069', action: 'Set WiFi/PPPoE, reboot, factory reset and link devices' },
   { key: 'olts.view', page: 'OLTs', action: 'View OLTs, their status and clients' },
-  { key: 'olts.manage', page: 'OLTs', action: 'Add, change and remove OLTs' },
+  { key: 'olts.manage', page: 'OLTs', action: 'Add, change and remove OLTs, set up SNMP, and link ONUs to clients' },
   { key: 'tickets.view',   page: 'Tickets', action: 'View' },
   { key: 'tickets.edit',   page: 'Tickets', action: 'Edit / assign' },
   { key: 'schedule.view',  page: 'Schedule', action: 'View the schedule (technicians see their own visits)' },

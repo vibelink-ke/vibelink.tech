@@ -4,11 +4,13 @@ import { color, font } from '../theme/tokens';
 import { useStore } from '../state/store';
 import { api } from '../api/client';
 import OltTabs from './OltTabs';
+import { OnusDrawer, SnmpModal } from './OltSnmp';
 import { Badge, Button, Card, Drawer, Field, Grid, Input, Modal, RowAction, RowActions, Screen, Select, Stat, Table, Textarea } from '../ui/primitives';
 
 /**
  * OLTs of any make (backend/src/olts.js), beside SmartOLT: V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM and others. Each is watched
- * by a ping from the MikroTik it sits behind, every 5 minutes, and the clients it feeds are listed with their PON port.
+ * by a ping from the MikroTik it sits behind, every 5 minutes, and the clients it feeds are listed with their PON port. With SNMP on,
+ * its ONUs are read too: status, light level and client (OltSnmp.jsx).
  */
 const BLANK = { name: '', brand: 'vsol', model: '', ip: '', webPort: '', ponType: 'gpon', ponPorts: '', routerId: '', location: '', notes: '' };
 const PON = [{ value: 'gpon', label: 'GPON' }, { value: 'epon', label: 'EPON' }, { value: 'xgspon', label: 'XGS-PON' }, { value: 'xpon', label: 'XPON (GPON + EPON)' }];
@@ -27,6 +29,8 @@ export default function Olts() {
   const [form, setForm] = useState(null);   // { ...BLANK, id? } while adding or editing
   const [busy, setBusy] = useState('');
   const [viewing, setViewing] = useState(null);
+  const [snmpFor, setSnmpFor] = useState(null);   // the OLT whose SNMP settings are open
+  const [onusFor, setOnusFor] = useState(null);   // the OLT whose ONUs are listed
 
   const load = () => api.olts().then(setData).catch((e) => { setData({ olts: [], brands: {} }); store.toast(e.message); });
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,6 +74,9 @@ export default function Olts() {
     ponPorts: o.pon_ports ?? '', routerId: o.router_id ?? '', location: o.location ?? '', notes: o.notes ?? '',
   });
 
+  const routerName = (id) => (store.routers ?? []).find((r) => r.id === id)?.name;
+  const onusRead = all.reduce((n, o) => n + Number(o.snmp_onus ?? 0), 0);
+  const weak = all.reduce((n, o) => n + Number(o.snmp_weak ?? 0), 0);
   const up = all.filter((o) => o.status === 'up').length;
   const down = all.filter((o) => o.status === 'down').length;
 
@@ -85,6 +92,7 @@ export default function Olts() {
         <Stat label="Answering" value={up} hint="at the last check" />
         <Stat label="Not answering" value={down} tone={down ? color.rust : undefined} hint={down ? 'the owner has been told' : 'all well'} />
         <Stat label="Clients on them" value={all.reduce((n, o) => n + Number(o.clients ?? 0), 0)} hint="across every OLT" />
+        {onusRead > 0 && <Stat label="ONUs read over SNMP" value={onusRead} tone={weak ? color.rust : undefined} hint={weak ? `${weak} online with weak light (below −27 dBm)` : 'light levels all fine'} />}
       </Grid>
 
       <Card
@@ -113,7 +121,16 @@ export default function Olts() {
             { key: 'brand', label: 'Make', render: makeText },
             { key: 'ip', label: 'Address', render: (o) => (o.ip ? <span style={{ fontFamily: font.mono, fontSize: 12.5 }}>{o.ip}</span> : <span style={{ color: color.muted }}>not set</span>) },
             { key: 'router', label: 'Watched by', render: (o) => (viaSo(o) ? 'SmartOLT' : o.router_name ?? <span style={{ color: color.muted }}>this server</span>) },
-            { key: 'pon', label: 'PON', render: (o) => viaSo(o) ? `${o.onus} ONU${o.onus === 1 ? '' : 's'}` : [o.pon_type?.toUpperCase().replace('XGSPON', 'XGS-PON'), o.pon_ports ? `${o.pon_ports} ports` : null].filter(Boolean).join(' · ') || '—' },
+            { key: 'pon', label: 'PON', render: (o) => viaSo(o) ? `${o.onus} ONU${o.onus === 1 ? '' : 's'}` : (
+              <>
+                {[o.pon_type?.toUpperCase().replace('XGSPON', 'XGS-PON'), o.pon_ports ? `${o.pon_ports} ports` : null].filter(Boolean).join(' · ') || '—'}
+                {o.snmp_enabled && (
+                  <div style={{ fontSize: 11.5, color: o.snmp_status === 'error' ? color.rust : color.muted }}>
+                    {o.snmp_status === 'error' ? 'SNMP not answering' : o.snmp_onus ? `${o.snmp_online} of ${o.snmp_onus} ONUs online${o.snmp_weak ? ` · ${o.snmp_weak} weak` : ''}` : 'SNMP on, not read yet'}
+                  </div>
+                )}
+              </>
+            ) },
             { key: 'clients', label: 'Clients', align: 'right', render: (o) => o.clients },
             { key: 'status', label: 'Status', render: (o) => (
               <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
@@ -129,6 +146,8 @@ export default function Olts() {
             { key: 'a', label: '', align: 'right', render: (o) => (
               <RowActions>
                 <RowAction onClick={() => view(o)}>Clients</RowAction>
+                {!viaSo(o) && (o.snmp_enabled || o.snmp_onus > 0) && <RowAction onClick={() => setOnusFor(o)}>ONUs</RowAction>}
+                {canManage && !viaSo(o) && <RowAction onClick={() => setSnmpFor(o)}>SNMP</RowAction>}
                 {viaSo(o) && <RowAction tone={color.green} onClick={() => navigate('/smartolt')}>Open in SmartOLT</RowAction>}
                 {!viaSo(o) && o.ip && <RowAction onClick={() => check(o)}>{busy === o.id ? 'Checking…' : 'Check now'}</RowAction>}
                 {!viaSo(o) && o.ip && <RowAction onClick={() => window.open(`http://${o.ip}${o.web_port && o.web_port !== 80 ? `:${o.web_port}` : ''}`, '_blank', 'noopener')}>Open</RowAction>}
@@ -141,7 +160,7 @@ export default function Olts() {
       </Card>
       <p style={{ fontSize: 12.5, color: color.muted, margin: 0 }}>
         Put a client on an OLT from their own page (Services → OLT); a SmartOLT OLT's clients come from their linked ONUs, and its status from whether its ONUs are online. "Open" works from a computer on the same network as the OLT.
-        Light levels per ONU come from SmartOLT or TR-069; reading them straight from each make of OLT is not built yet.
+        Press SNMP on an OLT to read its ONUs straight from it (status, light level, client), whatever the make; SmartOLT and TR-069 light levels still show where those are used.
       </p>
 
       <Drawer open={!!viewing} title={viewing?.olt?.name ?? ''} subtitle="Clients on this OLT" onClose={() => setViewing(null)}>
@@ -159,6 +178,9 @@ export default function Olts() {
             </div>
           ))}
       </Drawer>
+
+      {snmpFor && <SnmpModal olt={snmpFor} routerName={routerName(snmpFor.router_id)} onClose={() => setSnmpFor(null)} onSaved={load} />}
+      {onusFor && <OnusDrawer olt={onusFor} onClose={() => setOnusFor(null)} />}
 
       <Modal
         open={!!form}

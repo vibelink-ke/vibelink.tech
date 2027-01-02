@@ -10984,6 +10984,32 @@ app.post('/api/olts/:id/check', requirePermission('olts.view'), wrap(async (req,
 app.get('/api/olts/:id/clients', requirePermission('olts.view'), wrap(async (req, res) => {
   res.json(await (await import('./olts.js')).clients(req.tenant.id, req.params.id));
 }));
+// ── ONUs read straight from the OLT over SNMP (olt-snmp.js) ──
+app.put('/api/olts/:id/snmp', requirePermission('olts.manage'), wrap(async (req, res) => {
+  res.json(await (await import('./olt-snmp.js')).saveSettings(req.tenant.id, req.params.id, req.body ?? {}));
+}));
+app.post('/api/olts/:id/snmp/path', requirePermission('olts.manage'), wrap(async (req, res) => {
+  res.json(await (await import('./olt-snmp.js')).openPath(req.tenant.id, req.params.id));
+}));
+app.post('/api/olts/:id/snmp/test', requirePermission('olts.manage'), wrap(async (req, res) => {
+  res.json(await (await import('./olt-snmp.js')).test(req.tenant.id, req.params.id));
+}));
+app.get('/api/olts/:id/snmp/sample', requirePermission('olts.manage'), wrap(async (req, res) => {
+  const r = await (await import('./olt-snmp.js')).sampleText(req.tenant.id, req.params.id);
+  res.set('Content-Type', 'text/plain; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="snmp-${String(r.name).replace(/[^\w.-]+/g, '_')}.txt"`);
+  res.send(r.snmp_sample);
+}));
+app.get('/api/olts/:id/onus', requirePermission('olts.view'), wrap(async (req, res) => {
+  res.json(await (await import('./olt-snmp.js')).onus(req.tenant.id, req.params.id));
+}));
+app.put('/api/olt-onus/:id/client', requirePermission('olts.manage'), wrap(async (req, res) => {
+  await (await import('./olt-snmp.js')).linkOnu(req.tenant.id, req.params.id, req.body?.subscriberId ?? null);
+  res.json({ ok: true });
+}));
+app.get('/api/subscribers/:id/onu', requirePermission('clients.view'), wrap(async (req, res) => {
+  res.json({ onu: await (await import('./olt-snmp.js')).forSubscriber(req.tenant.id, req.params.id) });
+}));
 app.put('/api/subscribers/:id/olt', requirePermission('clients.edit'), wrap(async (req, res) => {
   await (await import('./olts.js')).setClientOlt(req.tenant.id, req.params.id, req.body ?? {});
   res.json({ ok: true });
@@ -18201,7 +18227,7 @@ const AUTOMATION_JOBS = [
   { job: 'expireUnusedVouchers', name: 'Expire unused codes', cron: '*/30 * * * *', detail: 'Stops a bought code that nobody has used after the number of days set on Hotspot → Vouchers (one figure for plans under a day, one for the rest)' },
   { job: 'dataRetention', name: 'Old data clean-up', cron: '45 3 * * *', detail: 'Clears login attempts older than 30 days and finished accounting/session records older than 180 days' },
   { job: 'routerHealth', name: 'Router CPU and memory', cron: '*/5 * * * *', detail: 'Reads CPU, memory and uptime from every online router, keeps 14 days of history and tells the owner when CPU or memory stays above the limit for 15 minutes, or a router restarts' },
-  { job: 'oltCheck', name: 'OLT watch', cron: '*/5 * * * *', detail: 'Pings every OLT under Networks → OLTs from the router in front of it, and tells the owner when one stops answering for 10 minutes, and when it is back' },
+  { job: 'oltCheck', name: 'OLT watch', cron: '*/5 * * * *', detail: 'Pings every OLT under Networks → OLTs from the router in front of it, and tells the owner when one stops answering for 10 minutes, and when it is back. OLTs with SNMP on also have their ONUs read: status, light level and client, with an alert when a whole PON goes dark at once' },
   { job: 'cpeBrands', name: 'Client router make', cron: '17 * * * *', detail: 'Fills in the make and model of each PPPoE client\'s own router from its TR-069 device or the MAC address it dials from, unless someone typed it in by hand' },
   { job: 'lateFees', name: 'Late payment fees', cron: '30 7 * * *', detail: 'Only if switched on under Settings → Billing: adds one late fee to each invoice still unpaid the set number of days after its due date' },
   { job: 'checkSlaBreaches', name: 'SLA breach alerts', cron: '*/5 * * * *', detail: 'Texts whoever an SLA policy names to escalate to (or the owner) the moment a ticket passes its resolve-by time' },

@@ -10,8 +10,7 @@ import { pool, enabledTenants } from './db.js';
  * instead, on its web port. It goes down after two checks in a row with no answer (10 minutes), and the owner is told once, then
  * again when it answers.
  *
- * Reading ONUs and their light levels straight from each make's OLT is not done here: every make speaks its own SNMP tree or
- * command line, and none of them has been tried against a real box yet. ONU light levels come from SmartOLT or TR-069.
+ * ONUs and their light levels are read straight from the OLT over SNMP when that is switched on for it: see olt-snmp.js.
  */
 
 export const BRANDS = {
@@ -26,10 +25,22 @@ const bad = (msg, code = 400) => Object.assign(new Error(msg), { httpStatus: cod
 export async function list(tenantId) {
   const { rows } = await pool.query(
     `select o.*, r.name as router_name,
-            (select count(*)::int from subscribers s where s.tenant_id = o.tenant_id and s.olt_id = o.id) as clients
+            (select count(*)::int from subscribers s where s.tenant_id = o.tenant_id and s.olt_id = o.id) as clients,
+            (select count(*)::int from olt_onus u where u.olt_id = o.id and u.status <> 'gone') as snmp_onus,
+            (select count(*)::int from olt_onus u where u.olt_id = o.id and u.status = 'online') as snmp_online,
+            (select count(*)::int from olt_onus u where u.olt_id = o.id and u.status = 'online' and u.rx_dbm < -27) as snmp_weak
        from olts o left join routers r on r.id = o.router_id
-      where o.tenant_id=$1 order by o.name`, [tenantId]);
-  const own = rows.map((o) => ({ ...o, source: 'own', brand_name: BRANDS[o.brand] ?? o.brand }));
+      where o.tenant_id=$1 order by o.name`, [tenantId]).catch(async (e) => {
+      // The SNMP columns are not there until their SQL is run: the list still works without them.
+      if (!/olt_onus/.test(e.message)) throw e;
+      return pool.query(`select o.*, r.name as router_name,
+            (select count(*)::int from subscribers s where s.tenant_id = o.tenant_id and s.olt_id = o.id) as clients
+       from olts o left join routers r on r.id = o.router_id where o.tenant_id=$1 order by o.name`, [tenantId]);
+    });
+  // The community is a password: only whether one is set leaves the server, never the sample (it can be large).
+  const own = rows.map(({ snmp_community_enc: enc, snmp_sample: smp, ...o }) => ({
+    ...o, source: 'own', brand_name: BRANDS[o.brand] ?? o.brand, snmp_has_community: Boolean(enc), snmp_has_sample: Boolean(smp),
+  }));
   return [...own, ...(await smartoltOlts(tenantId))].sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
 }
 
@@ -109,17 +120,31 @@ export async function create(tenantId, body) {
 export async function update(tenantId, id, body) {
   if (String(id).startsWith('so:')) throw bad('Change this OLT in SmartOLT itself.');
   const o = await clean(tenantId, body);
+  const { rows: [old] } = await pool.query(
+    `select o.*, r.host as r_host, r.api_port as r_port, r.service_user as r_user, r.service_password_enc as r_pass
+       from olts o left join routers r on r.id = o.router_id where o.tenant_id=$1 and o.id=$2`, [tenantId, id]);
   const { rows: [row] } = await pool.query(
     `update olts set name=$3, brand=$4, model=$5, ip=$6, web_port=$7, pon_type=$8, pon_ports=$9, router_id=$10, location=$11, notes=$12,
             status = case when ip is distinct from $6 or router_id is distinct from $10 then 'unknown' else status end
       where tenant_id=$1 and id=$2 returning id`,
     [tenantId, id, o.name, o.brand, o.model, o.ip, o.webPort, o.ponType, o.ponPorts, o.routerId, o.location, o.notes]);
   if (!row) throw bad('No such OLT.', 404);
+  // An SNMP forward on the router follows the OLT: moved to another router, the old one's is taken off; a new address, re-pointed.
+  if (old?.snmp_nat_port && (old.router_id !== o.routerId || old.ip !== o.ip)) {
+    const snmpMod = await import('./olt-snmp.js');
+    await snmpMod.closePath(old);
+    if (old.router_id !== o.routerId) await pool.query('update olts set snmp_nat_port=null where id=$1', [id]);
+    else if (o.ip) await snmpMod.openPath(tenantId, id).catch((e) => console.warn('olt snmp: re-point failed', e.message));
+  }
   return row;
 }
 
 export async function remove(tenantId, id) {
   if (String(id).startsWith('so:')) throw bad('This OLT comes from SmartOLT: remove it there.');
+  const { rows: [old] } = await pool.query(
+    `select o.*, r.host as r_host, r.api_port as r_port, r.service_user as r_user, r.service_password_enc as r_pass
+       from olts o left join routers r on r.id = o.router_id where o.tenant_id=$1 and o.id=$2`, [tenantId, id]);
+  if (old?.snmp_nat_port) await (await import('./olt-snmp.js')).closePath(old);
   const { rowCount } = await pool.query('delete from olts where tenant_id=$1 and id=$2', [tenantId, id]);
   if (!rowCount) throw bad('No such OLT.', 404);
 }
