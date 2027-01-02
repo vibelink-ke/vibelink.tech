@@ -1149,10 +1149,8 @@ async function watchdog() {
       // Only worth saying if the outage was announced. Reporting the recovery of
       // something nobody was told about is noise.
       if (r.offline_notified) {
-        const mins = r.offline_since
-          ? Math.round((Date.now() - new Date(r.offline_since)) / 60000) : null;
-        await notifyOwner(r.tenant_id,
-          `${r.name} is back online${mins ? ` after ${mins} minute${mins === 1 ? '' : 's'}` : ''}.`);
+        const took = outageLength(r.offline_since);
+        await notifyOwner(r.tenant_id, `${r.name} is back online${took ? ` after ${took}` : ''}.`);
       }
       continue;
     }
@@ -1245,12 +1243,25 @@ async function countDeviceTraffic() {
  * same debounce (2 misses before "down"), same OFFLINE_MINUTES-gated alert,
  * same recovery notice, regardless of which signal decided `alive`.
  */
+/** How long something was down, in words: "45 minutes", "2 hours and 20 minutes", "1 day and 3 hours". Null when unknown or under a minute. */
+function outageLength(since) {
+  if (!since) return null;
+  const total = Math.round((Date.now() - new Date(since)) / 60000);
+  if (!(total >= 1)) return null;
+  const unit = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const days = Math.floor(total / 1440), hours = Math.floor((total % 1440) / 60), mins = total % 60;
+  if (days) return hours ? `${unit(days, 'day')} and ${unit(hours, 'hour')}` : unit(days, 'day');
+  if (hours) return mins ? `${unit(hours, 'hour')} and ${unit(mins, 'minute')}` : unit(hours, 'hour');
+  return unit(mins, 'minute');
+}
+
 async function applyNodeResult(n, alive, label) {
   if (alive) {
     await pool.query(
       `update network_nodes set status='up', last_seen=now(), offline_since=null, offline_notified=false, ping_fails=0 where id=$1`, [n.id]);
     if (n.offline_notified) {
-      await notifyOwner(n.tenant_id, `${n.name} (${label}) is back online.`, { url: '/map' });
+      const took = outageLength(n.offline_since);
+      await notifyOwner(n.tenant_id, `${n.name} (${label}) is back online${took ? ` after ${took}` : ''}.`, { url: '/map' });
     }
     return;
   }
