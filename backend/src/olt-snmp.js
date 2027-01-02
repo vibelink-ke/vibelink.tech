@@ -77,6 +77,17 @@ const TABLES = {
     keyParts: 2, ifIndexed: true,
     cols: { status: V('3902.3.309.1.4.1.2'), mac: V('3902.3.309.1.4.1.13'), distance: V('3902.3.309.1.4.1.10') },
   }],
+  // HiOSO EPON (HA7302/HA7304…), enterprise 25355. Index PON.ONU. Link state 1 up, 2 down (3 registered and 4 online are also up on some
+  // firmware). The MAC is a 12-character hex string; light is a dBm string such as "-20.36", or "na" when the ONU does not report it. Taken from
+  // two open-source HiOSO readers that agree on these columns (KusumaVisionNMS and snmp-olt-zte), and matched against a real HA7304's answer.
+  hioso: [{
+    keyParts: 2, statusMap: { 1: 'online', 2: 'offline', 3: 'online', 4: 'online' },
+    cols: {
+      status: V('25355.3.2.6.3.2.1.39'), name: V('25355.3.2.6.3.2.1.37'), mac: V('25355.3.2.6.3.2.1.11'), distance: V('25355.3.2.6.3.2.1.25'),
+      model: V('25355.3.2.6.3.2.1.15'), rx: V('25355.3.2.6.14.2.1.8'), tx: V('25355.3.2.6.14.2.1.4'),
+    },
+    port: (k) => `PON ${k[0]}:${k[1]}`,
+  }],
   fiberhome: [{
     keyParts: 1,
     cols: {
@@ -90,7 +101,7 @@ const TABLES = {
 // Makes that rebadge one of the above.
 const SAME_AS = { hsgq: ['cdata', 'vsol'], syrotech: ['cdata', 'vsol'], tplink: ['cdata'], raisecom: [], nokia: [], ubiquiti: [], other: [] };
 // Which tree an OLT's SNMP identity (sysObjectID) points at.
-const ENTERPRISE = { 37950: 'vsol', 34592: 'cdata', 3320: 'bdcom', 2011: 'huawei', 3902: 'zte', 5875: 'fiberhome' };
+const ENTERPRISE = { 37950: 'vsol', 34592: 'cdata', 3320: 'bdcom', 2011: 'huawei', 3902: 'zte', 5875: 'fiberhome', 25355: 'hioso' };
 
 export const profilesFor = (brand, enterprise) => {
   const first = [ENTERPRISE[enterprise], ...(TABLES[brand] ? [brand] : SAME_AS[brand] ?? [])].filter(Boolean);
@@ -150,7 +161,7 @@ export function dbm(v, invalid = [], positive = false) {
 
 function session(t) {
   return snmp.createSession(t.host, t.community, {
-    port: t.port ?? 161, version: t.version === '1' ? snmp.Version1 : snmp.Version2c, timeout: 2500, retries: 1,
+    port: t.port ?? 161, version: t.version === '1' ? snmp.Version1 : snmp.Version2c, timeout: 5000, retries: 1,
   });
 }
 function get(s, oids) {
@@ -167,13 +178,13 @@ function walk(s, base, max = 20000) {
     let n = 0;
     let over = false;
     const finish = () => { if (!over) { over = true; clearTimeout(idle); resolve(out); } };
-    let idle = setTimeout(finish, 6000);
+    let idle = setTimeout(finish, 12000);
     const prefix = `${base}.`;
     try {
       s.subtree(base, 30, (vbs) => {
         if (over) return true;
         clearTimeout(idle);
-        idle = setTimeout(finish, 6000);
+        idle = setTimeout(finish, 12000);
         for (const vb of vbs) {
           if (snmp.isVarbindError(vb) || !String(vb.oid).startsWith(prefix)) continue;
           out[String(vb.oid).slice(prefix.length)] = vb.value;
@@ -298,6 +309,16 @@ export async function sample(t) {
     const dump = (base, values) => { for (const [k, v] of Object.entries(values)) lines.push(`${base}.${k} = ${Buffer.isBuffer(v) ? (printable(v) ? JSON.stringify(v.toString('latin1')) : `0x${v.toString('hex')}`) : String(v)}`); };
     dump(IF_DESCR, await walk(s, IF_DESCR, 2000));
     if (id.enterprise) dump(V(id.enterprise), await walk(s, V(id.enterprise), 6000));
+    // Each known ONU column of this make too, one by one: a whole-tree walk can stop early on some boxes, and these are the ones that matter.
+    const p = ENTERPRISE[id.enterprise];
+    if (p) {
+      lines.push('', `# ${p} ONU columns`);
+      for (const table of TABLES[p]) for (const [k, oid] of Object.entries(table.cols)) {
+        const vals = await walk(s, oid, 600);
+        lines.push(`# ${k}: ${Object.keys(vals).length} rows`);
+        dump(oid, vals);
+      }
+    }
     return { identity: id, text: lines.join('\n').slice(0, 2_000_000) };
   } finally {
     s.close();

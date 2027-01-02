@@ -14,7 +14,7 @@ import { pool, enabledTenants } from './db.js';
  */
 
 export const BRANDS = {
-  vsol: 'V-SOL', huawei: 'Huawei', zte: 'ZTE', cdata: 'C-Data', hsgq: 'HSGQ', bdcom: 'BDCOM', fiberhome: 'FiberHome',
+  vsol: 'V-SOL', huawei: 'Huawei', zte: 'ZTE', cdata: 'C-Data', hsgq: 'HSGQ', hioso: 'HiOSO', bdcom: 'BDCOM', fiberhome: 'FiberHome',
   syrotech: 'Syrotech', nokia: 'Nokia', tplink: 'TP-Link', ubiquiti: 'Ubiquiti UFiber', raisecom: 'Raisecom', other: 'Other',
 };
 const PON_TYPES = ['gpon', 'epon', 'xgspon', 'xpon'];
@@ -48,7 +48,7 @@ export async function list(tenantId) {
 function makeOf(hardware) {
   const h = String(hardware ?? '');
   const hit = [[/huawei|ma56|ma58|ea5800/i, 'huawei'], [/zte|c3[0-9]{2}|c6[0-9]{2}/i, 'zte'], [/v-?sol|v16|v18|v2[0-9]{3}/i, 'vsol'],
-    [/c-?data|fd1[0-9]{3}/i, 'cdata'], [/hsgq/i, 'hsgq'], [/bdcom/i, 'bdcom'], [/fiberhome|an5516|an6000/i, 'fiberhome'], [/nokia/i, 'nokia']]
+    [/c-?data|fd1[0-9]{3}/i, 'cdata'], [/hsgq/i, 'hsgq'], [/hioso|ha73\d\d/i, 'hioso'], [/bdcom/i, 'bdcom'], [/fiberhome|an5516|an6000/i, 'fiberhome'], [/nokia/i, 'nokia']]
     .find(([re]) => re.test(h));
   return hit ? hit[1] : null;
 }
