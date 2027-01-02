@@ -48,9 +48,20 @@ export default function Olts() {
   const save = async () => {
     setBusy('save');
     try {
-      if (form.id) await api.updateOlt(form.id, form); else await api.createOlt(form);
-      store.toast(form.id ? 'OLT saved' : 'OLT added. It is checked every 5 minutes.');
-      setForm(null); load();
+      if (form.id) {
+        await api.updateOlt(form.id, form);
+        store.toast('OLT saved');
+        setForm(null); load();
+      } else {
+        // A new OLT goes straight on to its SNMP settings, so reading its ONUs is the next thing offered (Close skips it).
+        const made = await api.createOlt(form);
+        store.toast('OLT added. Set up SNMP now to read its ONUs, or close to skip.');
+        setForm(null);
+        const d = await api.olts();
+        setData(d);
+        const o = (d.olts ?? []).find((x) => x.id === made?.id);
+        if (o && canManage) setSnmpFor(o);
+      }
     } catch (e) { store.toast(e.message); } finally { setBusy(''); }
   };
   const check = async (o) => {
@@ -94,6 +105,19 @@ export default function Olts() {
         <Stat label="Clients on them" value={all.reduce((n, o) => n + Number(o.clients ?? 0), 0)} hint="across every OLT" />
         {onusRead > 0 && <Stat label="ONUs read over SNMP" value={onusRead} tone={weak ? color.rust : undefined} hint={weak ? `${weak} online with weak light (below −27 dBm)` : 'light levels all fine'} />}
       </Grid>
+
+      {canManage && data !== null && (
+        all.some((o) => !viaSo(o) && !o.snmp_enabled) ? (
+          <div style={{ padding: '10px 14px', borderRadius: 10, background: '#eef7f0', border: `1px solid ${color.line}`, fontSize: 13 }}>
+            <b>Read ONUs straight from your OLTs:</b> press <b>Set up SNMP</b> on an OLT's row below to see every ONU's status, light level and client, with no SmartOLT.
+          </div>
+        ) : !all.some((o) => !viaSo(o)) ? (
+          <div style={{ padding: '10px 14px', borderRadius: 10, background: '#eef7f0', border: `1px solid ${color.line}`, fontSize: 13 }}>
+            <b>To read ONUs over SNMP</b>, add your OLT here with <b>+ Add OLT</b> (its make, LAN address and the router in front of it). SNMP is set up right after.
+            {all.some(viaSo) ? ' OLTs that come through SmartOLT are read by SmartOLT, so they have no SNMP settings here.' : ''}
+          </div>
+        ) : null
+      )}
 
       <Card
         title="OLTs"
@@ -147,7 +171,7 @@ export default function Olts() {
               <RowActions>
                 <RowAction onClick={() => view(o)}>Clients</RowAction>
                 {!viaSo(o) && (o.snmp_enabled || o.snmp_onus > 0) && <RowAction onClick={() => setOnusFor(o)}>ONUs</RowAction>}
-                {canManage && !viaSo(o) && <RowAction onClick={() => setSnmpFor(o)}>SNMP</RowAction>}
+                {canManage && !viaSo(o) && <RowAction tone={o.snmp_enabled ? undefined : color.green} onClick={() => setSnmpFor(o)}>{o.snmp_enabled ? 'SNMP' : 'Set up SNMP'}</RowAction>}
                 {viaSo(o) && <RowAction tone={color.green} onClick={() => navigate('/smartolt')}>Open in SmartOLT</RowAction>}
                 {!viaSo(o) && o.ip && <RowAction onClick={() => check(o)}>{busy === o.id ? 'Checking…' : 'Check now'}</RowAction>}
                 {!viaSo(o) && o.ip && <RowAction onClick={() => window.open(`http://${o.ip}${o.web_port && o.web_port !== 80 ? `:${o.web_port}` : ''}`, '_blank', 'noopener')}>Open</RowAction>}
@@ -187,7 +211,10 @@ export default function Olts() {
         title={form?.id ? `Edit ${form.name}` : 'Add an OLT'}
         onClose={() => !busy && setForm(null)}
         width={620}
-        footer={<><Button onClick={() => setForm(null)}>Cancel</Button><Button variant="primary" onClick={save} disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : 'Save'}</Button></>}
+        footer={<>
+          {form?.id && <Button onClick={() => { const o = all.find((x) => x.id === form.id); setForm(null); if (o) setSnmpFor(o); }}>SNMP settings…</Button>}
+          <Button onClick={() => setForm(null)}>Cancel</Button><Button variant="primary" onClick={save} disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : 'Save'}</Button>
+        </>}
       >
         {form && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
