@@ -4435,3 +4435,5 @@ create table if not exists olt_onus (
 );
 create index if not exists olt_onus_tenant on olt_onus (tenant_id, olt_id);
 create index if not exists olt_onus_subscriber on olt_onus (subscriber_id);
+-- Link ONUs to clients by their router's MAC (RADIUS Calling-Station-Id), per OLT; on unless switched off.
+alter table olts add column if not exists snmp_match_mac boolean not null default true;

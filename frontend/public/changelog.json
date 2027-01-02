@@ -663,7 +663,8 @@
       "OLTs of any make can now be read straight over SNMP, with no SmartOLT: press SNMP on an OLT, type its read-only community, open the path through its router, and Test. Every 5 minutes each ONU's status, light level and distance are read and matched to its client, shown under ONUs and on the client's page, with an alert when a whole PON goes dark at once.",
       "All 28 hotspot templates now look different from each other, not just in colour: a till receipt, market price tags, a magazine advert, ticket stubs, neo-brutalist, soft 3-D, a price table, a trail, a terminal, a bar menu board, Swiss minimal and more. Portal design now previews every template as the real page.",
       "OLTs: SNMP is easier to find: a new OLT goes straight on to its SNMP settings, each OLT row has a Set up SNMP button, and editing an OLT has SNMP settings too.",
-      "OLTs over SNMP now read HiOSO EPON OLTs (HA7302, HA7304…): each ONU's status, light level, MAC, name and distance. HiOSO is also in the list of makes."
+      "OLTs over SNMP now read HiOSO EPON OLTs (HA7302, HA7304…): each ONU's status, light level, MAC, name and distance. HiOSO is also in the list of makes.",
+      "OLTs over SNMP: ONUs are now read every 2 minutes (was 5), and an ONU is linked to its client automatically when its MAC matches the MAC the client's PPPoE connection dials from (or is within 4 of it). Switch the MAC matching off per OLT in its SNMP settings."
     ]
   }
 ]

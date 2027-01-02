@@ -118,9 +118,9 @@ export function startJobs() {
   // Late payment fees, for ISPs that switched them on (billing-extras.js).
   cron.schedule('30 7 * * *', safely('lateFees', () => import('./billing-extras.js').then((m) => m.chargeLateFees())));
   // CPU, memory and uptime of every online router, with alerts (router-health.js).
-  cron.schedule('*/5 * * * *', safely('oltCheck', () => import('./olts.js').then((m) => m.checkAll())
-    // Then the ONUs of every OLT with SNMP on: status, light level, and which client each one feeds (olt-snmp.js).
-    .then(() => import('./olt-snmp.js')).then((m) => m.pollAll())));
+  cron.schedule('*/5 * * * *', safely('oltCheck', () => import('./olts.js').then((m) => m.checkAll())));
+  // The ONUs of every OLT with SNMP on, every 2 minutes: status, light level, and which client each one feeds (olt-snmp.js).
+  cron.schedule('*/2 * * * *', safely('oltSnmp', () => import('./olt-snmp.js').then((m) => m.pollAll())));
   cron.schedule('17 * * * *', safely('cpeBrands', () => import('./cpe-brand.js').then((m) => m.detectAll())));
   cron.schedule('2-59/5 * * * *', safely('routerHealth', () => import('./router-health.js').then((m) => m.sampleRouterHealth())));
   // SmartOLT: who is online (light, every 5 minutes), the full ONU list (hourly — SmartOLT limits it), and

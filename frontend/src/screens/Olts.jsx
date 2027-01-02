@@ -94,7 +94,7 @@ export default function Olts() {
   return (
     <Screen
       title="OLTs"
-      subtitle="Your OLTs, whatever the make: V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM and more. Watched every 5 minutes from the router in front of each."
+      subtitle="Your OLTs, whatever the make: V-SOL, Huawei, ZTE, C-Data, HSGQ, BDCOM and more. Watched every 5 minutes from the router in front of each; with SNMP on, their ONUs are read every 2 minutes."
       actions={canManage ? <Button variant="primary" onClick={() => setForm({ ...BLANK })}>+ Add OLT</Button> : null}
     >
       <OltTabs />

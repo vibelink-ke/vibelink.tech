@@ -370,6 +370,11 @@ export async function saveSettings(tenantId, id, b) {
   await pool.query(
     `update olts set snmp_enabled=$3, snmp_version=$4, snmp_community_enc=$5, snmp_via=$6, snmp_port=$7 where tenant_id=$1 and id=$2`,
     [tenantId, id, enabled, version, enc, via, port]);
+  // Its own column, added later: a database without it yet still saves everything else.
+  if (b && 'matchMac' in b) {
+    await pool.query('update olts set snmp_match_mac=$3 where tenant_id=$1 and id=$2', [tenantId, id, b.matchMac !== false])
+      .catch((e) => { if (!/snmp_match_mac/.test(e.message)) throw e; });
+  }
   return { ok: true };
 }
 
@@ -488,6 +493,8 @@ async function store(o, onus) {
       `delete from olt_onus where olt_id=$1 and status='gone' and seen_at < now() - interval '30 days' and link_source is distinct from 'manual'`, [o.id]);
   }
   await autoLink(o);
+  // Then by the client's router MAC, and the client's OLT and port follow again for any matched here.
+  if (await macLink(o).catch((e) => { console.warn('olt snmp maclink', e.message); return 0; })) await autoLink(o);
   await ponAlerts(o, was, onus);
 }
 
@@ -511,6 +518,65 @@ async function autoLink(o) {
         and (s.olt_id is distinct from u.olt_id or s.olt_port is distinct from u.port)`, [o.id]);
 }
 
+/**
+ * Match ONUs to clients by MAC: the ONU's MAC as the OLT reports it against the MAC each PPPoE client last dialled from (RADIUS
+ * Calling-Station-Id). An ONU that dials PPPoE itself (router mode) dials from its own MAC, or one a few numbers above or below it (its
+ * WAN port), so an exact match wins, and otherwise one that differs only in the last byte by up to 4. Only when exactly one client
+ * fits, only for ONUs not linked yet, and never a client who already has an ONU. Switched off per OLT in its SNMP settings.
+ */
+async function macLink(o) {
+  if (o.snmp_match_mac === false) return 0;
+  const { rows: onus } = await pool.query(
+    `select id, mac from olt_onus where olt_id=$1 and subscriber_id is null and link_source is null and mac is not null and status <> 'gone'`, [o.id]);
+  if (!onus.length) return 0;
+  const { rows: seen } = await pool.query(
+    `select distinct on (s.id) s.id, lower(regexp_replace(r.callingstationid, '[^0-9a-fA-F]', '', 'g')) as hex
+       from subscribers s
+       join radacct r on r.username = s.pppoe_user
+      where s.tenant_id = $1 and s.pppoe_user is not null and coalesce(r.callingstationid, '') <> ''
+        and r.acctstarttime > now() - interval '60 days'
+        and r.nasipaddress in (select host from routers where tenant_id = $1)
+        and not exists (select 1 from olt_onus x where x.subscriber_id = s.id and x.status <> 'gone')
+      order by s.id, r.acctstarttime desc`, [o.tenant_id]);
+  let linked = 0;
+  for (const m of macMatches(onus, seen)) {
+    const { rowCount } = await pool.query(
+      `update olt_onus set subscriber_id=$2, link_source=$3 where id=$1 and subscriber_id is null and link_source is null`, [m.onuId, m.sid, m.how]);
+    linked += rowCount;
+  }
+  return linked;
+}
+
+/** ONUs [{ id, mac }] against clients [{ id, hex }]: which ONU goes to which client, and how ('mac' exact, 'mac-near' within 4). */
+export function macMatches(onus, seen) {
+  const exact = new Map();
+  const near = new Map();
+  for (const r of seen) {
+    const hex = String(r.hex ?? '').toLowerCase().replace(/[^0-9a-f]/g, '');
+    if (hex.length !== 12) continue;
+    exact.set(hex, [...(exact.get(hex) ?? []), r.id]);
+    const k = hex.slice(0, 10);
+    near.set(k, [...(near.get(k) ?? []), { id: r.id, last: parseInt(hex.slice(10), 16) }]);
+  }
+  const used = new Set();
+  const out = [];
+  // Exact matches first, so a near match can never take a client that an exact one needs.
+  const pending = [];
+  for (const u of onus) {
+    const hex = String(u.mac ?? '').toLowerCase().replace(/[^0-9a-f]/g, '');
+    if (hex.length !== 12) continue;
+    const e = [...new Set(exact.get(hex) ?? [])];
+    if (e.length === 1 && !used.has(e[0])) { used.add(e[0]); out.push({ onuId: u.id, sid: e[0], how: 'mac' }); }
+    else if (!e.length) pending.push({ u, hex });
+  }
+  for (const { u, hex } of pending) {
+    const last = parseInt(hex.slice(10), 16);
+    const c = [...new Set((near.get(hex.slice(0, 10)) ?? []).filter((x) => x.last !== last && Math.abs(x.last - last) <= 4).map((x) => x.id))];
+    if (c.length === 1 && !used.has(c[0])) { used.add(c[0]); out.push({ onuId: u.id, sid: c[0], how: 'mac-near' }); }
+  }
+  return out;
+}
+
 async function ponAlerts(o, was, onus) {
   const dropped = new Map();
   for (const u of onus) {
@@ -527,9 +593,18 @@ async function ponAlerts(o, was, onus) {
   await notifyOwner(o.tenant_id, `OLT ${o.name}: ${what} went offline at the same time. Likely a fibre cut or splitter fault.`, { url: '/olts' }).catch(() => {});
 }
 
-/** Every 5 minutes: every OLT with SNMP on, for every ISP with the OLT watch on. One OLT failing does not stop the rest. */
+/**
+ * Every 2 minutes: every OLT with SNMP on, for every ISP with the ONU read on. One OLT failing does not stop the rest. A slow OLT can make
+ * one round take longer than 2 minutes, so a round that is still going is left to finish rather than started twice.
+ */
+let polling = false;
 export async function pollAll() {
-  const { rows } = await pool.query(`${OLT_SQL} where o.snmp_enabled and o.tenant_id in (${enabledTenants})`, ['oltCheck']);
+  if (polling) return { skipped: 'the previous read is still running' };
+  polling = true;
+  try { return await pollRound(); } finally { polling = false; }
+}
+async function pollRound() {
+  const { rows } = await pool.query(`${OLT_SQL} where o.snmp_enabled and o.tenant_id in (${enabledTenants})`, ['oltSnmp']);
   let ok = 0;
   for (const o of rows) {
     try {

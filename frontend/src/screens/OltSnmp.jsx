@@ -19,12 +19,19 @@ const ago = (iso) => {
 };
 // A LAN address (10.x, 172.16–31.x, 192.168.x, 100.64–127.x): reachable only from the router in front of it, not from this server.
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+// How an ONU came to be linked to its client, for the little tag beside the client.
+const LINKED = {
+  auto: ['serial/name', 'Matched by the ONU\'s serial or its name on the OLT'],
+  mac: ['MAC', 'The ONU\'s MAC is the one this client\'s PPPoE connection dials from'],
+  'mac-near': ['MAC ≈', 'The ONU\'s MAC is within 4 of the one this client dials from (usually the ONU\'s WAN port)'],
+  manual: ['by hand', 'Linked by hand'],
+};
 const PROFILE = { vsol: 'V-SOL tables', cdata: 'C-Data tables', bdcom: 'BDCOM tables', huawei: 'Huawei tables', zte: 'ZTE tables', fiberhome: 'FiberHome tables', 'if-mib': 'standard interface list (no light levels)' };
 
 export function SnmpModal({ olt, routerName, onClose, onSaved }) {
   const store = useStore();
   const [f, setF] = useState({
-    enabled: olt.snmp_enabled ?? false, community: '', version: olt.snmp_version ?? '2c',
+    enabled: olt.snmp_enabled ?? false, community: '', version: olt.snmp_version ?? '2c', matchMac: olt.snmp_match_mac !== false,
     // The database default is 'direct', so on first setup an OLT with a router in front of it starts on 'through the router'.
     via: (!olt.snmp_enabled && olt.router_id) || olt.snmp_nat_port ? 'router' : (olt.snmp_via ?? 'direct'), port: olt.snmp_port ?? '',
   });
@@ -68,12 +75,16 @@ export function SnmpModal({ olt, routerName, onClose, onSaved }) {
       </>}
     >
       <p style={{ fontSize: 13, color: color.muted, marginTop: 0 }}>
-        Reads every ONU on this OLT every 5 minutes: online or not, light level, distance, MAC or serial, and the client it feeds.
+        Reads every ONU on this OLT every 2 minutes: online or not, light level, distance, MAC or serial, and the client it feeds.
         Turn SNMP on in the OLT's own web page with a <b>read-only</b> community first.
       </p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <Field label="Read the OLT over SNMP" span={2}>
-          <Toggle checked={!!f.enabled} onChange={(v) => setF((x) => ({ ...x, enabled: v }))} label={f.enabled ? 'On' : 'Off'} detail="Every 5 minutes, with the OLT watch" />
+          <Toggle checked={!!f.enabled} onChange={(v) => setF((x) => ({ ...x, enabled: v }))} label={f.enabled ? 'On' : 'Off'} detail="Every 2 minutes" />
+        </Field>
+        <Field label="Link ONUs to clients by MAC" span={2}>
+          <Toggle checked={!!f.matchMac} onChange={(v) => setF((x) => ({ ...x, matchMac: v }))} label={f.matchMac ? 'On' : 'Off'}
+            detail="An ONU whose MAC matches the MAC a PPPoE client dials from (or is within 4 of it, as an ONU's WAN port often is) is put on that client" />
         </Field>
         <Field label="Community" hint={olt.snmp_has_community ? 'Set. Type a new one only to change it.' : 'As set in the OLT, often "public"'}>
           <Input type="password" autoComplete="off" value={f.community} onChange={set('community')} placeholder={olt.snmp_has_community ? '••••••••' : ''} />
@@ -175,7 +186,7 @@ export function OnusDrawer({ olt, onClose }) {
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search port, name, MAC, client" style={{ maxWidth: 240 }} />
       </div>
       {rows === null ? <span style={{ fontSize: 13 }}>Loading…</span> : !list.length ? (
-        <p style={{ fontSize: 13, color: color.muted }}>{rows.length ? 'Nothing matches.' : 'No ONUs read yet. Press Test SNMP on the OLT, or wait for the next 5-minute read.'}</p>
+        <p style={{ fontSize: 13, color: color.muted }}>{rows.length ? 'Nothing matches.' : 'No ONUs read yet. Press Test SNMP on the OLT, or wait for the next read (every 2 minutes).'}</p>
       ) : (
         <div style={{ border: `1px solid ${color.line}`, borderRadius: 8, overflow: 'hidden' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.3fr 0.8fr 0.9fr 0.6fr 1.4fr', gap: 8, padding: '7px 10px', fontSize: 11, fontWeight: 700, color: color.muted, textTransform: 'uppercase', background: '#fafaf7' }}>
@@ -203,6 +214,7 @@ export function OnusDrawer({ olt, onClose }) {
                 {u.subscriber_id
                   ? <span onClick={() => navigate(`/clients/${u.subscriber_id}`)} style={{ cursor: 'pointer', fontWeight: 600 }}>{u.subscriber_name} <span style={{ color: color.muted, fontWeight: 400 }}>· {u.account_code}</span></span>
                   : <span style={{ color: color.muted }}>—</span>}
+                {u.subscriber_id && LINKED[u.link_source] && <span title={LINKED[u.link_source][1]} style={{ fontSize: 10.5, fontWeight: 700, padding: '1px 6px', borderRadius: 6, background: '#eef0fb', color: '#4a55a2' }}>{LINKED[u.link_source][0]}</span>}
                 {canManage && <span onClick={() => setLinking({ onu: u, subscriberId: u.subscriber_id ?? '' })} style={{ color: color.green, fontWeight: 600, cursor: 'pointer', fontSize: 12 }}>{u.subscriber_id ? 'Change' : 'Link'}</span>}
               </span>
             </div>
@@ -210,7 +222,7 @@ export function OnusDrawer({ olt, onClose }) {
         </div>
       )}
       <p style={{ fontSize: 12, color: color.muted }}>
-        Clients are linked on their own when the ONU's serial matches theirs, or when the ONU's name on the OLT is their PPPoE login or account number.
+        Clients are linked on their own when the ONU's serial matches theirs, when the ONU's name on the OLT is their PPPoE login or account number, or when the ONU's MAC matches the MAC their PPPoE connection dials from (switch that off in the OLT's SNMP settings).
         Light: green is good, amber below −25 dBm, red below −27 dBm.
       </p>
 
