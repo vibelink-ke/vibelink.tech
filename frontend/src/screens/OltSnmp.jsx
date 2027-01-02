@@ -17,13 +17,16 @@ const ago = (iso) => {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
 };
+// A LAN address (10.x, 172.16–31.x, 192.168.x, 100.64–127.x): reachable only from the router in front of it, not from this server.
+const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
 const PROFILE = { vsol: 'V-SOL tables', cdata: 'C-Data tables', bdcom: 'BDCOM tables', huawei: 'Huawei tables', zte: 'ZTE tables', fiberhome: 'FiberHome tables', 'if-mib': 'standard interface list (no light levels)' };
 
 export function SnmpModal({ olt, routerName, onClose, onSaved }) {
   const store = useStore();
   const [f, setF] = useState({
     enabled: olt.snmp_enabled ?? false, community: '', version: olt.snmp_version ?? '2c',
-    via: olt.snmp_via ?? (olt.router_id ? 'router' : 'direct'), port: olt.snmp_port ?? '',
+    // The database default is 'direct', so on first setup an OLT with a router in front of it starts on 'through the router'.
+    via: (!olt.snmp_enabled && olt.router_id) || olt.snmp_nat_port ? 'router' : (olt.snmp_via ?? 'direct'), port: olt.snmp_port ?? '',
   });
   const [busy, setBusy] = useState('');
   const [result, setResult] = useState(null);
@@ -83,6 +86,11 @@ export function SnmpModal({ olt, routerName, onClose, onSaved }) {
           ]} />
         </Field>
         {f.via === 'direct' && <Field label="SNMP port" hint="161 if blank"><Input value={f.port} onChange={set('port')} inputMode="numeric" placeholder="161" /></Field>}
+        {f.via === 'direct' && PRIVATE.test(String(olt.ip ?? '')) && (
+          <div style={{ gridColumn: '1 / -1', padding: '10px 12px', borderRadius: 8, background: color.rustBg, color: color.rust, fontSize: 13 }}>
+            <b>{olt.ip} is a private LAN address</b>, which this server cannot reach directly. Choose <b>Through {routerName ?? 'its router'}</b> above, then <b>Open the path</b>.
+          </div>
+        )}
       </div>
 
       {f.via === 'router' && (
