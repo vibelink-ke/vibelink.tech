@@ -87,7 +87,7 @@ export function SnmpModal({ olt, routerName, onClose, onSaved }) {
             detail="An ONU whose MAC matches the MAC a PPPoE client dials from (or is within 4 of it, as an ONU's WAN port often is) is put on that client" />
         </Field>
         <Field label="Community" hint={olt.snmp_has_community ? 'Set. Type a new one only to change it.' : 'As set in the OLT, often "public"'}>
-          <Input type="password" autoComplete="off" value={f.community} onChange={set('community')} placeholder={olt.snmp_has_community ? '••••••••' : ''} />
+          <Input type="password" autoComplete="new-password" name="olt-snmp-community" data-lpignore="true" data-1p-ignore="true" value={f.community} onChange={set('community')} placeholder={olt.snmp_has_community ? '••••••••' : ''} />
         </Field>
         <Field label="Version"><Select value={f.version} onChange={set('version')} options={[{ value: '2c', label: 'v2c (most OLTs)' }, { value: '1', label: 'v1 (older OLTs)' }]} /></Field>
         <Field label="How this server reaches it" span={2}>

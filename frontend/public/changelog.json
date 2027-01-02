@@ -665,7 +665,8 @@
       "OLTs: SNMP is easier to find: a new OLT goes straight on to its SNMP settings, each OLT row has a Set up SNMP button, and editing an OLT has SNMP settings too.",
       "OLTs over SNMP now read HiOSO EPON OLTs (HA7302, HA7304…): each ONU's status, light level, MAC, name and distance. HiOSO is also in the list of makes.",
       "OLTs over SNMP: ONUs are now read every 2 minutes (was 5), and an ONU is linked to its client automatically when its MAC matches the MAC the client's PPPoE connection dials from (or is within 4 of it). Switch the MAC matching off per OLT in its SNMP settings.",
-      "Menu: a group like OLTs now closes again when you go to a page outside it, and opens on its own when you are on one of its pages."
+      "Menu: a group like OLTs now closes again when you go to a page outside it, and opens on its own when you are on one of its pages.",
+      "Tables: the browser no longer fills your saved email into a table's Search box (which hid every row until a refresh, e.g. on OLTs after saving SNMP settings)."
     ]
   }
 ]

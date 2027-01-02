@@ -84,8 +84,18 @@ export function TableToolbar({ t, total, always = false, extra = null }) {
       {extra}
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: color.muted }}>
         Search:
+        {/* A browser's password manager took this for a login box whenever a password field was open on the page (an SNMP community,
+            a router password) and put the saved email in it, hiding every row until a refresh. Read-only until it is clicked, which
+            autofill leaves alone, and marked as not a username for the browser and password managers. */}
         <input
           type="search"
+          name="vl-table-search"
+          autoComplete="off"
+          data-lpignore="true"
+          data-1p-ignore="true"
+          data-form-type="other"
+          ref={(el) => { if (el && !el.dataset.armed) { el.dataset.armed = '1'; el.readOnly = true; } }}
+          onFocus={(e) => { e.target.readOnly = false; }}
           value={t.query}
           onChange={(e) => t.search(e.target.value)}
           placeholder="Search…"
