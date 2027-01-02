@@ -658,7 +658,8 @@
       "TR-069: light level on ONUs, online status, uptime and firmware, a search, a one-tap 'use the client's own login', and setup steps with the ACS address.",
       "Networks: 'In use' and utilisation now count the addresses actually taken in each pool (static IPs plus people connected now), warn when a pool is nearly full, and show addresses given to two clients. Editing a pool's range now checks it does not overlap another.",
       "Sales app: the package a lead wants can be picked when adding them, before checking coverage.",
-      "The menu now has one OLTs entry with All OLTs, SmartOLT and TR-069 devices under it, and tabs at the top of each to move between them."
+      "The menu now has one OLTs entry with All OLTs, SmartOLT and TR-069 devices under it, and tabs at the top of each to move between them.",
+      "All OLTs now also lists the OLTs SmartOLT manages, marked 'via SmartOLT', with how many of their ONUs are online and the clients on them, so every OLT is in one place."
     ]
   }
 ]

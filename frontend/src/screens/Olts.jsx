@@ -31,7 +31,13 @@ export default function Olts() {
   const load = () => api.olts().then(setData).catch((e) => { setData({ olts: [], brands: {} }); store.toast(e.message); });
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const olts = data?.olts ?? [];
+  const all = data?.olts ?? [];
+  // Where an OLT comes from: added here, or managed in SmartOLT (read-only here). The filter shows only when there are both.
+  const [from, setFrom] = useState('all');
+  const olts = from === 'all' ? all : all.filter((o) => o.source === from);
+  const viaSo = (o) => o.source === 'smartolt';
+  const makeText = (o) => (o.model && o.brand_name && String(o.model).toLowerCase().includes(String(o.brand_name).toLowerCase())
+    ? o.model : [o.brand_name, o.model].filter(Boolean).join(' ') || '—');
   const brands = Object.entries(data?.brands ?? {}).map(([value, label]) => ({ value, label }));
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -64,8 +70,8 @@ export default function Olts() {
     ponPorts: o.pon_ports ?? '', routerId: o.router_id ?? '', location: o.location ?? '', notes: o.notes ?? '',
   });
 
-  const up = olts.filter((o) => o.status === 'up').length;
-  const down = olts.filter((o) => o.status === 'down').length;
+  const up = all.filter((o) => o.status === 'up').length;
+  const down = all.filter((o) => o.status === 'down').length;
 
   return (
     <Screen
@@ -75,28 +81,45 @@ export default function Olts() {
     >
       <OltTabs />
       <Grid min={180} gap={12}>
-        <Stat label="OLTs" value={olts.length} hint="of any make" />
+        <Stat label="OLTs" value={all.length} hint={all.some(viaSo) ? `${all.filter(viaSo).length} through SmartOLT` : 'of any make'} />
         <Stat label="Answering" value={up} hint="at the last check" />
         <Stat label="Not answering" value={down} tone={down ? color.rust : undefined} hint={down ? 'the owner has been told' : 'all well'} />
-        <Stat label="Clients on them" value={olts.reduce((n, o) => n + Number(o.clients ?? 0), 0)} hint="set on each client's page" />
+        <Stat label="Clients on them" value={all.reduce((n, o) => n + Number(o.clients ?? 0), 0)} hint="across every OLT" />
       </Grid>
 
-      <Card title="OLTs">
+      <Card
+        title="OLTs"
+        subtitle="Every OLT in one place: the ones added here and the ones SmartOLT manages"
+        actions={all.some(viaSo) && all.some((o) => !viaSo(o)) ? (
+          <span style={{ display: 'inline-flex', gap: 4 }}>
+            {[['all', `All (${all.length})`], ['own', `Added here (${all.filter((o) => !viaSo(o)).length})`], ['smartolt', `SmartOLT (${all.filter(viaSo).length})`]].map(([k, t]) => (
+              <Button key={k} size="sm" variant={from === k ? 'primary' : 'default'} onClick={() => setFrom(k)}>{t}</Button>
+            ))}
+          </span>
+        ) : null}
+      >
         <Table
           rowKey={(o) => o.id}
           empty={data === null ? 'Loading…' : 'No OLTs yet. Add one to watch it and put clients on it.'}
           rows={olts}
           columns={[
-            { key: 'name', label: 'OLT', render: (o) => <><b>{o.name}</b>{o.location && <div style={{ fontSize: 11.5, color: color.muted }}>{o.location}</div>}</> },
-            { key: 'brand', label: 'Make', render: (o) => `${o.brand_name}${o.model ? ` ${o.model}` : ''}` },
+            { key: 'name', label: 'OLT', render: (o) => (
+              <>
+                <b>{o.name}</b>
+                {viaSo(o) && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, padding: '1px 6px', borderRadius: 6, background: '#eef0fb', color: '#4a55a2' }}>via SmartOLT</span>}
+                {o.location && <div style={{ fontSize: 11.5, color: color.muted }}>{o.location}</div>}
+              </>
+            ) },
+            { key: 'brand', label: 'Make', render: makeText },
             { key: 'ip', label: 'Address', render: (o) => (o.ip ? <span style={{ fontFamily: font.mono, fontSize: 12.5 }}>{o.ip}</span> : <span style={{ color: color.muted }}>not set</span>) },
-            { key: 'router', label: 'Behind', render: (o) => o.router_name ?? <span style={{ color: color.muted }}>this server</span> },
-            { key: 'pon', label: 'PON', render: (o) => [o.pon_type?.toUpperCase().replace('XGSPON', 'XGS-PON'), o.pon_ports ? `${o.pon_ports} ports` : null].filter(Boolean).join(' · ') || '—' },
+            { key: 'router', label: 'Watched by', render: (o) => (viaSo(o) ? 'SmartOLT' : o.router_name ?? <span style={{ color: color.muted }}>this server</span>) },
+            { key: 'pon', label: 'PON', render: (o) => viaSo(o) ? `${o.onus} ONU${o.onus === 1 ? '' : 's'}` : [o.pon_type?.toUpperCase().replace('XGSPON', 'XGS-PON'), o.pon_ports ? `${o.pon_ports} ports` : null].filter(Boolean).join(' · ') || '—' },
             { key: 'clients', label: 'Clients', align: 'right', render: (o) => o.clients },
             { key: 'status', label: 'Status', render: (o) => (
               <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                 <Badge tone={o.status === 'up' ? 'active' : o.status === 'down' ? 'down' : 'default'}>{o.status === 'up' ? 'Up' : o.status === 'down' ? 'Down' : 'Not checked'}</Badge>
                 <span style={{ fontSize: 11.5, color: color.muted }}>
+                  {viaSo(o) && o.onus ? `${o.onus_online} of ${o.onus} ONUs online · ` : ''}
                   {o.status === 'up' && o.latency_ms != null ? `${Math.round(o.latency_ms)} ms · ` : ''}
                   {o.status === 'down' && o.down_since ? `since ${ago(o.down_since).replace(' ago', '')} · ` : ''}
                   {o.checked_at ? ago(o.checked_at) : ''}
@@ -106,23 +129,24 @@ export default function Olts() {
             { key: 'a', label: '', align: 'right', render: (o) => (
               <RowActions>
                 <RowAction onClick={() => view(o)}>Clients</RowAction>
-                {o.ip && <RowAction onClick={() => check(o)}>{busy === o.id ? 'Checking…' : 'Check now'}</RowAction>}
-                {o.ip && <RowAction onClick={() => window.open(`http://${o.ip}${o.web_port && o.web_port !== 80 ? `:${o.web_port}` : ''}`, '_blank', 'noopener')}>Open</RowAction>}
-                {canManage && <RowAction tone={color.green} onClick={() => edit(o)}>Edit</RowAction>}
-                {canManage && <RowAction tone={color.rust} onClick={() => remove(o)}>Delete</RowAction>}
+                {viaSo(o) && <RowAction tone={color.green} onClick={() => navigate('/smartolt')}>Open in SmartOLT</RowAction>}
+                {!viaSo(o) && o.ip && <RowAction onClick={() => check(o)}>{busy === o.id ? 'Checking…' : 'Check now'}</RowAction>}
+                {!viaSo(o) && o.ip && <RowAction onClick={() => window.open(`http://${o.ip}${o.web_port && o.web_port !== 80 ? `:${o.web_port}` : ''}`, '_blank', 'noopener')}>Open</RowAction>}
+                {canManage && !viaSo(o) && <RowAction tone={color.green} onClick={() => edit(o)}>Edit</RowAction>}
+                {canManage && !viaSo(o) && <RowAction tone={color.rust} onClick={() => remove(o)}>Delete</RowAction>}
               </RowActions>
             ) },
           ]}
         />
       </Card>
       <p style={{ fontSize: 12.5, color: color.muted, margin: 0 }}>
-        Put a client on an OLT from their own page (Services → OLT). "Open" works from a computer on the same network as the OLT.
+        Put a client on an OLT from their own page (Services → OLT); a SmartOLT OLT's clients come from their linked ONUs, and its status from whether its ONUs are online. "Open" works from a computer on the same network as the OLT.
         Light levels per ONU come from SmartOLT or TR-069; reading them straight from each make of OLT is not built yet.
       </p>
 
       <Drawer open={!!viewing} title={viewing?.olt?.name ?? ''} subtitle="Clients on this OLT" onClose={() => setViewing(null)}>
         {viewing && (viewing.clients === null ? <span style={{ fontSize: 13 }}>Loading…</span> : !viewing.clients.length
-          ? <p style={{ fontSize: 13, color: color.muted }}>No clients are on this OLT yet. Set it on a client's page.</p>
+          ? <p style={{ fontSize: 13, color: color.muted }}>{viaSo(viewing.olt) ? 'No client is linked to an ONU on this OLT yet. Link them on the SmartOLT page.' : 'No clients are on this OLT yet. Set it on a client\'s page.'}</p>
           : (
             <div style={{ display: 'flex', flexDirection: 'column', border: `1px solid ${color.line}`, borderRadius: 8 }}>
               {viewing.clients.map((c) => (

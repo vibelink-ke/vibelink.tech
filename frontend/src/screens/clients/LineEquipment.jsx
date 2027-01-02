@@ -97,7 +97,7 @@ export default function LineEquipment({ line }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Field label="OLT" hint={olts && !olts.length ? 'No OLTs yet: add them under Networks → OLTs' : undefined}>
               <Select value={olt.oltId} onChange={(e) => setOlt((o) => ({ ...o, oltId: e.target.value }))}
-                options={[{ value: '', label: olts === null ? 'Loading…' : 'None' }, ...(olts ?? []).map((o) => ({ value: o.id, label: `${o.name} (${o.brand_name})` }))]} />
+                options={[{ value: '', label: olts === null ? 'Loading…' : 'None' }, ...(olts ?? []).filter((o) => o.source !== 'smartolt').map((o) => ({ value: o.id, label: `${o.name} (${o.brand_name})` }))]} />
             </Field>
             <Field label="PON port" hint="Optional, e.g. 0/1/3 or 1/2">
               <Input value={olt.port} onChange={(e) => setOlt((o) => ({ ...o, port: e.target.value }))} disabled={!olt.oltId} maxLength={30} />

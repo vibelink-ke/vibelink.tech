@@ -29,7 +29,46 @@ export async function list(tenantId) {
             (select count(*)::int from subscribers s where s.tenant_id = o.tenant_id and s.olt_id = o.id) as clients
        from olts o left join routers r on r.id = o.router_id
       where o.tenant_id=$1 order by o.name`, [tenantId]);
-  return rows.map((o) => ({ ...o, brand_name: BRANDS[o.brand] ?? o.brand }));
+  const own = rows.map((o) => ({ ...o, source: 'own', brand_name: BRANDS[o.brand] ?? o.brand }));
+  return [...own, ...(await smartoltOlts(tenantId))].sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
+}
+
+/** The make, from SmartOLT's hardware text ("Huawei MA5608T", "ZTE-C320", "V1600G"…). */
+function makeOf(hardware) {
+  const h = String(hardware ?? '');
+  const hit = [[/huawei|ma56|ma58|ea5800/i, 'huawei'], [/zte|c3[0-9]{2}|c6[0-9]{2}/i, 'zte'], [/v-?sol|v16|v18|v2[0-9]{3}/i, 'vsol'],
+    [/c-?data|fd1[0-9]{3}/i, 'cdata'], [/hsgq/i, 'hsgq'], [/bdcom/i, 'bdcom'], [/fiberhome|an5516|an6000/i, 'fiberhome'], [/nokia/i, 'nokia']]
+    .find(([re]) => re.test(h));
+  return hit ? hit[1] : null;
+}
+
+/**
+ * The OLTs SmartOLT manages, in the same list, so every OLT is in one place. Their status comes from their ONUs (SmartOLT
+ * reports those every few minutes): up while any ONU on it is online, down when every one of them is off. They are changed in
+ * SmartOLT itself, not here. An ISP without SmartOLT, or a database without its tables, simply has none.
+ */
+async function smartoltOlts(tenantId) {
+  const { rows } = await pool.query(
+    `select o.olt_id, o.name, o.ip, o.hardware, o.updated_at,
+            count(u.*)::int as onus,
+            count(u.*) filter (where u.status = 'online')::int as onus_online,
+            count(distinct u.subscriber_id)::int as clients,
+            max(u.seen_at) as seen_at
+       from smartolt_olts o
+       join smartolt_config c on c.tenant_id = o.tenant_id and c.enabled
+       left join smartolt_onus u on u.tenant_id = o.tenant_id and u.olt_id = o.olt_id
+      where o.tenant_id = $1
+      group by o.olt_id, o.name, o.ip, o.hardware, o.updated_at`, [tenantId]).catch(() => ({ rows: [] }));
+  return rows.map((o) => {
+    const brand = makeOf(o.hardware);
+    return {
+      id: `so:${o.olt_id}`, source: 'smartolt', name: o.name ?? `SmartOLT ${o.olt_id}`, ip: o.ip,
+      brand, brand_name: brand ? BRANDS[brand] : 'Other', model: o.hardware,
+      clients: o.clients, onus: o.onus, onus_online: o.onus_online,
+      status: !o.onus ? 'unknown' : o.onus_online > 0 ? 'up' : 'down',
+      checked_at: o.seen_at ?? o.updated_at,
+    };
+  });
 }
 
 async function clean(tenantId, b) {
@@ -68,6 +107,7 @@ export async function create(tenantId, body) {
 }
 
 export async function update(tenantId, id, body) {
+  if (String(id).startsWith('so:')) throw bad('Change this OLT in SmartOLT itself.');
   const o = await clean(tenantId, body);
   const { rows: [row] } = await pool.query(
     `update olts set name=$3, brand=$4, model=$5, ip=$6, web_port=$7, pon_type=$8, pon_ports=$9, router_id=$10, location=$11, notes=$12,
@@ -79,12 +119,21 @@ export async function update(tenantId, id, body) {
 }
 
 export async function remove(tenantId, id) {
+  if (String(id).startsWith('so:')) throw bad('This OLT comes from SmartOLT: remove it there.');
   const { rowCount } = await pool.query('delete from olts where tenant_id=$1 and id=$2', [tenantId, id]);
   if (!rowCount) throw bad('No such OLT.', 404);
 }
 
 /** The clients an OLT feeds, with their PON port. */
 export async function clients(tenantId, id) {
+  // A SmartOLT OLT: the clients linked to its ONUs, with board/port as SmartOLT names them.
+  if (String(id).startsWith('so:')) {
+    const { rows } = await pool.query(
+      `select s.id, s.name, s.account_code, s.status, concat_ws('/', u.board, u.port) as olt_port, u.sn as onu_sn
+         from smartolt_onus u join subscribers s on s.id = u.subscriber_id
+        where u.tenant_id=$1 and u.olt_id=$2 order by u.board, u.port, s.name`, [tenantId, String(id).slice(3)]);
+    return rows;
+  }
   const { rows } = await pool.query(
     `select id, name, account_code, status, olt_port, onu_sn from subscribers
       where tenant_id=$1 and olt_id=$2 order by olt_port nulls last, name`, [tenantId, id]);
@@ -93,6 +142,7 @@ export async function clients(tenantId, id) {
 
 /** Put a client on an OLT (and PON port), or take them off one. */
 export async function setClientOlt(tenantId, subscriberId, { oltId, port }) {
+  if (String(oltId ?? '').startsWith('so:')) throw bad('A SmartOLT OLT is linked through the client\'s ONU, on the SmartOLT page.');
   let olt = oltId || null;
   if (olt) {
     const { rows: [o] } = await pool.query('select 1 from olts where id=$1 and tenant_id=$2', [olt, tenantId]);
@@ -185,6 +235,7 @@ export async function checkAll() {
 
 /** "Check now" on one OLT. */
 export async function checkOne(tenantId, id) {
+  if (String(id).startsWith('so:')) throw bad('SmartOLT checks this OLT itself.');
   const { rows } = await pool.query(`${CHECK_SQL} and o.tenant_id=$1 and o.id=$2`, [tenantId, id]);
   if (!rows.length) throw bad('Give the OLT a management address first.');
   const [r] = await checkRows(rows);
