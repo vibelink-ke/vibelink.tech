@@ -16,6 +16,7 @@
  */
 import { pool } from './db.js';
 import { fmtNairobi } from './nairobi-time.js';
+import { portalStart, portalConverse, PORTAL_MENU } from './portal-assistant.js';
 
 export async function botEnabled(tenantId) {
   const { rows: [t] } = await pool.query('select chat_bot_enabled from tenants where id=$1', [tenantId]).catch(() => ({ rows: [] }));
@@ -52,7 +53,7 @@ const when = (d) => fmtNairobi(d, { dateStyle: 'medium', timeStyle: 'short' });
 const chatPhone = (chat) => (last9(chat.visitor_ref).length === 9 ? chat.visitor_ref : null);
 const isGone = (status, expires) => status === 'expired' || (expires && new Date(expires).getTime() < Date.now());
 
-async function say(chat, ...lines) {
+export async function say(chat, ...lines) {
   for (const body of lines.filter(Boolean)) {
     await pool.query("insert into chat_messages (tenant_id, chat_id, sender, body) values ($1,$2,'bot',$3)", [chat.tenant_id, chat.id, body]);
     // A WhatsApp conversation gets the answer on WhatsApp too.
@@ -61,7 +62,7 @@ async function say(chat, ...lines) {
 }
 
 /** Stop answering and get a person: the visitor is told, and sales is alerted the way it is for a chat nobody is online for. */
-async function handOff(chat, state, why) {
+export async function handOff(chat, state, why) {
   state.handed = true;
   const sms = await import('./sms.js');
   const org = await sms.orgVars(chat.tenant_id).catch(() => ({}));
@@ -82,6 +83,8 @@ export async function botStart(chat, { force = false } = {}) {
   // A known problem at this guest's site is the first thing to say: it is very likely why they are here.
   const known = await siteProblem(chat.tenant_id, await chatRouterId(chat)).catch(() => null);
   if (known) await say(chat, outageLine(known));
+  // A signed-in customer gets their own assistant: their account, tickets, package, Wi-Fi and password (portal-assistant.js).
+  if (chat.subscriber_id && await portalStart(chat).catch((e) => { console.error('portal assistant:', e.message); return false; })) return;
   const first = String(chat.display_name ?? '').trim().split(/\s+/)[0];
   await say(chat,
     `Hi${first && !/^guest$/i.test(first) ? ` ${first}` : ''}, I'm the automated assistant.`,
@@ -224,7 +227,7 @@ async function reconnectThisPhone(chat) {
   return signIn(chat, v.code);
 }
 
-async function reconnectOption(chat, state, n) {
+export async function reconnectOption(chat, state, n) {
   if (n === 13 || n === 0) return handOff(chat, state, 'asked for a person');
   if (n === 27 || n === 28) return bundleHelp(chat, state, n === 28 ? 'early' : 'left');
   if (n >= 21) return guideOption(chat, state, n);
@@ -335,7 +338,7 @@ const duration = (min) => {
 };
 
 /** The account number a customer types at the paybill: the platform's paybill wants the business's short name in front. */
-async function payAccount(tenantId, paybill, account) {
+export async function payAccount(tenantId, paybill, account) {
   try {
     const { rows: own } = await pool.query("select shortcode from tenant_payment_config where tenant_id=$1 and scope='tenant' and shortcode is not null", [tenantId]);
     if (!paybill || own.some((g) => String(g.shortcode).trim() === String(paybill).trim())) return account;
@@ -1067,6 +1070,13 @@ async function converse(chat, state, text) {
   const m = readMpesa(text);
   // A pasted M-Pesa message is in English whatever the customer speaks, so it does not change the language.
   if (!m.codes.length && /[a-z]{3,}/i.test(text)) state.sw = SWAHILI.test(text);
+  // A signed-in customer: their own menu and actions first. An answer to a question the general assistant asked (what is the fault?) still goes to it.
+  // A step it is in the middle of (a password, a Wi-Fi name) goes first: a password can look like an M-Pesa code.
+  if (chat.subscriber_id && (state.portal || (!m.codes.length && (!state.awaiting || /^\s*\d{1,2}[.)]?\s*$/.test(text) || WANTS_MENU.test(text))))) {
+    if (/^\s*\d{1,2}[.)]?\s*$/.test(text) || WANTS_MENU.test(text)) state.awaiting = null;
+    if (await portalConverse(chat, state, text)) return;
+  }
+  const menu = chat.subscriber_id ? PORTAL_MENU : MENU;
   const pick = /^\s*(2[0-8]|1[0-9]|[0-9])[.)]?\s*$/.exec(text);
   if (pick) { state.awaiting = null; return reconnectOption(chat, state, Number(pick[1])); }
   // A pasted M-Pesa message is the expected answer to the wrong-payment question; to any other open question it is a payment to look up.
@@ -1099,7 +1109,7 @@ async function converse(chat, state, text) {
     if (ABOUT_NEW.test(text) && !chat.subscriber_id) return reconnectOption(chat, state, 14);
     if (ABOUT_FAULT.test(text) && chat.subscriber_id) return reconnectOption(chat, state, 15);
   }
-  if (WANTS_MENU.test(text) && !m.codes.length) return say(chat, ...MENU);
+  if (WANTS_MENU.test(text) && !m.codes.length) return say(chat, ...menu);
   if (!m.codes.length && chat.subscriber_id && (ABOUT_ACCOUNT.test(text) || ABOUT_CONNECTING.test(text)) && await accountHelp(chat, state)) return;
   if (!m.codes.length && ABOUT_CONNECTING.test(text)) {
     const known = await siteProblem(chat.tenant_id, await chatRouterId(chat));
@@ -1123,7 +1133,7 @@ async function converse(chat, state, text) {
     state.unclear += 1;
     return say(chat, L(state,
       "Of course, I'm here to help. Tell me in a few words what is happening (for example: \"I paid but have no internet\" or \"I can't connect to the Wi-Fi\"), or pick a number:",
-      'Sawa, niko hapa kukusaidia. Niambie kwa maneno machache kinachoendelea (kwa mfano: "Nimelipa lakini sina intaneti" au "Siwezi kuunganisha Wi-Fi"), au chagua nambari:'), ...MENU);
+      'Sawa, niko hapa kukusaidia. Niambie kwa maneno machache kinachoendelea (kwa mfano: "Nimelipa lakini sina intaneti" au "Siwezi kuunganisha Wi-Fi"), au chagua nambari:'), ...menu);
   }
   state.unclear += 1;
   if (state.unclear >= 3) return handOff(chat, state, 'the assistant could not tell what was needed');

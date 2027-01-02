@@ -102,11 +102,15 @@ export default function PortalChatBubble({ me, intro = null }) {
     end.current?.scrollIntoView({ block: 'end' });
   }, [chat?.messages, open]);
 
+  const lastMsg = chat?.messages?.[chat.messages.length - 1];
+  const secret = lastMsg?.sender === 'bot' && String(lastMsg.body ?? '').startsWith('🔒');
+
   const send = async () => {
     const body = draft.trim();
     if (!body || !chat?.id) return;
     setDraft('');
-    setChat((c) => ({ ...c, messages: [...c.messages, { id: `local-${Date.now()}`, sender: 'visitor', body }] }));
+    // A password the assistant asked for (its message starts with a lock) is never shown, not even for the moment before the server blanks it.
+    setChat((c) => ({ ...c, messages: [...c.messages, { id: `local-${Date.now()}`, sender: 'visitor', body: secret ? '•••••• (hidden)' : body }] }));
     try {
       await fetch(`/chat/${chat.id}/message`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: chat.token, body }) });
     } catch {
@@ -211,7 +215,7 @@ export default function PortalChatBubble({ me, intro = null }) {
 
           {chat?.id && !chat.closed && (
             <div style={{ display: 'flex', gap: 8, padding: 10, borderTop: `1px solid ${C.line}` }}>
-              <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Type your message" style={{ ...field, flex: 1 }} />
+              <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={secret ? 'Type it here (hidden)' : 'Type your message'} type={secret ? 'password' : 'text'} autoComplete={secret ? 'off' : undefined} style={{ ...field, flex: 1 }} />
               <button type="button" style={primary} onClick={send}>Send</button>
             </div>
           )}
