@@ -641,5 +641,12 @@
       "The version number now starts at 1.4.6 and goes up by one with every update (1.4.7, 1.4.8 and so on).",
       "Extend now asks whether the days are free or paid from the client's wallet. From the wallet, a day costs the package price divided by its length (1,500 for 30 days = 50 a day). The wallet buys as many whole days as it covers, or the number you enter, and exactly that is taken off. Open it from a client's Extend, or from Extend… in the Clients list."
     ]
+  },
+  {
+    "date": "2027-01-02",
+    "title": "Outage time in hours",
+    "items": [
+      "Router and device back-online alerts now say how long they were down in hours and minutes, e.g. \"back online after 2 hours and 20 minutes\" (or days and hours for long outages)."
+    ]
   }
 ]
